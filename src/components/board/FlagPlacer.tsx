@@ -5,7 +5,13 @@
 
 import { useState, type CSSProperties } from 'react';
 import type { BoardDef, Position } from '../../engine';
-import { applyFlagPlacements, checkpointPositions, validateBoard } from '../../engine';
+import {
+  applyFlagPlacements,
+  checkpointPositions,
+  MAX_COMPOSED_SIZE,
+  NO_FLAG_KINDS,
+  validateBoard,
+} from '../../engine';
 import type { VisualState } from '../replay/visualState';
 import { Board, tileFit } from './Board';
 
@@ -26,7 +32,7 @@ export function FlagPlacer({ board, placements, onChange }: FlagPlacerProps) {
   // The board as this game would play it. Placements from the UI are always
   // paintable (clicks are gated below), so this never throws.
   const preview = applyFlagPlacements(board, effective);
-  const { errors } = validateBoard(preview);
+  const { errors } = validateBoard(preview, MAX_COMPOSED_SIZE);
 
   const handleCellClick = (x: number, y: number) => {
     const idx = effective.findIndex((p) => p.x === x && p.y === y);
@@ -35,9 +41,9 @@ export function FlagPlacer({ board, placements, onChange }: FlagPlacerProps) {
       onChange(effective.filter((_, i) => i !== idx));
       return;
     }
-    // Only plain floor (after the printed flags are stripped) is placeable.
-    const stripped = board.tiles[y][x];
-    if (stripped.kind !== 'floor' && stripped.kind !== 'checkpoint') return;
+    // Any square a robot can end a register on is placeable (a flag on a belt
+    // or gear keeps the square's effect); pits, trap-doors and docks are not.
+    if (NO_FLAG_KINDS.has(board.tiles[y][x].kind)) return;
     onChange([...effective, { x, y }]);
   };
 
@@ -56,7 +62,7 @@ export function FlagPlacer({ board, placements, onChange }: FlagPlacerProps) {
       {open && (
         <div className="flag-placer-body">
           <p className="setup-hint">
-            Click empty floor to add the next flag; click a flag to remove it.
+            Click any square to add the next flag (not pits, trap-doors or docks); click a flag to remove it.
           </p>
           <div className="board-viewport">
             <div

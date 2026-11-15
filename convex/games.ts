@@ -14,12 +14,14 @@ import {
   applyFlagPlacements,
   autoFillProgram,
   BUILTIN_BOARDS,
+  buildGridBoard,
   createRng,
   createGame as engineCreateGame,
   executeTurn,
   isGameOver,
   isRegisterLocked,
   provingGrounds,
+  MAX_COMPOSED_SIZE,
   validateBoard,
 } from '../src/engine';
 import type { BoardDef, Card, Direction, GameState, PlayerId, Program } from '../src/engine';
@@ -313,6 +315,12 @@ export const createGame = mutation({
      * client only ever sends positions, never a board.
      */
     flagPlacements: v.optional(v.array(v.object({ x: v.number(), y: v.number() }))),
+    /**
+     * Several boards laid side by side / stacked into one course: rows of
+     * PART_BOARDS keys, northmost row first. Rebuilt here from the keys by the
+     * same pure buildGridBoard the client previews with.
+     */
+    gridParts: v.optional(v.array(v.array(v.string()))),
     /** Per-turn time limit; absent/0 = untimed. Clamped to 30 s – 7 days. */
     turnTimerMs: v.optional(v.number()),
     client: clientStampValidator,
@@ -320,8 +328,8 @@ export const createGame = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const name = cleanName(args.name);
-    if (args.boardId && args.builtin) {
-      throw new Error('Pick either a built-in board or a saved board, not both');
+    if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
+      throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
     }
 
     // Snapshot the board now so later edits (of a saved board, or of a
@@ -340,6 +348,14 @@ export const createGame = mutation({
       const entry = BUILTIN_BOARDS[args.builtin];
       if (!entry) throw new Error(`Unknown built-in board "${args.builtin}"`);
       board = entry.factory();
+    } else if (args.gridParts) {
+      try {
+        board = buildGridBoard(args.gridParts);
+      } catch (err) {
+        throw new Error(
+          `Bad course layout: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
 
     if (args.flagPlacements) {
@@ -353,7 +369,8 @@ export const createGame = mutation({
           `Bad flag placement: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      const { errors } = validateBoard(placed);
+      // A combined course may legitimately exceed the single-board size cap.
+      const { errors } = validateBoard(placed, args.gridParts ? MAX_COMPOSED_SIZE : undefined);
       if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
       board = placed;
     }
@@ -385,6 +402,7 @@ export const createGame = mutation({
       {
         boardName: board ? board.name : BOARD_NAME,
         ...(args.builtin ? { builtin: args.builtin } : {}),
+        ...(args.gridParts ? { gridParts: args.gridParts.map((r) => r.join('+')).join('/') } : {}),
         ...(args.flagPlacements ? { customFlags: args.flagPlacements.length } : {}),
       },
       gameId,

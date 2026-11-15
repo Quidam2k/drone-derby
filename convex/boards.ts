@@ -32,6 +32,9 @@ export const save = mutation({
     }
     board.name = name;
 
+    // Custom flag overlays only exist on a game's own board snapshot; saved
+    // boards print their flags as checkpoint tiles (the editor can't edit overlays).
+    if (board.flags !== undefined) throw new Error('Saved boards cannot carry custom flags');
     const { errors } = validateBoard(board);
     if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
 

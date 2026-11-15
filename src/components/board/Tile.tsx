@@ -40,6 +40,8 @@ interface TileProps {
   crushers?: { registers: number[] }[];
   /** Flamer jets in this cell (register schedule in the flame). */
   flamers?: { registers: number[] }[];
+  /** A flag standing on this square without replacing its tile (belt, gear, ...). */
+  flag?: number;
 }
 
 function tileContent(def: TileDef) {
@@ -79,10 +81,15 @@ function tileContent(def: TileDef) {
   }
 }
 
-export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers }: TileProps) {
+export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag }: TileProps) {
   return (
     <div className={`tile tile-${def.kind}`}>
       {tileContent(def)}
+      {flag !== undefined && (
+        <div className="flag-overlay" title={`flag ${flag}`} data-flag={flag}>
+          <CheckpointSprite n={flag} />
+        </div>
+      )}
       {walls.map((w) => (
         <div
           key={w.side}

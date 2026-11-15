@@ -595,6 +595,13 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   for (let y = 0; y < board.height; y++) {
     for (let x = 0; x < board.width; x++) addTile(board.tiles[y][x], x, y);
   }
+  // Flags standing on belts/gears/etc.: the square keeps its own tile above,
+  // the flag ring and number ride on top.
+  for (const f of board.flags ?? []) {
+    ringIndex.set(`${f.pos.x},${f.pos.y}`, rings.count);
+    rings.add({ pos: centre(f.pos.x, f.pos.y, 0.05) });
+    addLabel(f.pos.x, f.pos.y, f.n, '#6fe3bd', 0.44);
+  }
 
   for (const w of board.walls) {
     const edge = centre(w.x, w.y, 0.17).addScaledVector(DIR_VEC[w.side], 0.5);

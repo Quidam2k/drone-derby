@@ -235,6 +235,7 @@ export function EditorToolbar({ boardId }: { boardId?: string }) {
     try {
       const parsed = JSON.parse(await file.text()) as BoardDef;
       if (typeof parsed.name !== 'string' || !parsed.name.trim()) parsed.name = 'Imported Board';
+      if (parsed.flags !== undefined) delete parsed.flags; // overlays are game-only; the editor prints flags as tiles
       const v = validateBoard(parsed);
       if (v.errors.length > 0) {
         setImportError(`Not a playable board: ${v.errors[0]}`);

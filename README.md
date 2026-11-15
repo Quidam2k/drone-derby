@@ -162,6 +162,16 @@ own phone. Remote players can be in the same game.
       floor to add a flag, click a flag to remove it, reset restores the
       printed layout; the created game plays with the custom flags, and
       an untouched expander leaves the board exactly as printed
+- [ ] Flags on any square: in "Customize flags", click a belt, gear,
+      wrench or other standable square — the flag shows as a corner badge
+      and the square keeps working (a belt under a flag still carries you;
+      claiming happens where you END the register). Pits, trap-doors and
+      docks refuse a flag
+- [ ] Combine boards (online create AND hot-seat setup): "Combine boards"
+      under the board picker — pick 2 / 3 side by side, 2 stacked, or 2 × 2,
+      choose a board per slot; the preview shows the one course with one
+      set of docks (up to 36 per side). Start it, play a turn; the online
+      game rebuilds the same course server-side from the board keys
 - [ ] How to play (`#/rules`): opens from the lobby card, the join
       screen's "First time?" link (back returns to the invite), and
       hot-seat setup; "Your first game" walkthrough sits on top;

@@ -15,7 +15,7 @@ interface BoardThumbProps {
 }
 
 export function BoardThumb({ board, tilePx = 8, maxPx = 160 }: BoardThumbProps) {
-  const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell } =
+  const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell } =
     boardCellMaps(board);
   return (
     <div
@@ -38,6 +38,7 @@ export function BoardThumb({ board, tilePx = 8, maxPx = 160 }: BoardThumbProps) 
             pushers={pushersByCell.get(`${x},${y}`)}
             crushers={crushersByCell.get(`${x},${y}`)}
             flamers={flamersByCell.get(`${x},${y}`)}
+            flag={flagsByCell.get(`${x},${y}`)}
           />
         )),
       )}

@@ -117,6 +117,8 @@ export function boardCellMaps(board: BoardDef): {
   pushersByCell: Map<string, { facing: Direction; registers: number[] }[]>;
   crushersByCell: Map<string, { registers: number[] }[]>;
   flamersByCell: Map<string, { registers: number[] }[]>;
+  /** Flags standing on non-floor squares, by cell (see FlagOverlay). */
+  flagsByCell: Map<string, number>;
 } {
   const wallsByCell = new Map<string, WallSeg[]>();
   for (const w of board.walls) {
@@ -149,12 +151,14 @@ export function boardCellMaps(board: BoardDef): {
     const key = `${f.pos.x},${f.pos.y}`;
     flamersByCell.set(key, [...(flamersByCell.get(key) ?? []), { registers: f.registers }]);
   }
-  return { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell };
+  const flagsByCell = new Map<string, number>();
+  for (const f of board.flags ?? []) flagsByCell.set(`${f.pos.x},${f.pos.y}`, f.n);
+  return { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell };
 }
 
 export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardProps) {
   const angles = useSmoothAngles(visual.robots);
-  const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell } =
+  const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell } =
     boardCellMaps(board);
 
   return (
@@ -179,6 +183,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               pushers={pushersByCell.get(`${x},${y}`)}
               crushers={crushersByCell.get(`${x},${y}`)}
               flamers={flamersByCell.get(`${x},${y}`)}
+              flag={flagsByCell.get(`${x},${y}`)}
             />
           )),
         )}

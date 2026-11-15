@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { BoardDef, Position } from '../../engine';
 import { applyFlagPlacements, BUILTIN_BOARDS } from '../../engine';
 import { BoardPicker, type BoardOption } from '../board/BoardThumb';
+import { CourseBuilder, tryBuildCourse, type CourseRows } from '../board/CourseBuilder';
 import { FlagPlacer } from '../board/FlagPlacer';
 
 const MIN_PLAYERS = 2;
@@ -22,6 +23,16 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
   const [boardKey, setBoardKey] = useState('proving-grounds');
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
+
+  /** Combined course (rows of part-board keys); null = the single board picked above. */
+  const [course, setCourse] = useState<CourseRows | null>(null);
+
+  // The board this game starts from, before custom flags are applied.
+  const base = useMemo(() => {
+    if (!course) return { board: BUILTIN_BOARDS[boardKey].factory() };
+    return tryBuildCourse(course);
+  }, [course, boardKey]);
+  const baseBoard = 'board' in base ? base.board : null;
 
   const trimmed = names.map((n) => n.trim());
   const valid =
@@ -71,29 +82,26 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
 
       <BoardPicker
         options={BOARD_OPTIONS}
-        value={boardKey}
+        value={course ? '' : boardKey}
         onChange={(v) => {
           setBoardKey(v);
+          setCourse(null); // picking a single board leaves "combine" mode
           setFlags(null); // custom flags are per-board
         }}
       />
-      <FlagPlacer
-        board={BOARD_OPTIONS.find((o) => o.value === boardKey)!.board}
-        placements={flags}
-        onChange={setFlags}
+      <CourseBuilder
+        rows={course}
+        onChange={(rows) => {
+          setCourse(rows);
+          setFlags(null);
+        }}
       />
+      {baseBoard && <FlagPlacer board={baseBoard} placements={flags} onChange={setFlags} />}
 
       <button
         className="primary big"
-        disabled={!valid || flags?.length === 0}
-        onClick={() =>
-          onStart(
-            trimmed,
-            flags
-              ? applyFlagPlacements(BUILTIN_BOARDS[boardKey].factory(), flags)
-              : BUILTIN_BOARDS[boardKey].factory(),
-          )
-        }
+        disabled={!valid || !baseBoard || flags?.length === 0}
+        onClick={() => baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard)}
         data-testid="start-game"
       >
         Start game

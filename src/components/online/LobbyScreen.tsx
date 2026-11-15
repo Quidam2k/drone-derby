@@ -2,7 +2,7 @@
 // whose-move status, create/join online games, and the pass & play escape
 // hatch (which needs no server at all).
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '../../../convex/_generated/api';
@@ -13,6 +13,7 @@ import { APP_VERSION, clientStamp } from '../../services/telemetry';
 import type { BoardDef, Position } from '../../engine';
 import { BUILTIN_BOARDS } from '../../engine';
 import { BoardPicker, type BoardOption } from '../board/BoardThumb';
+import { CourseBuilder, tryBuildCourse, type CourseRows } from '../board/CourseBuilder';
 import { FlagPlacer } from '../board/FlagPlacer';
 import { errorMessage, SignInGate, useSavedName } from './common';
 import { NotificationsButton } from './NotificationsButton';
@@ -74,6 +75,8 @@ function LobbyInner() {
   const [board, setBoard] = useState(DEFAULT_BOARD);
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
+  /** Combined course (rows of part-board keys); null = the single board picked above. */
+  const [course, setCourse] = useState<CourseRows | null>(null);
   const [code, setCode] = useState('');
   const [tvCode, setTvCode] = useState('');
   /** Per-turn time limit; null = untimed (the default). */
@@ -91,15 +94,22 @@ function LobbyInner() {
       badge: b.publishedAt ? 'published' : undefined,
     })),
   ];
-  const selectedBoard = boardOptions.find((o) => o.value === board)?.board;
+  const courseBoard = useMemo(() => (course ? tryBuildCourse(course) : null), [course]);
+  const selectedBoard = courseBoard
+    ? 'board' in courseBoard
+      ? courseBoard.board
+      : undefined
+    : boardOptions.find((o) => o.value === board)?.board;
 
   const create = () => {
     setBusy(true);
     setError(null);
     createGame({
-      ...(board.startsWith(BUILTIN_PREFIX)
-        ? { name, builtin: board.slice(BUILTIN_PREFIX.length) }
-        : { name, boardId: board as Id<'boards'> }),
+      ...(course
+        ? { name, gridParts: course }
+        : board.startsWith(BUILTIN_PREFIX)
+          ? { name, builtin: board.slice(BUILTIN_PREFIX.length) }
+          : { name, boardId: board as Id<'boards'> }),
       ...(flags ? { flagPlacements: flags } : {}),
       ...(turnTimerMs ? { turnTimerMs } : {}),
       client: clientStamp(),
@@ -144,10 +154,18 @@ function LobbyInner() {
           />
           <BoardPicker
             options={boardOptions}
-            value={board}
+            value={course ? '' : board}
             onChange={(v) => {
               setBoard(v);
+              setCourse(null); // picking a single board leaves "combine" mode
               setFlags(null); // custom flags are per-board
+            }}
+          />
+          <CourseBuilder
+            rows={course}
+            onChange={(rows) => {
+              setCourse(rows);
+              setFlags(null);
             }}
           />
           {selectedBoard && (
@@ -156,7 +174,7 @@ function LobbyInner() {
           <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
           <button
             className="primary"
-            disabled={busy || name.trim().length === 0 || flags?.length === 0}
+            disabled={busy || name.trim().length === 0 || flags?.length === 0 || (course !== null && !selectedBoard)}
             onClick={create}
             data-testid="create-game"
           >

@@ -482,6 +482,18 @@ select:focus {
   pointer-events: none;
 }
 
+/* A flag standing on a belt/gear/etc.: a corner badge so the square's own
+   art stays readable underneath. */
+.flag-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  transform: scale(0.55);
+  transform-origin: 85% 15%;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.7));
+}
+
 /* Overhead crusher and flamer jet: cell overlays like the pusher. The
    crusher hangs ABOVE robots (z-index over .robots-layer's 3) — it is
    overhead machinery; the flamer sits at fixture level. */
@@ -2102,3 +2114,10 @@ button.quiet {
   stroke-linejoin: round;
   opacity: 0.75;
 }
+
+/* Combine-boards builder (setup + lobby). */
+.course-builder-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.course-preset[aria-checked='true'] { outline: 2px solid var(--accent, #4fc3f7); }
+.course-builder-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.course-builder-row select { flex: 1 1 8rem; min-width: 0; }
+.course-builder-preview { display: flex; align-items: center; gap: 8px; margin-top: 6px; }

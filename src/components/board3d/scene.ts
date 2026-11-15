@@ -569,7 +569,7 @@ export async function createBoardScene(
         if (tile.kind === 'checkpoint' && tile.n === n) return { x, y };
       }
     }
-    return null;
+    return board.flags?.find((f) => f.n === n)?.pos ?? null;
   }
 
   /**
