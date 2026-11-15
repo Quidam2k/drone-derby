@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoardDef } from '../types';
-import { emptyBoard, setTile } from '../board';
+import { countCheckpoints, emptyBoard, setTile } from '../board';
 import { BUILTIN_BOARDS } from '../boards';
 import { validateBoard } from '../validate';
 import { applyFlagPlacements, checkpointPositions } from '../placement';
@@ -80,10 +80,59 @@ describe('applyFlagPlacements', () => {
     expect(() => applyFlagPlacements(board(), [{ x: 1.5, y: 3 }])).toThrow(/off the board/);
   });
 
-  it('throws on a target that is not plain floor', () => {
-    expect(() => applyFlagPlacements(board(), [{ x: 4, y: 4 }])).toThrow(/not a pit/);
-    expect(() => applyFlagPlacements(board(), [{ x: 2, y: 2 }])).toThrow(/not a conveyor/);
-    expect(() => applyFlagPlacements(board(), [{ x: 1, y: 7 }])).toThrow(/not a spawn/);
+  it('throws on a square a robot cannot end a register on', () => {
+    expect(() => applyFlagPlacements(board(), [{ x: 4, y: 4 }])).toThrow(/can't sit on a pit/);
+    expect(() => applyFlagPlacements(board(), [{ x: 1, y: 7 }])).toThrow(/can't sit on a spawn/);
+    const b = board();
+    setTile(b, 5, 5, { kind: 'trapdoor', registers: [1, 3, 5] });
+    expect(() => applyFlagPlacements(b, [{ x: 5, y: 5 }])).toThrow(/can't sit on a trapdoor/);
+  });
+
+  it('puts a flag on a belt or gear as an overlay that keeps the tile', () => {
+    const b = board();
+    setTile(b, 6, 6, { kind: 'gear', cw: true });
+    const out = applyFlagPlacements(b, [
+      { x: 2, y: 2 }, // belt
+      { x: 0, y: 0 }, // floor
+      { x: 6, y: 6 }, // gear
+    ]);
+    expect(out.tiles[2][2]).toEqual({ kind: 'conveyor', dir: 'E', express: false });
+    expect(out.tiles[6][6]).toEqual({ kind: 'gear', cw: true });
+    expect(out.tiles[0][0]).toEqual({ kind: 'checkpoint', n: 2 });
+    expect(out.flags).toEqual([
+      { pos: { x: 2, y: 2 }, n: 1 },
+      { pos: { x: 6, y: 6 }, n: 3 },
+    ]);
+    expect(checkpointPositions(out)).toEqual([
+      { x: 2, y: 2 },
+      { x: 0, y: 0 },
+      { x: 6, y: 6 },
+    ]);
+    expect(countCheckpoints(out)).toBe(3);
+    expect(validateBoard(out).errors).toEqual([]);
+  });
+
+  it('re-placing flags on a board that already has overlays replaces them', () => {
+    const once = applyFlagPlacements(board(), [{ x: 2, y: 2 }]);
+    const twice = applyFlagPlacements(once, [{ x: 0, y: 0 }]);
+    expect(twice.flags).toBeUndefined();
+    expect(checkpointPositions(twice)).toEqual([{ x: 0, y: 0 }]);
+  });
+
+  it('validateBoard rejects a malformed or unstandable overlay', () => {
+    const b = board();
+    b.flags = [{ pos: { x: 4, y: 4 }, n: 1 }]; // pit
+    expect(validateBoard(b).errors.some((e) => e.includes("can't sit on a pit"))).toBe(true);
+    b.flags = [{ pos: { x: 99, y: 0 }, n: 1 }];
+    expect(validateBoard(b).errors.some((e) => e.includes('out of bounds'))).toBe(true);
+    // string / non-integer positions and two flags on one square
+    b.flags = [{ pos: { x: '3', y: '3' } as unknown as { x: number; y: number }, n: 1 }];
+    expect(validateBoard(b).errors.some((e) => e.includes('malformed'))).toBe(true);
+    b.flags = [
+      { pos: { x: 2, y: 2 }, n: 1 },
+      { pos: { x: 2, y: 2 }, n: 2 },
+    ];
+    expect(validateBoard(b).errors.some((e) => e.includes('two flags'))).toBe(true);
   });
 
   it('throws on duplicate positions', () => {

@@ -2,6 +2,7 @@ import type { Card, Direction, GameState, PlayerId, Position, Program } from './
 import type { EngineEvent, EventLog } from './events';
 import {
   countCheckpoints,
+  flagAt,
   inBounds,
   opposite,
   rotate,
@@ -850,12 +851,12 @@ function touchCheckpoints(ctx: Ctx): void {
   for (let idx = 0; idx < s.robots.length; idx++) {
     if (!isActive(ctx, idx)) continue;
     const robot = s.robots[idx];
-    const tile = tileAt(s.board, robot.pos);
-    if (tile.kind !== 'checkpoint') continue;
+    const flag = flagAt(s.board, robot.pos);
+    if (flag === null) continue;
     robot.archive = { ...robot.pos }; // any checkpoint updates the respawn point
-    if (tile.n === robot.checkpoints + 1) {
-      robot.checkpoints = tile.n;
-      emit(ctx, { type: 'checkpoint-claimed', player: robot.player, checkpoint: tile.n });
+    if (flag === robot.checkpoints + 1) {
+      robot.checkpoints = flag;
+      emit(ctx, { type: 'checkpoint-claimed', player: robot.player, checkpoint: flag });
       if (robot.checkpoints === ctx.target && s.winner === null) {
         s.winner = robot.player;
         emit(ctx, { type: 'game-won', player: robot.player, reason: 'checkpoints' });
@@ -880,7 +881,7 @@ function repairRobots(ctx: Ctx): void {
     if (!isActive(ctx, idx)) continue;
     const robot = s.robots[idx];
     const tile = tileAt(s.board, robot.pos);
-    if (tile.kind !== 'wrench' && tile.kind !== 'checkpoint') continue;
+    if (tile.kind !== 'wrench' && flagAt(s.board, robot.pos) === null) continue;
     robot.archive = { ...robot.pos }; // a wrench updates the respawn point too
     if (robot.damage <= 0) continue;
     const before = robot.damage;

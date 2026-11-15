@@ -3,10 +3,10 @@
 // client (setup preview, hot-seat) and Convex createGame (authoritative
 // re-application on the server's copy of the board).
 
-import type { BoardDef, Position, TileDef } from './types';
-import { inBounds } from './board';
+import type { BoardDef, FlagOverlay, Position, TileDef } from './types';
+import { inBounds, NO_FLAG_KINDS } from './board';
 
-/** Positions of the board's checkpoints, sorted by flag number. */
+/** Positions of the board's flags (tiles and overlays), sorted by flag number. */
 export function checkpointPositions(board: BoardDef): Position[] {
   const flags: { n: number; pos: Position }[] = [];
   for (let y = 0; y < board.height; y++) {
@@ -15,24 +15,27 @@ export function checkpointPositions(board: BoardDef): Position[] {
       if (t.kind === 'checkpoint') flags.push({ n: t.n, pos: { x, y } });
     }
   }
+  for (const f of board.flags ?? []) flags.push({ n: f.n, pos: { ...f.pos } });
   return flags.sort((a, b) => a.n - b.n).map((f) => f.pos);
 }
 
 /**
- * Replace the board's printed flags: strip every checkpoint to plain floor,
- * then paint checkpoint 1..n at `placements` in array order. Never mutates
- * the input.
+ * Replace the board's printed flags: strip every flag (tile or overlay), then
+ * place flag 1..n at `placements` in array order. A flag on plain floor becomes
+ * a `checkpoint` tile; a flag on any other standable square (belt, gear,
+ * wrench, ...) becomes a `board.flags` overlay so the square keeps its own
+ * effect. Never mutates the input.
  *
- * Throws on a target that is off the board, duplicated, or not plain floor
- * (after the strip, so a printed flag's cell is a legal target). validateBoard
- * cannot catch a checkpoint painted over a belt — the result would just be a
- * "valid" board missing a belt — so the strictness lives here. Callers still
- * run validateBoard on the result for everything it CAN see (flag count etc.).
+ * Throws on a target that is off the board, duplicated, or unstandable (pit,
+ * trap-door, spawn dock). The strip happens first, so a printed flag's cell is
+ * a legal target. Callers still run validateBoard on the result for everything
+ * it CAN see (flag count etc.).
  */
 export function applyFlagPlacements(board: BoardDef, placements: Position[]): BoardDef {
   const tiles: TileDef[][] = board.tiles.map((row) =>
     row.map((t) => (t.kind === 'checkpoint' ? { kind: 'floor' } : t)),
   );
+  const overlays: FlagOverlay[] = [];
   const seen = new Set<string>();
   placements.forEach((p, i) => {
     const flag = `flag ${i + 1}`;
@@ -43,10 +46,15 @@ export function applyFlagPlacements(board: BoardDef, placements: Position[]): Bo
     if (seen.has(key)) throw new Error(`${flag} at (${p.x},${p.y}) is on another flag's square`);
     seen.add(key);
     const target = tiles[p.y][p.x];
-    if (target.kind !== 'floor') {
-      throw new Error(`${flag} at (${p.x},${p.y}) must sit on plain floor, not a ${target.kind}`);
+    if (target.kind === 'floor') {
+      tiles[p.y][p.x] = { kind: 'checkpoint', n: i + 1 };
+    } else if (NO_FLAG_KINDS.has(target.kind)) {
+      throw new Error(`${flag} at (${p.x},${p.y}) can't sit on a ${target.kind}`);
+    } else {
+      overlays.push({ pos: { x: p.x, y: p.y }, n: i + 1 });
     }
-    tiles[p.y][p.x] = { kind: 'checkpoint', n: i + 1 };
   });
-  return { ...board, tiles };
+  const { flags: _printed, ...rest } = board;
+  void _printed;
+  return { ...rest, tiles, ...(overlays.length > 0 ? { flags: overlays } : {}) };
 }

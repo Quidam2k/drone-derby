@@ -4,10 +4,12 @@
 // empty; warnings are advisory only.
 
 import type { BoardDef, Direction, Position, TileDef } from './types';
-import { DIRECTIONS, inBounds, opposite, step, wallBlocked } from './board';
+import { DIRECTIONS, inBounds, NO_FLAG_KINDS, opposite, step, wallBlocked } from './board';
 
 export const MIN_BOARD_SIZE = 6;
 export const MAX_BOARD_SIZE = 24;
+/** Side cap for boards composed from several parts at game creation (not saved/editable boards). */
+export const MAX_COMPOSED_SIZE = 36;
 export const MIN_SPAWNS = 2;
 export const MAX_SPAWNS = 4;
 
@@ -112,7 +114,10 @@ function beamPath(board: BoardDef, pos: Position, facing: Direction): Position[]
   return path;
 }
 
-export function validateBoard(board: BoardDef): BoardValidation {
+export function validateBoard(
+  board: BoardDef,
+  maxSize: number = MAX_BOARD_SIZE,
+): BoardValidation {
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -120,13 +125,13 @@ export function validateBoard(board: BoardDef): BoardValidation {
     !Number.isInteger(board.width) ||
     !Number.isInteger(board.height) ||
     board.width < MIN_BOARD_SIZE ||
-    board.width > MAX_BOARD_SIZE ||
+    board.width > maxSize ||
     board.height < MIN_BOARD_SIZE ||
-    board.height > MAX_BOARD_SIZE
+    board.height > maxSize
   ) {
     errors.push(
       `board must be between ${MIN_BOARD_SIZE}×${MIN_BOARD_SIZE} and ` +
-        `${MAX_BOARD_SIZE}×${MAX_BOARD_SIZE} (got ${board.width}×${board.height})`,
+        `${maxSize}×${maxSize} (got ${board.width}×${board.height})`,
     );
   }
 
@@ -179,6 +184,37 @@ export function validateBoard(board: BoardDef): BoardValidation {
     errors.push(`need ${MIN_SPAWNS}–${MAX_SPAWNS} spawn docks (got ${spawns.length})`);
   }
   errors.push(...numberingErrors('spawn', spawns));
+
+  if (board.flags !== undefined && !Array.isArray(board.flags)) {
+    errors.push('flags must be a list');
+  } else {
+    const flagCells = new Set<string>();
+    for (const f of board.flags ?? []) {
+      const at = f?.pos;
+      if (
+        !at ||
+        !Number.isInteger(at.x) ||
+        !Number.isInteger(at.y) ||
+        !inBounds(board, at) ||
+        !Number.isInteger(f.n)
+      ) {
+        errors.push(`flag at (${at?.x},${at?.y}) is out of bounds or malformed`);
+        continue;
+      }
+      const tile = board.tiles[at.y][at.x];
+      if (tile.kind === 'checkpoint' || NO_FLAG_KINDS.has(tile.kind)) {
+        errors.push(`flag at (${at.x},${at.y}) can't sit on a ${tile.kind}`);
+        continue;
+      }
+      const cell = `${at.x},${at.y}`;
+      if (flagCells.has(cell)) {
+        errors.push(`two flags on square (${at.x},${at.y})`);
+        continue;
+      }
+      flagCells.add(cell);
+      checkpoints.push(f.n);
+    }
+  }
 
   if (checkpoints.length === 0) {
     errors.push('need at least 1 checkpoint');

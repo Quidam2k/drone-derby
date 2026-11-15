@@ -29,9 +29,11 @@ export type { GhostPose } from './preview';
 export {
   countCheckpoints,
   DIR_VECTORS,
+  flagAt,
   DIRECTIONS,
   emptyBoard,
   inBounds,
+  NO_FLAG_KINDS,
   opposite,
   rotate,
   samePos,
@@ -41,11 +43,20 @@ export {
   tileAt,
   wallBlocked,
 } from './board';
-export { BUILTIN_BOARDS, provingGrounds, spinCycle } from './boards';
+export {
+  BUILTIN_BOARDS,
+  buildGridBoard,
+  MAX_GRID_COLUMNS,
+  MAX_GRID_ROWS,
+  PART_BOARDS,
+  provingGrounds,
+  spinCycle,
+} from './boards';
 export { applyFlagPlacements, checkpointPositions } from './placement';
-export { composeBoards } from './compose';
+export { composeBoards, composeGrid } from './compose';
 export {
   MAX_BOARD_SIZE,
+  MAX_COMPOSED_SIZE,
   MAX_SPAWNS,
   MIN_BOARD_SIZE,
   MIN_SPAWNS,

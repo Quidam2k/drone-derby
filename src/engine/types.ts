@@ -194,6 +194,16 @@ export interface FlamerDef {
   registers: number[];
 }
 
+/**
+ * A flag (checkpoint) standing on top of a square that keeps its own tile —
+ * a belt still carries, a gear still turns. Only created by custom flag
+ * placement; a flag on plain floor is the ordinary `checkpoint` tile.
+ */
+export interface FlagOverlay {
+  pos: Position;
+  n: number;
+}
+
 export interface BoardDef {
   name: string;
   width: number;
@@ -208,6 +218,8 @@ export interface BoardDef {
   crushers?: CrusherDef[];
   /** Optional like pushers (absent = none). */
   flamers?: FlamerDef[];
+  /** Flags standing on non-floor squares (absent = none). See FlagOverlay. */
+  flags?: FlagOverlay[];
 }
 
 export interface RobotState {

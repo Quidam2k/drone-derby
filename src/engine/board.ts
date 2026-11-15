@@ -68,6 +68,22 @@ export function twinPortal(board: BoardDef, pos: Position, color: PortalColor): 
   return null;
 }
 
+/** Tiles a flag can't stand on: a robot can never end a register there. */
+export const NO_FLAG_KINDS: ReadonlySet<string> = new Set(['pit', 'trapdoor', 'spawn']);
+
+/**
+ * The flag number standing on `pos`, or null. A flag is either a `checkpoint`
+ * tile (plain floor) or a `board.flags` overlay on a square that keeps its own
+ * tile (belt, gear, ...) — everything that asks "is there a flag here" goes
+ * through this.
+ */
+export function flagAt(board: BoardDef, pos: Position): number | null {
+  const t = board.tiles[pos.y]?.[pos.x];
+  if (t?.kind === 'checkpoint') return t.n;
+  const o = board.flags?.find((f) => f.pos.x === pos.x && f.pos.y === pos.y);
+  return o ? o.n : null;
+}
+
 /** Highest checkpoint number on the board (the winning target). */
 export function countCheckpoints(board: BoardDef): number {
   let max = 0;
@@ -76,6 +92,7 @@ export function countCheckpoints(board: BoardDef): number {
       if (t.kind === 'checkpoint' && t.n > max) max = t.n;
     }
   }
+  for (const f of board.flags ?? []) if (f.n > max) max = f.n;
   return max;
 }
 

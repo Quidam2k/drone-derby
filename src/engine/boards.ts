@@ -1,6 +1,7 @@
 import type { BoardDef, Direction } from './types';
 import { emptyBoard, setTile } from './board';
-import { composeBoards } from './compose';
+import { composeBoards, composeGrid } from './compose';
+import { MAX_COMPOSED_SIZE } from './validate';
 import { reactorCore, shakeNBake } from './authentic';
 import { fromLayout, type LayoutSpec } from './layout';
 import * as layouts from './layouts';
@@ -463,6 +464,9 @@ export function dockyard(): BoardDef {
   return board;
 }
 
+const layoutSpecs = Object.values(layouts) as LayoutSpec[];
+const layoutKey = (spec: LayoutSpec) => spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
 /**
  * Every built-in board, keyed by a stable id shared between the client
  * (pickers) and Convex (createGame's `builtin` arg). Entry order is the
@@ -494,9 +498,62 @@ export const BUILTIN_BOARDS: Record<string, { name: string; factory: () => Board
     factory: () => composeBoards([shakeNBake(), dockyard()], 'Rattle Oven'),
   },
   ...Object.fromEntries(
-    (Object.values(layouts) as LayoutSpec[]).map((spec) => [
-      spec.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    layoutSpecs.map((spec) => [
+      layoutKey(spec),
       { name: spec.name, factory: () => composeBoards([fromLayout(spec), dockyard()], spec.name) },
     ]),
   ),
 };
+
+/**
+ * Boards usable as one part of a multi-board course ({@link buildGridBoard}),
+ * keyed like BUILTIN_BOARDS. The printed boards appear bare — no docks —
+ * because the course gets one set of docks, not one per part. Grand Circuit is
+ * omitted: its bare part is Spin Cycle.
+ */
+export const PART_BOARDS: Record<string, { name: string; factory: () => BoardDef }> = {
+  'proving-grounds': BUILTIN_BOARDS['proving-grounds'],
+  'spin-cycle': BUILTIN_BOARDS['spin-cycle'],
+  'the-gauntlet': BUILTIN_BOARDS['the-gauntlet'],
+  'vortex-arena': BUILTIN_BOARDS['vortex-arena'],
+  'pit-archipelago': BUILTIN_BOARDS['pit-archipelago'],
+  'hot-zone': { name: 'Hot Zone', factory: reactorCore },
+  'rattle-oven': { name: 'Rattle Oven', factory: shakeNBake },
+  ...Object.fromEntries(
+    layoutSpecs.map((spec) => [layoutKey(spec), { name: spec.name, factory: () => fromLayout(spec) }]),
+  ),
+};
+
+export const MAX_GRID_ROWS = 3;
+export const MAX_GRID_COLUMNS = 3;
+
+/**
+ * Build one course from several boards laid out in `rows` of PART_BOARDS keys
+ * (`rows[0]` is the northmost row, each row runs left to right). The shared
+ * entry point for the setup screen (preview, hot-seat) and Convex createGame
+ * (authoritative rebuild from the same keys). Parts with no spawn docks of
+ * their own get the Dockyard laid under the whole course; side sizes may
+ * reach MAX_COMPOSED_SIZE. Throws on an unknown key, an oversized layout, or a
+ * course that fails validation.
+ */
+export function buildGridBoard(rows: string[][]): BoardDef {
+  if (rows.length === 0 || rows.length > MAX_GRID_ROWS) {
+    throw new Error(`a course needs 1–${MAX_GRID_ROWS} rows of boards`);
+  }
+  const parts = rows.map((row) => {
+    if (row.length === 0 || row.length > MAX_GRID_COLUMNS) {
+      throw new Error(`each row needs 1–${MAX_GRID_COLUMNS} boards`);
+    }
+    return row.map((key) => {
+      const entry = Object.hasOwn(PART_BOARDS, key) ? PART_BOARDS[key] : undefined;
+      if (!entry) throw new Error(`Unknown board "${key}"`);
+      return entry.factory();
+    });
+  });
+  const hasDocks = parts.some((row) =>
+    row.some((p) => p.tiles.some((r) => r.some((t) => t.kind === 'spawn'))),
+  );
+  if (!hasDocks) parts.push([dockyard()]);
+  const name = rows.map((row) => row.map((k) => PART_BOARDS[k].name).join(' + ')).join(' / ');
+  return composeGrid(parts, name, MAX_COMPOSED_SIZE);
+}

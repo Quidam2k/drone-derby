@@ -9,6 +9,41 @@ const twoCheckpointBoard = () => {
   return b;
 };
 
+describe('flag overlays (flag on a belt or gear)', () => {
+  it('a belt under a flag still carries, and the robot ending on it claims the flag', () => {
+    const b = emptyBoard('belt-flag', 10, 10);
+    setTile(b, 5, 4, { kind: 'conveyor', dir: 'N', express: false });
+    setTile(b, 5, 3, { kind: 'conveyor', dir: 'N', express: false });
+    b.flags = [{ pos: { x: 5, y: 3 }, n: 1 }];
+    // move1 lands on (5,4); the belt there carries it onto (5,3), which holds
+    // flag 1 — claimed at the end of the register, and it wins on the spot.
+    const s = makeState(b, [robot('a', 5, 5, 'N')]);
+    const r = run(s, { a: prog(card('move1', 500)) });
+    expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 3 });
+    expect(eventsOf(r.events, 'checkpoint-claimed')).toMatchObject([
+      { player: 'a', checkpoint: 1 },
+    ]);
+    expect(r.state.winner).toBe('a');
+    // The flag's own belt still works: a second robot parked on it is carried.
+    const s2 = makeState(b, [robot('a', 5, 9, 'N'), robot('b', 5, 3, 'E')]);
+    const r2 = run(s2, { a: prog(), b: prog() });
+    expect(robotOf(r2, 'b').pos.y).toBeLessThan(3);
+  });
+
+  it('a gear under a flag still turns the robot and claims the flag', () => {
+    const b = emptyBoard('gear-flag', 10, 10);
+    setTile(b, 5, 4, { kind: 'gear', cw: true });
+    b.flags = [{ pos: { x: 5, y: 4 }, n: 1 }];
+    const s = makeState(b, [robot('a', 5, 5, 'N')]);
+    const r = run(s, { a: prog(card('move1', 500)) });
+    expect(robotOf(r, 'a').facing).toBe('E'); // gear turned it
+    expect(eventsOf(r.events, 'checkpoint-claimed')).toMatchObject([
+      { player: 'a', checkpoint: 1 },
+    ]);
+    expect(r.state.winner).toBe('a');
+  });
+});
+
 describe('checkpoints', () => {
   it('claims checkpoints in numerical order across registers', () => {
     const s = makeState(twoCheckpointBoard(), [robot('a', 5, 5, 'N')]);
