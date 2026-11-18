@@ -97,3 +97,7 @@ Run `npm run typecheck` and `npm test` before committing.
 - Cards are conserved: drawPile + discardPile + all hands + all locked
   registers = 84 total (one shared deck, board-game rule), every turn; all
   card ids globally unique.
+
+## Inbox (#6448)
+
+Asks and FYIs filed for this project land in `inbox/` at the project root, one markdown file each. **At the start of every session, list `inbox/*.md` and read any file there.** Act on it, then move the file to `inbox/done/`; never delete one.
