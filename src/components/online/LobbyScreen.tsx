@@ -227,7 +227,7 @@ function LobbyInner() {
 
         <div className="lobby-card">
           <h3>Pass &amp; play</h3>
-          <p className="lobby-card-note">2–4 players on this device.</p>
+          <p className="lobby-card-note">2–6 players on this device.</p>
           <button onClick={() => navigate('#/hotseat')} data-testid="hotseat-link">
             Start hot-seat game
           </button>

@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../setup';
 import { executeTurn, isGameOver } from '../execute';
-import { provingGrounds, spinCycle } from '../boards';
+import { BUILTIN_BOARDS, provingGrounds, spinCycle, theGauntlet } from '../boards';
 import { handSize, isRegisterLocked } from '../deck';
 import { createRng, shuffle, type Rng } from '../rng';
 import { tileAt } from '../board';
@@ -128,6 +128,16 @@ describe('engine invariants (fuzz)', () => {
 
   it('holds across 60 random 4-player games on Spin Cycle', () => {
     fuzz(spinCycle(), ['alice', 'bob', 'carol', 'dave'], 60, 40);
+  });
+
+  // #7127: 6 players on the 6-dock boards. 6 hands of 9 is 54 of the 84 cards.
+  const six = ['alice', 'bob', 'carol', 'dave', 'erin', 'frank'];
+  it('holds across 40 random 6-player games on Hot Zone', () => {
+    fuzz(BUILTIN_BOARDS['hot-zone'].factory(), six, 40, 40);
+  });
+
+  it('holds across 40 random 6-player games on The Gauntlet', () => {
+    fuzz(theGauntlet(), six, 40, 40);
   });
 
   it('holds for a solo game (no pushing, no rival lasers)', () => {

@@ -134,7 +134,10 @@ Paste-ready invite message:
 ## TV mode (couch play)
 
 Big screen shows the board and plays every turn; everyone programs on their
-own phone. Remote players can be in the same game.
+own phone. Remote players can be in the same game. 2–6 players: the boards
+built on the dockyard (Grand Circuit, Hot Zone, Rattle Oven and the layout
+boards) and The Gauntlet have 6 docks; the smaller boards seat 4.
+Phone-readable start card: `docs/couch-how-to.md`.
 
 1. Create the game on a phone. Pick a **turn timer** if you want one
    (Off by default; 1 min · 2 min · 5 min · 1 h · 24 h — the host can
@@ -142,10 +145,13 @@ own phone. Remote players can be in the same game.
 2. On the TV's browser open **📺 Show on TV** from the game lobby, or type
    the invite code into **Watch on a TV** on the home screen
    (`#/tv/<code>`, no sign-in). The TV shows a QR code — friends scan it
-   to join.
-3. Each phone on the couch ticks **🎮 Controller mode**: it skips the
-   turn replays (the TV plays them) and tucks the board behind
-   *Show board ▾* so the cards get the screen. Remote players leave it off.
+   to join. The board and text scale to the TV (1080p and 4K checked).
+3. Phones that join through the TV's QR (`#/join/<code>/couch`) are
+   **🎮 Controller mode** for that game automatically: they skip the turn
+   replays (the TV plays them) and tuck the board behind *Show board ▾*.
+   The host ticks it in the game lobby (tapping 📺 Show on TV also does).
+   It is per game, so the same phone still replays its other games.
+   Remote players leave it off.
 4. When the timer runs out, anyone still programming gets random cards
    from their hand in every empty register (the official rule) and the
    turn runs. The TV plays it, then goes back to the board.
@@ -251,7 +257,12 @@ own phone. Remote players can be in the same game.
       and the turn executes; an untimed game shows no countdown at all
 - [ ] **Controller mode**: with it on, the phone skips the replay and opens
       straight on the next turn with the board collapsed; off, it replays
-      as before
+      as before. A phone that scanned the TV's QR starts with it ticked, and
+      it stays off in that phone's other games
+- [ ] **6 players**: Hot Zone (or The Gauntlet) takes 6 joins; seats 5–6
+      start on the flank docks as a silver tracked bot and a blue hexapod.
+      Proving Grounds still says full at 4. Headless check:
+      `scripts/e2e/couch_e2e.py --players 6 --board hot-zone --tvs 1080p`
 
 ### Mechanics, by board
 

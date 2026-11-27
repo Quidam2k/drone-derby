@@ -25,6 +25,8 @@ tile, where colour alone is doing all the work today:
     1  hexapod walker  six legs radiating from a round pod
     2  hovercraft      smooth floating oval, no limbs, rear thrusters
     3  quad buggy      four corner wheels under an open roll cage
+    4  tracked scout   again, in silver -- seats 5-6 (#7127) reuse chassis
+    5  hexapod walker  again, in blue      0 and 1 in colours of their own
 
 Renders are transparent PNGs with NO baked ground shadow -- the contact
 shadow is a CSS gradient on the non-rotating `.robot` wrapper instead. A
@@ -67,7 +69,7 @@ SAMPLES = int(arg('--samples', '180'))
 # for detail nothing can display.
 RES = int(arg('--res', '620' if VIEW == 'hero' else '192'))
 
-SEAT_COLORS = ['#f94144', '#f9c74f', '#43aa8b', '#9d6bf2']
+SEAT_COLORS = ['#f94144', '#f9c74f', '#43aa8b', '#9d6bf2', '#dfe3ea', '#3a86ff']
 
 # ------------------------------------------------------------------- colors
 
@@ -284,7 +286,7 @@ CHASSIS = [chassis0, chassis1, chassis2, chassis3]
 def build(seat):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     M = Mats(SEAT_COLORS[seat])
-    CHASSIS[seat](M)
+    CHASSIS[seat % len(CHASSIS)](M)  # seats 4-5 reuse chassis 0-1 (#7127)
 
     bpy.ops.object.empty_add(location=(0, 0, 0.34))
     aim = bpy.context.active_object
@@ -385,10 +387,12 @@ def export_glb(seat, path):
 
 if flag('--export-glb'):
     glb_dir = arg('--out-dir', 'public/models')
-    for seat in range(4):
+    # --from-seat N re-exports only seats N.. (e.g. the #7127 seats 4-5) and
+    # leaves the committed files of earlier seats untouched.
+    for seat in range(int(arg('--from-seat', '0')), len(SEAT_COLORS)):
         export_glb(seat, os.path.join(glb_dir, 'robot-%d.glb' % seat))
 elif flag('--all'):
-    for seat in range(4):
+    for seat in range(int(arg('--from-seat', '0')), len(SEAT_COLORS)):
         render(seat, os.path.join(OUT_DIR, 'robot-%d.png' % seat))
 else:
     seat = int(arg('--seat', '0'))

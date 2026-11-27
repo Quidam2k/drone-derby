@@ -57,6 +57,9 @@ describe('validateBoard', () => {
     setTile(c, 5, 7, { kind: 'spawn', n: 3 });
     setTile(c, 6, 7, { kind: 'spawn', n: 4 });
     setTile(c, 7, 7, { kind: 'spawn', n: 5 });
+    setTile(c, 0, 6, { kind: 'spawn', n: 6 });
+    expect(validateBoard(c).errors.some((e) => e.includes('spawn docks'))).toBe(false); // 6 is the cap (#7127)
+    setTile(c, 2, 6, { kind: 'spawn', n: 7 });
     expect(validateBoard(c).errors.some((e) => e.includes('spawn docks'))).toBe(true);
   });
 

@@ -19,6 +19,9 @@
   --player-1: #f9c74f;
   --player-2: #43aa8b;
   --player-3: #9d6bf2;
+  /* #7127: seats 5-6 (also in board3d/robots.ts SEAT_COLORS and robots.py) */
+  --player-4: #dfe3ea;
+  --player-5: #3a86ff;
 }
 
 /* The Board sizes --tile itself (inline, fits the viewport, 52px cap);

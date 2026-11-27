@@ -6,7 +6,7 @@ import { CourseBuilder, tryBuildCourse, type CourseRows } from '../board/CourseB
 import { FlagPlacer } from '../board/FlagPlacer';
 
 const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 6; // #7127; the board's dock count caps it below
 
 const BOARD_OPTIONS: BoardOption[] = Object.entries(BUILTIN_BOARDS).map(([key, b]) => ({
   value: key,
@@ -33,6 +33,12 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
     return tryBuildCourse(course);
   }, [course, boardKey]);
   const baseBoard = 'board' in base ? base.board : null;
+
+  // One seat per spawn dock (#7127): the small boards seat 4, the docked ones 6.
+  const seats = baseBoard
+    ? baseBoard.tiles.flat().filter((t) => t.kind === 'spawn').length
+    : MAX_PLAYERS;
+  const tooMany = names.length > seats;
 
   const trimmed = names.map((n) => n.trim());
   const valid =
@@ -100,12 +106,18 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
 
       <button
         className="primary big"
-        disabled={!valid || !baseBoard || flags?.length === 0}
+        disabled={!valid || !baseBoard || flags?.length === 0 || tooMany}
         onClick={() => baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard)}
         data-testid="start-game"
       >
         Start game
       </button>
+      {tooMany && (
+        <p className="setup-hint" data-testid="too-many-players">
+          This board seats {seats}. Pick a board with more docks (Hot Zone, The Gauntlet…) or
+          remove a player.
+        </p>
+      )}
       {!valid && trimmed.some((n) => n.length > 0) && (
         <p className="setup-hint">Everyone needs a unique, non-empty name.</p>
       )}

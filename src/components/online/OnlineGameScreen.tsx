@@ -173,7 +173,7 @@ function GameLobby({ g }: { g: GameView }) {
   const setTurnTimer = useMutation(api.games.setTurnTimer);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Seats come from the board's spawn docks (2–4), not a hardcoded 4.
+  // Seats come from the board's spawn docks (2–6), not a hardcoded count.
   const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
     g.players.length + i,
   );

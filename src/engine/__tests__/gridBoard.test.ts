@@ -18,7 +18,7 @@ describe('buildGridBoard', () => {
     const b = buildGridBoard([['hot-zone', 'rattle-oven']]);
     expect(b.width).toBe(24); // 12 + 12
     expect(b.height).toBe(19); // 12 + dockyard 7
-    expect(b.tiles.flat().filter((t) => t.kind === 'spawn')).toHaveLength(4);
+    expect(b.tiles.flat().filter((t) => t.kind === 'spawn')).toHaveLength(6); // dockyard's 6 (#7127)
     expect(b.name).toBe('Hot Zone + Rattle Oven');
     expect(validateBoard(b, MAX_COMPOSED_SIZE).errors).toEqual([]);
   });

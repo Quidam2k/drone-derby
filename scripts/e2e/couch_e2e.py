@@ -73,7 +73,7 @@ def main() -> int:
         guest(host)
         host.get_by_test_id("lobby-name").fill("Ann")
         if args.board:
-            host.locator(f"[data-value='builtin:{args.board}'], [data-board='{args.board}']").first.click()
+            host.get_by_test_id(f"board-option-builtin:{args.board}").click()
         host.get_by_test_id("create-game").click()
         code = host.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
         log(f"game created, code {code}")

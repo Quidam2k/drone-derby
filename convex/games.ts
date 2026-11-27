@@ -27,7 +27,7 @@ import {
 import type { BoardDef, Card, Direction, GameState, PlayerId, Program } from '../src/engine';
 
 const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 6; // #7127; maxSeats still caps it at the board's dock count
 const BOARD_NAME = 'Proving Grounds';
 const NUDGE_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const TAUNT_MAX_LENGTH = 60;
@@ -808,7 +808,7 @@ export const game = query({
       boardName: game.boardName,
       /** Board snapshot for the lobby thumbnail; active games carry it in state. */
       board: game.status === 'lobby' ? gameBoard(game) : null,
-      /** Seats on this game's board — 2–4, one per spawn dock (see gameByInvite). */
+      /** Seats on this game's board — 2–6, one per spawn dock (see gameByInvite). */
       seats: maxSeats(gameBoard(game)),
       status: game.status,
       inviteCode: game.inviteCode,

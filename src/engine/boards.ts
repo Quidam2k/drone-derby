@@ -175,7 +175,8 @@ export function spinCycle(): BoardDef {
  *   y=9    wrench at (10,9) at the foot of the east on-ramp
  *   y=10   checkpoint 2 at (1,10); gear CW (5,10) in the pocket at lane
  *          5's sealed mouth
- *   y=11   spawns 1–4 at x = 2,4,7,9
+ *   y=11   spawns 1–4 at x = 2,4,7,9; 5 and 6 on the corners (0,11) and
+ *          (11,11) for 5–6 player games (#7127)
  */
 export function theGauntlet(): BoardDef {
   const board = emptyBoard('The Gauntlet', 12, 12);
@@ -184,6 +185,8 @@ export function theGauntlet(): BoardDef {
   setTile(board, 4, 11, { kind: 'spawn', n: 2 });
   setTile(board, 7, 11, { kind: 'spawn', n: 3 });
   setTile(board, 9, 11, { kind: 'spawn', n: 4 });
+  setTile(board, 0, 11, { kind: 'spawn', n: 5 });
+  setTile(board, 11, 11, { kind: 'spawn', n: 6 });
 
   setTile(board, 5, 1, { kind: 'checkpoint', n: 1 });
   setTile(board, 1, 10, { kind: 'checkpoint', n: 2 });
@@ -427,7 +430,7 @@ export function pitArchipelago(): BoardDef {
 
 /**
  * 12×7 staging yard meant to sit UNDER a factory floor via `composeBoards`:
- * 4 spawn docks behind baffle walls, no checkpoints. Deliberately not a
+ * 6 spawn docks behind baffle walls, no checkpoints. Deliberately not a
  * playable board on its own — it only exists as the docks half of a
  * composed board (see Grand Circuit).
  *
@@ -435,7 +438,8 @@ export function pitArchipelago(): BoardDef {
  *   y=2   baffle walls N of x=3,4 and x=7,8 — the outer docks launch
  *         straight, the inner docks sidestep through the center gap
  *   y=6   spawns 1–4 at x = 2,4,7,9; bay-divider walls E of (3,6) and
- *         W of (8,6) split the pairs
+ *         W of (8,6) split the pairs; spawns 5 and 6 on the flanks at
+ *         x = 0 and 11, used only by 5–6 player games (#7127)
  */
 export function dockyard(): BoardDef {
   const board = emptyBoard('Dockyard', 12, 7);
@@ -444,6 +448,8 @@ export function dockyard(): BoardDef {
   setTile(board, 4, 6, { kind: 'spawn', n: 2 });
   setTile(board, 7, 6, { kind: 'spawn', n: 3 });
   setTile(board, 9, 6, { kind: 'spawn', n: 4 });
+  setTile(board, 0, 6, { kind: 'spawn', n: 5 });
+  setTile(board, 11, 6, { kind: 'spawn', n: 6 });
 
   board.walls = [
     { x: 3, y: 6, side: 'E' },

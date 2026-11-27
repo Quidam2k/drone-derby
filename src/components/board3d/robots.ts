@@ -41,10 +41,10 @@ import {
   wheelSpin,
 } from './robotAnim';
 
-export const SEATS = 4;
+export const SEATS = 6; // #7127: seats 5-6 are chassis 0-1 recoloured
 
-/** --player-0..3 from index.css, as hex. Shared with the beam colour. */
-export const SEAT_COLORS = [0xf94144, 0xf9c74f, 0x43aa8b, 0x9d6bf2];
+/** --player-0..5 from index.css, as hex. Shared with the beam colour. */
+export const SEAT_COLORS = [0xf94144, 0xf9c74f, 0x43aa8b, 0x9d6bf2, 0xdfe3ea, 0x3a86ff];
 
 /**
  * Node names in the .glb that the rig animates, each written by an
@@ -154,7 +154,7 @@ function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   return group;
 }
 
-/** Loads all four chassis. A model that fails to load resolves to null. */
+/** Loads every seat's chassis. A model that fails to load resolves to null. */
 export async function loadChassis(): Promise<(THREE.Group | null)[]> {
   const loader = new GLTFLoader();
   return Promise.all(
@@ -175,7 +175,7 @@ function placeholder(seat: number): THREE.Group {
   const g = new THREE.Group();
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(0.6, 0.4, 0.7),
-    new THREE.MeshStandardMaterial({ color: SEAT_COLORS[seat % 4], roughness: 0.5 }),
+    new THREE.MeshStandardMaterial({ color: SEAT_COLORS[seat % SEAT_COLORS.length], roughness: 0.5 }),
   );
   body.position.y = 0.2;
   body.castShadow = true;

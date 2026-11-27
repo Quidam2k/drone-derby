@@ -667,7 +667,7 @@ export function SpawnSprite({ n }: { n: number }) {
  * non-rotating .robot wrapper so it can't swing around as the robot turns.
  */
 export function RobotSprite({ seat = 0 }: { seat?: number }) {
-  return <img className="sprite" src={`/robots/robot-${seat % 4}.png`} alt="" aria-hidden="true" />;
+  return <img className="sprite" src={`/robots/robot-${seat % 6}.png`} alt="" aria-hidden="true" />;
 }
 
 /**

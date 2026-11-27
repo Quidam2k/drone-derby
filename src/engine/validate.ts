@@ -11,7 +11,7 @@ export const MAX_BOARD_SIZE = 24;
 /** Side cap for boards composed from several parts at game creation (not saved/editable boards). */
 export const MAX_COMPOSED_SIZE = 36;
 export const MIN_SPAWNS = 2;
-export const MAX_SPAWNS = 4;
+export const MAX_SPAWNS = 6; // #7127: up to 6 players on boards with room
 
 export interface BoardValidation {
   errors: string[];

@@ -93,9 +93,9 @@ describe('composeBoards', () => {
     // Spin Cycle's own spawn row (y=9) is stripped to floor.
     expect(tileAt(board, { x: 2, y: 9 })).toEqual({ kind: 'floor' });
     expect(tileAt(board, { x: 9, y: 9 })).toEqual({ kind: 'floor' });
-    // Exactly the dockyard's 4 spawns remain.
+    // Exactly the dockyard's 6 spawns remain (#7127).
     const spawns = board.tiles.flat().filter((t) => t.kind === 'spawn');
-    expect(spawns).toHaveLength(4);
+    expect(spawns).toHaveLength(6);
 
     // With no spawns below, an upper part's spawns survive instead.
     const cpBottom = emptyBoard('CP Only', 12, 6);
