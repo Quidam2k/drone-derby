@@ -137,7 +137,7 @@ function Screen() {
     case 'join':
       return (
         <RouteBoundary key={route.code}>
-          <JoinScreen code={route.code} />
+          <JoinScreen code={route.code} couch={route.couch === true} />
         </RouteBoundary>
       );
     case 'game':

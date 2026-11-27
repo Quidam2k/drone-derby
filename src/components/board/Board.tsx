@@ -52,7 +52,9 @@ function robotBodyStyle(angle: number): CSSProperties {
  * with the tiles.
  */
 export function tileFit(board: { width: number; height: number }): string {
-  return `clamp(24px, min(calc((100vw - 3rem) / ${board.width}), calc((100dvh - 12rem) / ${board.height})), 52px)`;
+  // The --fit-* vars are unset everywhere except the TV screen (#7127), which
+  // budgets its own chrome and lifts the 52px cap so the board fills a TV.
+  return `clamp(24px, min(calc((100vw - var(--fit-w, 3rem)) / ${board.width}), calc((100dvh - var(--fit-h, 12rem)) / ${board.height})), var(--tile-max, 52px))`;
 }
 
 function BeamOverlay({ path }: { path: Position[] }) {

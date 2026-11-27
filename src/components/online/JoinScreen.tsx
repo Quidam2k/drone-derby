@@ -5,18 +5,20 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { clientStamp } from '../../services/telemetry';
 import { api } from '../../../convex/_generated/api';
+import { markCouchGame } from '../../services/couchGames';
 import { navigate } from '../../services/route';
 import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
 
-export function JoinScreen({ code }: { code: string }) {
+/** `couch`: arrived through the TV's QR, so this phone is a controller for this game. */
+export function JoinScreen({ code, couch = false }: { code: string; couch?: boolean }) {
   return (
     <SignInGate>
-      <JoinInner code={code} />
+      <JoinInner code={code} couch={couch} />
     </SignInGate>
   );
 }
 
-function JoinInner({ code }: { code: string }) {
+function JoinInner({ code, couch }: { code: string; couch: boolean }) {
   const info = useQuery(api.games.gameByInvite, { inviteCode: code });
   const joinGame = useMutation(api.games.joinGame);
   const [name, setName] = useSavedName();
@@ -25,8 +27,11 @@ function JoinInner({ code }: { code: string }) {
 
   // Already a member (e.g. clicked the link twice): straight to the game.
   useEffect(() => {
-    if (info?.alreadyJoined) navigate(`#/game/${info.gameId}`);
-  }, [info?.alreadyJoined, info?.gameId]);
+    if (info?.alreadyJoined) {
+      if (couch) markCouchGame(info.gameId);
+      navigate(`#/game/${info.gameId}`);
+    }
+  }, [info?.alreadyJoined, info?.gameId, couch]);
 
   if (info === undefined) return <CenterNote>Looking up the game…</CenterNote>;
   if (info === null) {
@@ -53,7 +58,10 @@ function JoinInner({ code }: { code: string }) {
     setBusy(true);
     setError(null);
     joinGame({ inviteCode: code, name, client: clientStamp() })
-      .then(({ gameId }) => navigate(`#/game/${gameId}`))
+      .then(({ gameId }) => {
+        if (couch) markCouchGame(gameId);
+        navigate(`#/game/${gameId}`);
+      })
       .catch((e: unknown) => {
         setError(errorMessage(e));
         setBusy(false);

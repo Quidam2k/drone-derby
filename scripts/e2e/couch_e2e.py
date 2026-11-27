@@ -51,6 +51,8 @@ def main() -> int:
     ap.add_argument("--turns", type=int, default=2)
     ap.add_argument("--board", default="", help="built-in board key, e.g. hot-zone (default: lobby default)")
     ap.add_argument("--out", default="screengrab/couch")
+    ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
+    ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     base = args.base.rstrip("/") + "/"
@@ -76,22 +78,30 @@ def main() -> int:
         code = host.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
         log(f"game created, code {code}")
 
-        tvs = {k: new_page(v, f"tv-{k}") for k, v in TV_SIZES.items()}
+        tvs = {k: new_page(TV_SIZES[k], f"tv-{k}") for k in args.tvs.split(",")}
         for k, tv in tvs.items():
             tv.goto(base + f"#/tv/{code}")
             expect(tv.get_by_test_id("tv-qr")).to_be_visible(timeout=20000)
 
         names = ["Ann", "Bo", "Cy", "Di", "Ed", "Fay"]
         for i, ph in enumerate(phones[1:], start=1):
-            ph.goto(base + f"#/join/{code}")
+            ph.goto(base + f"#/join/{code}/couch")  # what the TV's QR encodes
             guest(ph)
             ph.get_by_test_id("join-name").fill(names[i])
             ph.get_by_test_id("join-game").click()
             log(f"{names[i]} joined")
 
-        # Controller mode lives on the game-lobby and waiting screens.
-        for ph in phones:
-            ph.get_by_test_id("controller-mode").check()
+        # Phones that came in through the couch link are controllers for this
+        # game already; the host ticks it. Neither touches the all-games setting.
+        for i, ph in enumerate(phones):
+            box = ph.get_by_test_id("controller-mode")
+            if i == 0:
+                box.check()
+            else:
+                expect(box).to_be_checked(timeout=20000)
+            view = ph.evaluate("localStorage.getItem('dd-view')")
+            if view and '"controllerMode":true' in view:
+                errors.append(f"{names[i]}: global controllerMode was switched on")
         for k, tv in tvs.items():
             expect(tv.locator(".setup-players .setup-row:not(.open-seat)")).to_have_count(
                 args.players, timeout=20000
@@ -111,12 +121,12 @@ def main() -> int:
             for i, ph in enumerate(phones):
                 program_and_submit(ph, names[i])
             # TV replays the turn, then returns to the status board.
-            time.sleep(4)
+            time.sleep(25)  # past "Loading turn N…" into the replay
             for k, tv in tvs.items():
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-replay-{k}.png")
             # The replay ends and the TV returns to the board on the next turn.
             for k, tv in tvs.items():
-                expect(tv.locator(".tv-header h2")).to_have_text(f"Turn {turn + 1}", timeout=240000)
+                expect(tv.locator(".tv-header h2")).to_have_text(f"Turn {turn + 1}", timeout=args.replay_timeout * 1000)
             log(f"turn {turn} played on TV")
 
         if errors:

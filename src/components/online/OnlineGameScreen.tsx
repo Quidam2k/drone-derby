@@ -13,6 +13,7 @@ import type { Direction, EventLog, GameState, Program } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { inviteUrl, navigate, tvUrl } from '../../services/route';
 import { setFocusPlayer, setView, useControllerMode } from '../../services/viewSettings';
+import { markCouchGame, unmarkCouchGame, useCouchGame } from '../../services/couchGames';
 import { BoardView } from '../board/BoardView';
 import { BoardThumb } from '../board/BoardThumb';
 import { PlayerStrip } from '../board/PlayerStrip';
@@ -40,7 +41,11 @@ function GameInner({ gameId }: { gameId: Id<'games'> }) {
   const submitProgram = useMutation(api.games.submitProgram);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const controller = useControllerMode();
+  // On for every game (the old global toggle), or for this game only (joined
+  // through the TV's QR, or ticked here since #7127).
+  const globalController = useControllerMode();
+  const couchGame = useCouchGame(gameId);
+  const controller = globalController || couchGame;
   const markTurnSeen = useMutation(api.games.markTurnSeen);
 
   // Online always has a local player, so the 3D camera's My-robot lock works
@@ -219,6 +224,7 @@ function GameLobby({ g }: { g: GameView }) {
         rel="noopener"
         title="Open this on the TV's browser (or type the code into Watch on a TV) — it shows the board and plays every turn"
         data-testid="show-on-tv"
+        onClick={() => markCouchGame(g.gameId)}
       >
         📺 Show on TV
       </a>
@@ -242,7 +248,7 @@ function GameLobby({ g }: { g: GameView }) {
             : 'Untimed turns'}
         </p>
       )}
-      <ControllerToggle />
+      <ControllerToggle gameId={g.gameId} />
 
       {g.isHost ? (
         <button
@@ -377,7 +383,7 @@ function WaitingView({
           Watch past turns
         </button>
       )}
-      <ControllerToggle />
+      <ControllerToggle gameId={g.gameId} />
       <NotificationsButton />
       <a className="quiet-link" href="#/">
         ‹ Back to the lobby (your program is saved)
@@ -386,9 +392,15 @@ function WaitingView({
   );
 }
 
-/** Per-phone switch for TV play: skip replays (the TV shows them), cards first. */
-function ControllerToggle() {
-  const on = useControllerMode();
+/**
+ * Per-game switch for TV play: skip replays (the TV shows them), cards first.
+ * Ticking it marks THIS game only. A player who turned on the old all-games
+ * setting still sees it ticked, labelled as such; unticking it then is their
+ * explicit choice to turn that setting off.
+ */
+function ControllerToggle({ gameId }: { gameId: Id<'games'> }) {
+  const everyGame = useControllerMode();
+  const thisGame = useCouchGame(gameId);
   return (
     <label
       className="controller-toggle"
@@ -396,11 +408,18 @@ function ControllerToggle() {
     >
       <input
         type="checkbox"
-        checked={on}
-        onChange={(e) => setView({ controllerMode: e.target.checked })}
+        checked={everyGame || thisGame}
+        onChange={(e) => {
+          if (e.target.checked) {
+            markCouchGame(gameId);
+          } else {
+            unmarkCouchGame(gameId);
+            if (everyGame) setView({ controllerMode: false });
+          }
+        }}
         data-testid="controller-mode"
       />
-      🎮 Controller mode (board is on a TV)
+      🎮 Controller mode (board is on a TV){everyGame ? ' · on for all your games' : ''}
     </label>
   );
 }

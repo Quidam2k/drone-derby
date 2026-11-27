@@ -9,6 +9,8 @@ describe('parseHash', () => {
     expect(parseHash('#/editor/abc123')).toEqual({ name: 'editor', boardId: 'abc123' });
     expect(parseHash('#/game/g42')).toEqual({ name: 'game', gameId: 'g42' });
     expect(parseHash('#/join/xyz')).toEqual({ name: 'join', code: 'xyz' });
+    expect(parseHash('#/join/xyz/couch')).toEqual({ name: 'join', code: 'xyz', couch: true });
+    expect(parseHash('#/join/xyz/other')).toEqual({ name: 'join', code: 'xyz' });
     expect(parseHash('#/tv/abc234')).toEqual({ name: 'tv', code: 'abc234' });
     expect(parseHash('#/tv/ABC234')).toEqual({ name: 'tv', code: 'abc234' });
     expect(parseHash('#/gallery')).toEqual({ name: 'gallery' });

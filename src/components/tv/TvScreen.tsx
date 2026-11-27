@@ -8,7 +8,7 @@ import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { inviteUrl } from '../../services/route';
+import { couchInviteUrl } from '../../services/route';
 import { setFocusPlayer } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { BoardThumb } from '../board/BoardThumb';
@@ -25,6 +25,12 @@ export function TvScreen({ code }: { code: string }) {
   const [played, setPlayed] = useState<number | null>(null);
 
   useEffect(() => setFocusPlayer(null));
+
+  // TV sizing (#7127): rem and the board's tile cap scale to the screen.
+  useEffect(() => {
+    document.documentElement.classList.add('tv-mode');
+    return () => document.documentElement.classList.remove('tv-mode');
+  }, []);
 
   useEffect(() => {
     if (played === null && g && g.status !== 'lobby') {
@@ -55,7 +61,7 @@ export function TvScreen({ code }: { code: string }) {
         <p className="subtitle">{g.boardName} · join on your phone</p>
 
         <div className="tv-join">
-          <QrCode text={inviteUrl(g.inviteCode)} size={280} />
+          <QrCode text={couchInviteUrl(g.inviteCode)} size={280} />
           <div className="tv-join-text">
             <p>Scan to join, or enter code</p>
             <strong className="tv-code" data-testid="tv-invite-code">

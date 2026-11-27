@@ -214,8 +214,8 @@ select:focus {
   /* tileFit budgets these viewport terms for the tiles alone; the +6px
      absorbs the .board's 3px borders so a height-fitted board doesn't
      grow a pointless 6px scrollbar. */
-  max-width: calc(100vw - 3rem + 6px);
-  max-height: calc(100dvh - 12rem + 6px);
+  max-width: calc(100vw - var(--fit-w, 3rem) + 6px);
+  max-height: calc(100dvh - var(--fit-h, 12rem) + 6px);
   overflow: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1992,6 +1992,32 @@ button.quiet {
 /* ---- TV mode (#/tv/<code>) + turn timer --------------------------------- */
 .tv-screen {
   font-size: 1.15rem;
+}
+/* TvScreen puts .tv-mode on <html> while it is mounted (#7127). Everything
+   sized in rem grows with the screen (16px at 1080p, 32px at 4K), and the
+   board drops its 52px tile cap and budgets only the TV's own chrome, so it
+   fills the height of whatever screen JD has. */
+html.tv-mode {
+  font-size: clamp(16px, 1.5vh, 48px);
+}
+.tv-mode .screen {
+  max-width: none;
+}
+.tv-mode .tv-active,
+.tv-mode .replay-screen {
+  --tile-max: 100vh;
+  --fit-w: 18rem;
+  --fit-h: 11rem;
+}
+.tv-mode .replay-screen {
+  --fit-h: 13rem;
+}
+.tv-mode .player-strip {
+  min-width: 12.5rem;
+}
+.tv-mode .qr-code {
+  width: min(36vh, 70vw);
+  height: auto;
 }
 .tv-join {
   display: flex;
