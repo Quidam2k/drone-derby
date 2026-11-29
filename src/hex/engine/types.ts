@@ -5,6 +5,8 @@
  * (Blowgun, Magic Missiles, ...) are a UI layer.
  */
 
+import type { RacerId } from './racers';
+
 /** Axial hex coordinate. */
 export interface Hex {
   q: number;
@@ -140,9 +142,11 @@ export interface HexBoardDef {
 
 export interface RacerState {
   player: PlayerId;
+  /** Which racer of the roster this is (racers.ts). Absent = the plain racer. */
+  species?: RacerId;
   pos: Hex;
   facing: Facing;
-  /** 0–9 while operating; reaching 10 destroys the racer. */
+  /** 0–9 while operating; reaching the racer's `destroyAt` (10) destroys it. */
   damage: number;
   lives: number;
   /** Highest checkpoint claimed so far; next target is checkpoints + 1. */
@@ -151,7 +155,8 @@ export interface RacerState {
   archive: Hex;
   /**
    * Cards held by locked registers, index 0 = register 1. Register r is
-   * locked iff damage >= 5 and r > 5 - (damage - 4).
+   * locked iff damage >= 5 and r > 5 - (damage - 4) (5 = the racer's
+   * `lockFrom`).
    */
   lockedRegisters: (Card | null)[];
   /** Fell / was destroyed this turn; respawns at end of turn if lives remain. */

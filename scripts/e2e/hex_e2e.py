@@ -4,7 +4,9 @@ Run against a dev server (no backend needed - the hex game is hot-seat only):
     npx vite --port 5199 --strictPort
     <venv python with playwright> scripts/e2e/hex_e2e.py [--base URL] [--players 2] [--turns 2]
 
-For each renderer it: starts a game, programs every seat for a few turns
+For each renderer it: picks racers at setup (seat 0 takes the Hare, the card
+is then greyed out for the others, "Surprise me" fills the rest), starts a
+game, programs every seat for a few turns
 ("Fill the rest for me"), checks the racers on screen stand where the saved
 game says they do, then rigs the save so seat 0 is one Move 1 from the last
 flag, plays that card through the UI and expects the game-over screen.
@@ -88,6 +90,9 @@ def play_turn(page, renderer: str, out: str, shot: str | None) -> None:
             # Programming screenshot: the first seat, with ghosts on the board.
             page.get_by_test_id("handoff-ready").click()
             page.get_by_test_id("hand").wait_for(timeout=30000)
+            traits = page.get_by_test_id("racer-traits").inner_text()
+            if "Leap" not in traits or "8 cards" not in traits:
+                fail(f"programming screen does not show the Hare's perk and flaw: {traits!r}")
             page.get_by_test_id("fill-rest").click()
             page.get_by_test_id("ghost-caption").wait_for(timeout=10000)
             if renderer == "3d":
@@ -150,8 +155,25 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str) -
         if i >= 2:
             page.get_by_test_id("add-player").click()
         page.get_by_test_id(f"name-{i}").fill(f"P{i + 1}")
+    # Racer pick: seat 0 takes the Hare; nobody else may; the rest are dealt at random.
+    if not page.get_by_test_id("start-game").is_disabled():
+        fail(f"[{renderer}] the race can start before anyone picked a racer")
+    page.get_by_test_id("seat-racer-0").click()
+    page.get_by_test_id("racer-pick-hare").click()
+    if "Hare" not in page.get_by_test_id("seat-racer-0").inner_text():
+        fail(f"[{renderer}] seat 0 does not show the Hare after picking it")
+    if not page.get_by_test_id("racer-pick-hare").is_disabled():
+        fail(f"[{renderer}] the Hare is still pickable by seat 1 after seat 0 took it")
+    page.get_by_test_id("surprise-me").click()
+    page.screenshot(path=os.path.join(out, f"{renderer}-setup.png"))
     page.get_by_test_id("start-game").click()
-    log(f"[{renderer}] game started, {players} players")
+    species = [r.get("species") for r in saved(page)["game"]["racers"]]
+    if species[0] != "hare" or None in species or len(set(species)) != players:
+        fail(f"[{renderer}] racers in the saved game are {species}; want the Hare first, all different")
+    hand0 = len(saved(page)["game"]["hands"]["P1"])
+    if hand0 != 8:
+        fail(f"[{renderer}] the Hare holds {hand0} cards, want 8")
+    log(f"[{renderer}] game started, {players} players: {', '.join(species)}")
 
     for turn in range(1, turns + 1):
         play_turn(page, renderer, out, f"{renderer}-turn{turn}" if turn == 1 else None)
@@ -182,7 +204,7 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str) -
     page.screenshot(path=os.path.join(out, f"{renderer}-win-replay.png"))
     page.get_by_test_id("replay-continue").click()
     winner = page.get_by_test_id("hex-winner").inner_text(timeout=15000)
-    if "P1 wins" not in winner:
+    if "P1 the Hare wins" not in winner:
         fail(f"[{renderer}] expected P1 to win, game-over screen says: {winner!r}")
     page.screenshot(path=os.path.join(out, f"{renderer}-gameover.png"))
     log(f"[{renderer}] {winner}")

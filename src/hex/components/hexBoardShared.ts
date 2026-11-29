@@ -2,7 +2,7 @@
 // props, the ghost marks, and how each tile kind is coloured and marked.
 // Pure data — no DOM, no three — so it stays in the main chunk.
 
-import type { Facing, GhostPose, Hex, HexBoardDef, HexEvent, HexTileDef } from '../engine';
+import type { Facing, GhostPose, Hex, HexBoardDef, HexEvent, HexTileDef, RacerId } from '../engine';
 import { sameHex } from '../engine';
 import type { HexVisual } from './hexVisualState';
 
@@ -45,6 +45,24 @@ export function ghostMarks(poses: GhostPose[]): HexGhostMark[] {
     }
   }
   return marks;
+}
+
+/** Two letters a 2D token carries, unique across the roster. */
+const RACER_INITIALS: Record<RacerId, string> = {
+  hare: 'Ha',
+  badger: 'Ba',
+  otter: 'Ot',
+  mouse: 'Mu',
+  squirrel: 'Sq',
+  mole: 'Mo',
+  hedgehog: 'Hg',
+  fox: 'Fx',
+  shrew: 'Sh',
+  stoat: 'St',
+};
+
+export function racerInitial(species: RacerId | undefined): string | undefined {
+  return species === undefined ? undefined : RACER_INITIALS[species];
 }
 
 export const SEAT_COLORS = ['#f94144', '#f9c74f', '#43aa8b', '#9d6bf2', '#dfe3ea', '#3a86ff'];

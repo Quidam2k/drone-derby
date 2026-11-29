@@ -57,7 +57,11 @@ export function eventDuration(e: HexEvent): number {
   }
 }
 
-export function caption(e: HexEvent): string {
+/**
+ * `limitOf` gives a player's destroy-at damage (racers differ); without it
+ * the plain racer's 10 is shown.
+ */
+export function caption(e: HexEvent, limitOf: (player: string) => number = () => 10): string {
   switch (e.type) {
     case 'turn-started':
       return `Turn ${e.turn} begins`;
@@ -66,6 +70,7 @@ export function caption(e: HexEvent): string {
     case 'card-revealed':
       return `${e.player} reveals ${CARD_LABEL[e.card.type]} (${e.card.priority})`;
     case 'racer-moved':
+      if (e.leap) return `${e.player} leaps`;
       return e.pushed ? `${e.player} is pushed` : `${e.player} moves`;
     case 'racer-blocked':
       return `${e.player} bumps into a wall`;
@@ -90,9 +95,15 @@ export function caption(e: HexEvent): string {
       return e.hit ? `${e.shooter}'s blowgun hits ${e.hit}` : `${e.shooter} fires`;
     }
     case 'damage':
-      return `${e.player} takes ${e.amount} damage (${e.total}/10)`;
+      if (e.source === 'spines') {
+        return `${e.player} is pricked by spines (${e.total}/${limitOf(e.player)})`;
+      }
+      if (e.source === 'bully') {
+        return `${e.player} is roughed up by the shove (${e.total}/${limitOf(e.player)})`;
+      }
+      return `${e.player} takes ${e.amount} damage (${e.total}/${limitOf(e.player)})`;
     case 'repair':
-      return `${e.player} mends ${e.amount} damage (${e.total}/10)`;
+      return `${e.player} mends ${e.amount} damage (${e.total}/${limitOf(e.player)})`;
     case 'register-locked':
       return `${e.player}'s register ${e.register} locks!`;
     case 'register-unlocked':

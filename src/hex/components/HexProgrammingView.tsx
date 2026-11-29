@@ -4,7 +4,16 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Card, Facing, GameState, Program } from '../engine';
-import { FACINGS, countCheckpoints, createRng, autoFillProgram, isRegisterLocked, previewPoses } from '../engine';
+import {
+  FACINGS,
+  autoFillProgram,
+  countCheckpoints,
+  createRng,
+  isLocked,
+  previewPoses,
+  racerDef,
+  statsOf,
+} from '../engine';
 import { play } from '../../services/audio';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
@@ -36,6 +45,7 @@ const NULL_PROGRAM: Program = [null, null, null, null, null];
 export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewProps) {
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
+  const def = racerDef(racer.species);
   const isDown = racer.poweredDown === true;
   const [slots, setSlots] = useState<(Card | null)[]>([null, null, null, null, null]);
   const [selected, setSelected] = useState<Card | null>(null);
@@ -65,7 +75,7 @@ export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewP
   }, [game, racer.player, racer.pos, slots, choosingFacing, respawnFacing, seat]);
 
   const placedIds = new Set(slots.filter((c): c is Card => c !== null).map((c) => c.id));
-  const locked = (r: number) => isRegisterLocked(racer.damage, r);
+  const locked = (r: number) => isLocked(racer, r);
   const ready = slots.every((c, i) => locked(i + 1) || c !== null);
 
   const placeIn = (i: number) => {
@@ -91,7 +101,15 @@ export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewP
   const fillRest = () => {
     play('click');
     // Seeded from the turn so the same tap gives the same fill.
-    setSlots(autoFillProgram(hand, racer.damage, slots, createRng(game.turn * 7919 + seat)));
+    setSlots(
+      autoFillProgram(
+        hand,
+        racer.damage,
+        slots,
+        createRng(game.turn * 7919 + seat),
+        statsOf(racer).lockFrom,
+      ),
+    );
     setSelected(null);
   };
 
@@ -108,8 +126,15 @@ export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewP
     <header className="programming-header">
       <h2>
         <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
-        {racer.player} — {title}
+        {racer.player}
+        {def ? ` the ${def.name}` : ''} — {title}
       </h2>
+      {def && (
+        <p className="racer-traits" data-testid="racer-traits">
+          <span className="racer-perk">▲ {def.perk}</span>{' '}
+          <span className="racer-flaw">▼ {def.flaw}</span>
+        </p>
+      )}
     </header>
   );
 

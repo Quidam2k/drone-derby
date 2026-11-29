@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { GameState, HexEventLog } from '../engine';
-import { countCheckpoints } from '../engine';
+import { countCheckpoints, statsOf } from '../engine';
 import { isMuted, play, setMuted } from '../../services/audio';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
@@ -29,6 +29,8 @@ export function HexReplayPlayer({ prevState, events, onDone }: HexReplayPlayerPr
   const atEnd = cursor >= events.length;
   const visual = useMemo(() => visualAt(initial, events, cursor), [initial, events, cursor]);
   const currentEvent = cursor > 0 ? events[cursor - 1] : null;
+  const limitOf = (player: string) =>
+    statsOf(prevState.racers.find((r) => r.player === player) ?? {}).destroyAt;
 
   useEffect(() => {
     if (!playing) return;
@@ -65,7 +67,7 @@ export function HexReplayPlayer({ prevState, events, onDone }: HexReplayPlayerPr
       </div>
 
       <div className="caption" data-testid="replay-caption">
-        {currentEvent ? caption(currentEvent) : ' '}
+        {currentEvent ? caption(currentEvent, limitOf) : ' '}
       </div>
 
       <div className="replay-controls">

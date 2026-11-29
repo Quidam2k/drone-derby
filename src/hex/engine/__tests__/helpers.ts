@@ -11,7 +11,8 @@ import type {
 import type { HexEvent, HexEventLog } from '../events';
 import type { TurnChoices, TurnResult } from '../execute';
 import { executeTurn } from '../execute';
-import { buildDeck, isRegisterLocked } from '../deck';
+import { buildDeck } from '../deck';
+import { isLocked } from '../racers';
 import { hexKey } from '../hex';
 
 export function card(type: CardType, priority: number): Card {
@@ -101,7 +102,7 @@ export function naiveProgram(state: GameState, player: PlayerId): Program {
   const hand = state.hands[player].slice();
   const p: Program = [];
   for (let r = 1; r <= 5; r++) {
-    p.push(isRegisterLocked(racerState.damage, r) ? null : (hand.shift() ?? null));
+    p.push(isLocked(racerState, r) ? null : (hand.shift() ?? null));
   }
   return p;
 }

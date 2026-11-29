@@ -10,7 +10,8 @@ export type HexEvent =
   | { type: 'turn-started'; turn: number }
   | { type: 'register-started'; register: number }
   | { type: 'card-revealed'; player: PlayerId; register: number; card: Card }
-  | { type: 'racer-moved'; player: PlayerId; from: Hex; to: Hex; pushed: boolean }
+  /** `leap`: a single bound of 2 hexes (the Hare), over whatever lies between. */
+  | { type: 'racer-moved'; player: PlayerId; from: Hex; to: Hex; pushed: boolean; leap?: true }
   | { type: 'racer-blocked'; player: PlayerId; at: Hex; dir: Facing }
   | { type: 'racer-rotated'; player: PlayerId; from: Facing; to: Facing }
   | { type: 'conveyor-moved'; player: PlayerId; from: Hex; to: Hex; express: boolean }
@@ -36,8 +37,9 @@ export type HexEvent =
       player: PlayerId;
       amount: number;
       total: number;
-      /** Absent = laser fire. Environmental otherwise. */
-      source?: 'flamer' | 'radiation' | 'waste' | 'whirlpool';
+      /** Absent = laser fire. Environmental otherwise; `spines` / `bully`
+       * are racer traits hurting on a shove. */
+      source?: DamageSource;
     }
   /** The slam visual; the kill itself follows as a normal racer-destroyed. */
   | { type: 'crusher-crushed'; player: PlayerId; at: Hex }
@@ -63,5 +65,7 @@ export type HexEvent =
   | { type: 'checkpoint-claimed'; player: PlayerId; checkpoint: number }
   | { type: 'game-won'; player: PlayerId; reason: 'checkpoints' | 'last-standing' }
   | { type: 'turn-ended'; turn: number };
+
+export type DamageSource = 'flamer' | 'radiation' | 'waste' | 'whirlpool' | 'spines' | 'bully';
 
 export type HexEventLog = HexEvent[];

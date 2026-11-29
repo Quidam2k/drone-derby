@@ -9,6 +9,7 @@ import type { Hex } from '../engine';
 import {
   DANGER_COLOR,
   SEAT_COLORS,
+  racerInitial,
   WALL_COLOR,
   tileLook,
   type HexBoardProps,
@@ -38,12 +39,35 @@ function points(h: Hex): string {
 }
 
 /** A racer token: a disc in the seat colour with a nose showing its facing. */
-function Token({ seat, ghost }: { seat: number; ghost?: boolean }) {
+/** `spin` is the token's own rotation in degrees: the initial counter-turns to stay upright. */
+function Token({
+  seat,
+  ghost,
+  initial,
+  spin = 0,
+}: {
+  seat: number;
+  ghost?: boolean;
+  initial?: string;
+  spin?: number;
+}) {
   const color = SEAT_COLORS[seat % SEAT_COLORS.length];
   return (
     <g opacity={ghost ? 0.4 : 1}>
       <circle r={PX * 0.3} fill={color} stroke="#14161f" strokeWidth={2} />
       <path d={`M0,${-PX * 0.44} L${PX * 0.15},${-PX * 0.2} L${-PX * 0.15},${-PX * 0.2} Z`} fill="#14161f" />
+      {initial && (
+        <text
+          fontSize={PX * 0.26}
+          fontWeight={800}
+          fill="#14161f"
+          textAnchor="middle"
+          dominantBaseline="central"
+          transform={`rotate(${-spin})`}
+        >
+          {initial}
+        </text>
+      )}
     </g>
   );
 }
@@ -198,7 +222,7 @@ export function HexBoardSvg({ board, visual, currentEvent, ghosts }: HexBoardPro
             opacity={r.poweredDown ? 0.55 : 1}
             style={{ transition: 'transform 0.32s ease', transform: `translate(${c.x}px, ${c.y}px) rotate(${facingDegrees(r.facing)}deg)` }}
           >
-            <Token seat={seat} />
+            <Token seat={seat} initial={racerInitial(r.species)} spin={facingDegrees(r.facing)} />
           </g>
         );
       })}

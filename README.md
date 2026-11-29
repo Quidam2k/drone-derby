@@ -174,9 +174,29 @@ What is there today — a first playable, not a finished game:
   `?render=3d` switch and 3D/2D toggle as Drone Derby.
 - Numbered ghosts while programming, six-way facing choice after a respawn,
   "Rest next turn" (power-down), "Fill the rest for me".
-- The racers are the Drone Derby robots standing in; tiles are flat colours.
+- **Ten racers, one of each per race.** Every player picks one at setup (or
+  taps "Surprise me"); each has one perk and one flaw, both passive:
 
-Not there yet: racer powers, online and couch play, the real courses and a
+  | Racer | Perk | Flaw |
+  |---|---|---|
+  | Hare | Leap: a Move 3 starts with a bound of 2, clearing a pit or a racer between (walls still stop it) | holds 8 cards |
+  | Badger | Immovable: other racers can't shove it (pushers and belts still move it) | its Move 3 moves 2 |
+  | Otter | Swimmer: water never slows it, belt bends never turn it | blowgun reaches 3 hexes |
+  | Mouse | draws 10 cards | a shove sends it sliding 2 hexes |
+  | Squirrel | Climber: a Move 1 crosses a wall | registers start locking at 4 damage |
+  | Mole | Burrower: falling in a pit costs no life | blowgun hits only the next hex |
+  | Hedgehog | Spines: a racer that shoves it takes 1 damage | every card acts 100 later |
+  | Fox | every card acts 50 earlier, and it wins ties | wrenches heal it nothing (flags still do) |
+  | Shrew | blowgun deals 2 | 2 lives |
+  | Stoat | Bully: a racer it shoves takes 1 damage | destroyed at 8 damage |
+
+  Spines and bully hurt once per card, however far the shove goes. The
+  numbers are first guesses, to be tuned from playtests
+  (`src/hex/engine/racers.ts` is the whole roster, as data).
+- In 3D the racers are still the Drone Derby robots standing in (the 2D
+  tokens carry the racer's initials); tiles are flat colours.
+
+Not there yet: trinkets, online and couch play, the real courses and a
 hex editor, woodland art, names and sound. The rules engine already handles
 every board element (`src/hex/engine/`, own test suite); First Meadow just
 doesn't use them.
@@ -217,7 +237,7 @@ both boards; screenshots land in `screengrab/hex/`.
 - [ ] Sound toggle (🔊/🔇 in lobby header + replay controls): OFF by
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
-- [ ] Hedgerow Hustle preview (`#/hex`): start → program → replay → win, in 3D and 2D
+- [ ] Hedgerow Hustle preview (`#/hex`): pick racers → program → replay → win, in 3D and 2D
 - [ ] Hot-seat: full game start → programming → replay loop
 - [ ] Online: create → join via invite code from a second browser/phone
 - [ ] Rejoin: close the tab mid-game, reopen the game link, state intact

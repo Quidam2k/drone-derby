@@ -2,11 +2,13 @@
 // (programming view) OR by folding HexEvents (replay) — never from state
 // diffs: the EventLog is the animation contract.
 
-import type { Facing, GameState, Hex, HexEvent, HexEventLog, PlayerId } from '../engine';
+import type { Facing, GameState, Hex, HexEvent, HexEventLog, PlayerId, RacerId } from '../engine';
 import { RESPAWN_DAMAGE } from '../engine';
 
 export interface RacerVisual {
   player: PlayerId;
+  /** Which racer of the roster; absent = the plain racer. */
+  species?: RacerId;
   pos: Hex;
   facing: Facing;
   damage: number;
@@ -30,6 +32,7 @@ export function initialVisual(state: GameState): HexVisual {
   return {
     racers: state.racers.map((r) => ({
       player: r.player,
+      species: r.species,
       pos: { ...r.pos },
       facing: r.facing,
       damage: r.damage,

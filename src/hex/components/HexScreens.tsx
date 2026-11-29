@@ -1,78 +1,181 @@
-// The small hot-seat screens around the board: setup, the player strip and
-// game over. They reuse the classic screens' CSS classes, so the two games
-// look like one app.
+// The small hot-seat screens around the board: setup (names + racer pick),
+// the player strip and game over. They reuse the classic screens' CSS
+// classes, so the two games look like one app.
 
 import { useState } from 'react';
-import type { GameState, HexBoardDef } from '../engine';
-import { countCheckpoints, lockedRegisterCount } from '../engine';
+import type { GameState, HexBoardDef, RacerId } from '../engine';
+import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../engine';
 import type { HexVisual } from './hexVisualState';
 
 const MIN_PLAYERS = 2;
+
+interface Seat {
+  name: string;
+  racer: RacerId | null;
+}
+
+/** Racers nobody has taken, shuffled — the "Surprise me" pool. */
+function shuffledFree(seats: Seat[]): RacerId[] {
+  const taken = new Set(seats.map((s) => s.racer));
+  const free = RACERS.map((r) => r.id).filter((id) => !taken.has(id));
+  for (let i = free.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1)); // UI only — never the engine
+    [free[i], free[j]] = [free[j], free[i]];
+  }
+  return free;
+}
 
 export function HexSetup({
   board,
   onStart,
 }: {
   board: HexBoardDef;
-  onStart: (names: string[]) => void;
+  onStart: (names: string[], species: RacerId[]) => void;
 }) {
-  const [names, setNames] = useState<string[]>(['', '']);
+  const [seats, setSeats] = useState<Seat[]>([
+    { name: '', racer: null },
+    { name: '', racer: null },
+  ]);
+  // Whose pick the roster below is for.
+  const [picking, setPicking] = useState(0);
   // One seat per spawn on the board.
-  const seats = Object.values(board.cells).filter((t) => t.kind === 'spawn').length;
-  const trimmed = names.map((n) => n.trim());
-  const valid = trimmed.every((n) => n.length > 0) && new Set(trimmed).size === trimmed.length;
+  const maxSeats = Object.values(board.cells).filter((t) => t.kind === 'spawn').length;
+  const trimmed = seats.map((s) => s.name.trim());
+  const namesOk = trimmed.every((n) => n.length > 0) && new Set(trimmed).size === trimmed.length;
+  const allPicked = seats.every((s) => s.racer !== null);
+  const active = Math.min(picking, seats.length - 1);
+
+  const patch = (i: number, p: Partial<Seat>) =>
+    setSeats(seats.map((s, j) => (j === i ? { ...s, ...p } : s)));
+
+  const pick = (id: RacerId) => {
+    const next = seats.map((s, j) => (j === active ? { ...s, racer: id } : s));
+    setSeats(next);
+    // Move on to the next seat still without a racer.
+    const waiting = next.findIndex((s) => s.racer === null);
+    if (waiting !== -1) setPicking(waiting);
+  };
+
+  const surprise = () => {
+    const free = shuffledFree(seats);
+    setSeats(seats.map((s) => (s.racer === null ? { ...s, racer: free.pop()! } : s)));
+  };
 
   return (
-    <div className="screen center-screen setup-screen">
+    <div className="screen center-screen setup-screen hex-setup">
       <h1 className="title brand">Hedgerow Hustle</h1>
       <p className="subtitle">
-        A woodland race on a hex course — early preview. Same rules as Drone Derby, six ways to
-        face, soft and hard turns. Pass &amp; play on <strong>{board.name}</strong>.
+        A woodland race on a hex course — early preview. Six ways to face, soft and hard turns,
+        and ten racers with a perk and a flaw each. Pass &amp; play on{' '}
+        <strong>{board.name}</strong>.
       </p>
 
       <div className="setup-players">
-        {names.map((name, i) => (
-          <div key={i} className="setup-row">
-            <span className="player-swatch" style={{ background: `var(--player-${i})` }} />
-            <input
-              value={name}
-              placeholder={`Racer ${i + 1}`}
-              maxLength={16}
-              onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))}
-              data-testid={`name-${i}`}
-            />
-            {names.length > MIN_PLAYERS && (
+        {seats.map((seat, i) => {
+          const def = racerDef(seat.racer ?? undefined);
+          return (
+            <div key={i} className="setup-row">
+              <span className="player-swatch" style={{ background: `var(--player-${i})` }} />
+              <input
+                value={seat.name}
+                placeholder={`Player ${i + 1}`}
+                maxLength={16}
+                onChange={(e) => patch(i, { name: e.target.value })}
+                data-testid={`name-${i}`}
+              />
               <button
-                className="remove-player"
-                title="remove player"
-                onClick={() => setNames(names.filter((_, j) => j !== i))}
+                className={`seat-racer${i === active ? ' selected' : ''}`}
+                onClick={() => setPicking(i)}
+                title="choose this player's racer"
+                data-testid={`seat-racer-${i}`}
               >
-                ✕
+                {def ? def.name : 'Pick a racer…'}
               </button>
-            )}
-          </div>
-        ))}
+              {seats.length > MIN_PLAYERS && (
+                <button
+                  className="remove-player"
+                  title="remove player"
+                  onClick={() => setSeats(seats.filter((_, j) => j !== i))}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {names.length < seats && (
-        <button className="add-player" onClick={() => setNames([...names, ''])} data-testid="add-player">
+      {seats.length < maxSeats && (
+        <button
+          className="add-player"
+          onClick={() => {
+            setSeats([...seats, { name: '', racer: null }]);
+            setPicking(seats.length);
+          }}
+          data-testid="add-player"
+        >
           + Add player
         </button>
       )}
 
-      <button
-        className="primary big"
-        disabled={!valid}
-        onClick={() => onStart(trimmed)}
-        data-testid="start-game"
-      >
-        Start race
-      </button>
-      {!valid && trimmed.some((n) => n.length > 0) && (
+      <p className="setup-hint">
+        Choosing for{' '}
+        <strong style={{ color: `var(--player-${active})` }}>
+          {trimmed[active] || `Player ${active + 1}`}
+        </strong>{' '}
+        — one of each racer per race.
+      </p>
+      <div className="racer-roster" data-testid="racer-roster">
+        {RACERS.map((r) => {
+          const owner = seats.findIndex((s) => s.racer === r.id);
+          const mine = owner === active;
+          const taken = owner !== -1 && !mine;
+          return (
+            <button
+              key={r.id}
+              className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}`}
+              disabled={taken}
+              onClick={() => pick(r.id)}
+              data-testid={`racer-pick-${r.id}`}
+            >
+              <span className="racer-card-name">
+                {owner !== -1 && (
+                  <span className="player-swatch" style={{ background: `var(--player-${owner})` }} />
+                )}
+                {r.name}
+              </span>
+              <span className="racer-perk">▲ {r.perk}</span>
+              <span className="racer-flaw">▼ {r.flaw}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="hex-setup-actions">
+        <button disabled={allPicked} onClick={surprise} data-testid="surprise-me">
+          Surprise me
+        </button>
+        <button
+          className="primary big"
+          disabled={!namesOk || !allPicked}
+          onClick={() => onStart(trimmed, seats.map((s) => s.racer!))}
+          data-testid="start-game"
+        >
+          Start race
+        </button>
+      </div>
+      {!namesOk && trimmed.some((n) => n.length > 0) && (
         <p className="setup-hint">Everyone needs a unique, non-empty name.</p>
+      )}
+      {namesOk && !allPicked && (
+        <p className="setup-hint">Everyone needs a racer — or tap “Surprise me”.</p>
       )}
     </div>
   );
+}
+
+function hearts(lives: number, max: number): string {
+  return '♥'.repeat(Math.max(0, lives)) + '♡'.repeat(Math.max(0, max - lives));
 }
 
 export function HexPlayerStrip({
@@ -86,62 +189,76 @@ export function HexPlayerStrip({
 }) {
   return (
     <div className="player-strip">
-      {visual.racers.map((r, seat) => (
-        <div
-          key={r.player}
-          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}`}
-        >
-          <div className="player-name">
-            <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
-            {r.player}
-            {r.eliminated && <span className="player-out"> — out</span>}
-          </div>
-          <div className="player-stats">
-            <span className="stat" title="lives">
-              {'♥'.repeat(r.lives)}
-              {'♡'.repeat(Math.max(0, 3 - r.lives))}
-            </span>
-            <span className="stat" title="flags">
-              ⚑ {r.checkpoints}/{checkpointTarget}
-            </span>
-            {lockedRegisterCount(r.damage) > 0 && (
-              <span className="stat locked-stat" title="locked registers">
-                🔒{lockedRegisterCount(r.damage)}
+      {visual.racers.map((r, seat) => {
+        const def = racerDef(r.species);
+        const stats = statsOf(r);
+        const locks = lockedCount(r);
+        return (
+          <div
+            key={r.player}
+            className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}`}
+            title={def ? `${def.name} — ${def.perk} ${def.flaw}` : undefined}
+          >
+            <div className="player-name">
+              <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+              {r.player}
+              {def && <span className="player-racer"> · {def.name}</span>}
+              {r.eliminated && <span className="player-out"> — out</span>}
+            </div>
+            <div className="player-stats">
+              <span className="stat" title="lives">
+                {hearts(r.lives, stats.lives)}
               </span>
-            )}
+              <span className="stat" title="flags">
+                ⚑ {r.checkpoints}/{checkpointTarget}
+              </span>
+              {locks > 0 && (
+                <span className="stat locked-stat" title="locked registers">
+                  🔒{locks}
+                </span>
+              )}
+            </div>
+            <div className="damage-pips" title={`damage ${r.damage}/${stats.destroyAt}`}>
+              {Array.from({ length: stats.destroyAt }, (_, i) => (
+                <span key={i} className={`pip${i < r.damage ? ' hit' : ''}`} />
+              ))}
+            </div>
           </div>
-          <div className="damage-pips" title={`damage ${r.damage}/10`}>
-            {Array.from({ length: 10 }, (_, i) => (
-              <span key={i} className={`pip${i < r.damage ? ' hit' : ''}`} />
-            ))}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
 export function HexGameOver({ game, onNewGame }: { game: GameState; onNewGame: () => void }) {
   const target = countCheckpoints(game.board);
+  const winner = game.racers.find((r) => r.player === game.winner);
+  const winnerDef = racerDef(winner?.species);
   return (
     <div className="screen center-screen gameover-screen">
       <h1 data-testid="hex-winner">
-        {game.winner ? `🏆 ${game.winner} wins!` : 'Nobody finished the race.'}
+        {game.winner
+          ? `🏆 ${game.winner}${winnerDef ? ` the ${winnerDef.name}` : ''} wins!`
+          : 'Nobody finished the race.'}
       </h1>
       <div className="gameover-stats" data-testid="gameover-stats">
-        {game.racers.map((r, seat) => (
-          <div key={r.player} className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}`}>
-            <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
-            <span className="gameover-stat-name">
-              {r.player}
-              {r.player === game.winner ? ' 🏆' : r.eliminated ? ' — out' : ''}
-            </span>
-            <span className="gameover-stat-detail">
-              ⚑ {r.checkpoints}/{target} ·{' '}
-              {r.eliminated ? '♡♡♡' : '♥'.repeat(r.lives) + '♡'.repeat(Math.max(0, 3 - r.lives))}
-            </span>
-          </div>
-        ))}
+        {game.racers.map((r, seat) => {
+          const def = racerDef(r.species);
+          const maxLives = statsOf(r).lives;
+          return (
+            <div key={r.player} className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}`}>
+              <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+              <span className="gameover-stat-name">
+                {r.player}
+                {def ? ` · ${def.name}` : ''}
+                {r.player === game.winner ? ' 🏆' : r.eliminated ? ' — out' : ''}
+              </span>
+              <span className="gameover-stat-detail">
+                ⚑ {r.checkpoints}/{target} · {hearts(r.eliminated ? 0 : r.lives, maxLives)}
+              </span>
+            </div>
+          );
+        })}
       </div>
       <button className="primary big" onClick={onNewGame} data-testid="play-again">
         Play again

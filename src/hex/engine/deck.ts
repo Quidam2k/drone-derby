@@ -1,6 +1,7 @@
 import type { Card, CardType, Deck, GameState, PlayerId, Program } from './types';
 import type { Rng } from '../../engine/rng';
 import { shuffle } from '../../engine/rng';
+import { DEFAULT_STATS, handSizeOf, isLockedAt, lockedCountAt } from './racers';
 
 /**
  * The 84-card deck shared by all players, on the classic priority ladder
@@ -41,19 +42,23 @@ export function buildDeck(): Card[] {
   return cards.sort((a, b) => a.priority - b.priority);
 }
 
+// The three below are the PLAIN racer's numbers. A racer of the roster can
+// lock earlier or hold a different hand: with a RacerState in reach, use
+// `lockedCount` / `isLocked` / `handSizeOf` from racers.ts instead.
+
 /** Registers locked at a damage level (locks fill from register 5 downward). */
 export function lockedRegisterCount(damage: number): number {
-  return Math.max(0, Math.min(5, damage - 4));
+  return lockedCountAt(damage, DEFAULT_STATS.lockFrom);
 }
 
 /** Is 1-based register r locked at this damage level? */
 export function isRegisterLocked(damage: number, register: number): boolean {
-  return register > 5 - lockedRegisterCount(damage);
+  return isLockedAt(damage, register, DEFAULT_STATS.lockFrom);
 }
 
 /** Hand size at a damage level: 9 − damage, floor 0. */
 export function handSize(damage: number): number {
-  return Math.max(0, 9 - damage);
+  return Math.max(0, DEFAULT_STATS.handSize - damage);
 }
 
 /** Draw n cards, reshuffling the discard pile into the draw pile if needed. */
@@ -71,7 +76,7 @@ export function drawCards(deck: Deck, n: number, rng: Rng): Card[] {
 }
 
 /**
- * Deal every operating player a fresh hand of 9 − damage cards from the
+ * Deal every operating player a fresh hand of (hand size − damage) cards from the
  * shared deck, in seat order. A powered-down racer holds no cards.
  * Mutates `state` — callers own cloning.
  */
@@ -82,24 +87,26 @@ export function dealHands(state: GameState, rng: Rng): void {
       state.hands[racer.player] = [];
       continue;
     }
-    state.hands[racer.player] = drawCards(state.deck, handSize(racer.damage), rng);
+    state.hands[racer.player] = drawCards(state.deck, handSizeOf(racer), rng);
   }
 }
 
 /**
  * Timer-expired / "fill for me" program: every unlocked, still-empty register
  * gets a random card from the hand, no card used twice. Locked registers stay
- * null. Pure: same inputs + same rng seed → same program.
+ * null (`lockFrom` is the racer's stat). Pure: same inputs + same rng seed →
+ * same program.
  */
 export function autoFillProgram(
   hand: readonly Card[],
   damage: number,
   partial: Program,
   rng: Rng,
+  lockFrom: number = DEFAULT_STATS.lockFrom,
 ): Program {
   const program: Program = [];
   for (let r = 1; r <= 5; r++) {
-    program.push(isRegisterLocked(damage, r) ? null : (partial[r - 1] ?? null));
+    program.push(isLockedAt(damage, r, lockFrom) ? null : (partial[r - 1] ?? null));
   }
   const used = new Set(program.flatMap((c) => (c ? [c.id] : [])));
   const pool = shuffle(
@@ -107,7 +114,7 @@ export function autoFillProgram(
     rng,
   );
   for (let i = 0; i < 5; i++) {
-    if (program[i] === null && !isRegisterLocked(damage, i + 1) && pool.length > 0) {
+    if (program[i] === null && !isLockedAt(damage, i + 1, lockFrom) && pool.length > 0) {
       program[i] = pool.shift()!;
     }
   }

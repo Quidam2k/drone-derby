@@ -2,6 +2,7 @@ export * from './types';
 export * from './hex';
 export * from './board';
 export * from './deck';
+export * from './racers';
 export * from './events';
 export * from './execute';
 export * from './setup';

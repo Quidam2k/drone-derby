@@ -6,7 +6,7 @@
 
 import type { Card, Facing, GameState, Hex, PlayerId, Program } from './types';
 import type { HexEventLog } from './events';
-import { isRegisterLocked } from './deck';
+import { isLocked } from './racers';
 import { executeTurn, isGameOver } from './execute';
 
 /**
@@ -29,7 +29,7 @@ export function previewProgram(
   const padded: (Card | null)[] = Array.from({ length: 5 }, (_, i) => program[i] ?? null);
   let last = 0;
   for (let r = 1; r <= 5; r++) {
-    if (isRegisterLocked(racer.damage, r) || padded[r - 1] !== null) last = r;
+    if (isLocked(racer, r) || padded[r - 1] !== null) last = r;
   }
   if (last === 0) return [];
 
@@ -87,7 +87,7 @@ export function previewPoses(
   if (!racer || events.length === 0) return [];
 
   const programmed = (r: number) =>
-    isRegisterLocked(racer.damage, r) || (program[r - 1] ?? null) !== null;
+    isLocked(racer, r) || (program[r - 1] ?? null) !== null;
   const poses: GhostPose[] = [];
   let pos = racer.pos;
   let facing = racer.facing;

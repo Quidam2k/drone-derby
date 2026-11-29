@@ -477,7 +477,10 @@ export async function createHexScene(
       case 'damage': {
         rigs.get(e.player)?.hit();
         const hurt = racerOf(e.player);
-        if (hurt && e.source) effects.hazardPulse(ground(hurt.pos), e.source);
+        // Spines and bully are racer-on-racer: the hit flinch above is enough.
+        if (hurt && e.source && e.source !== 'spines' && e.source !== 'bully') {
+          effects.hazardPulse(ground(hurt.pos), e.source);
+        }
         break;
       }
       case 'repair': {

@@ -4,7 +4,15 @@
 // (Date.now is fine outside the engine); turn seed = initialSeed + turn.
 
 import { create } from 'zustand';
-import type { Facing, GameState, HexBoardDef, HexEventLog, PlayerId, Program } from '../engine';
+import type {
+  Facing,
+  GameState,
+  HexBoardDef,
+  HexEventLog,
+  PlayerId,
+  Program,
+  RacerId,
+} from '../engine';
 import { FIRST_MEADOW, createGame, executeTurn, isGameOver } from '../engine';
 import { logFlowEvent, logTelemetry } from '../../services/telemetry';
 
@@ -13,7 +21,8 @@ export type HexScreen = 'setup' | 'handoff' | 'programming' | 'replay' | 'gameov
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const SAVE_KEY = 'hh-hotseat';
-const SAVE_VERSION = 1;
+/** 2: racers carry a species (H3). An older save starts clean. */
+const SAVE_VERSION = 2;
 
 /** Everything a reload needs. `lastTurn` is not saved: a resume skips the replay. */
 interface Persisted {
@@ -40,7 +49,8 @@ interface HexGameStore extends Persisted {
   /** Set when the engine threw executing a turn; the game is left standing. */
   turnError: string | null;
 
-  startGame: (playerNames: string[], board?: HexBoardDef) => void;
+  /** `species[i]` is seat i's racer — one of each per game. */
+  startGame: (playerNames: string[], species: RacerId[], board?: HexBoardDef) => void;
   beginProgramming: () => void;
   submitProgram: (program: Program, respawnFacing?: Facing, powerDown?: boolean) => void;
   finishReplay: () => void;
@@ -116,13 +126,14 @@ export const useHexGameStore = create<HexGameStore>((set, get) => ({
   lastTurn: null,
   turnError: null,
 
-  startGame: (playerNames, board) => {
+  startGame: (playerNames, species, board) => {
     const seed = Date.now() % 1_000_000_000;
-    const game = createGame(board ?? FIRST_MEADOW, playerNames, seed);
+    const game = createGame(board ?? FIRST_MEADOW, playerNames, seed, species);
     set({ ...FRESH, game, initialSeed: seed, screen: 'handoff', lastTurn: null, turnError: null });
     logFlowEvent('hex-hotseat-game-started', {
       boardName: game.board.name,
       playerCount: game.racers.length,
+      racers: species,
       seed,
     });
     save(get());

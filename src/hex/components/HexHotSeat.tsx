@@ -36,7 +36,7 @@ export function HexHotSeat() {
         <a className="back-link" href="#/">
           ‹ Drone Derby
         </a>
-        <HexSetup board={FIRST_MEADOW} onStart={(names) => store.startGame(names)} />
+        <HexSetup board={FIRST_MEADOW} onStart={(names, species) => store.startGame(names, species)} />
       </>
     );
   }
