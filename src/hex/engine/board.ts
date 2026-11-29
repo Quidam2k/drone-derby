@@ -1,5 +1,5 @@
-import { distance, hexKey, opposite, step } from './hex';
-import type { Facing, Hex, HexBoardDef, HexTileDef } from './types';
+import { distance, hexKey, opposite, parseKey, step } from './hex';
+import type { Facing, Hex, HexBoardDef, HexTileDef, PortalColor } from './types';
 
 /** A hex is on the board iff it has a cell. */
 export function inBounds(board: HexBoardDef, pos: Hex): boolean {
@@ -87,6 +87,58 @@ export function emptyHexagon(name: string, radius: number): HexBoardDef {
     }
   }
   return { name, cells, walls: [] };
+}
+
+/** The hex at column `col`, row `row` of an odd-q slab (see emptySlab). */
+export function slabHex(col: number, row: number): Hex {
+  return { q: col, r: row - Math.floor(col / 2) };
+}
+
+/** Every cell of the board, in a fixed order (by q, then r). */
+export function allHexes(board: HexBoardDef): Hex[] {
+  return Object.keys(board.cells)
+    .map(parseKey)
+    .sort((a, b) => a.q - b.q || a.r - b.r);
+}
+
+/** The other portal of `color`, or null if there is none. */
+export function twinPortal(board: HexBoardDef, pos: Hex, color: PortalColor): Hex | null {
+  for (const h of allHexes(board)) {
+    if (h.q === pos.q && h.r === pos.r) continue;
+    const t = board.cells[hexKey(h)];
+    if (t.kind === 'portal' && t.color === color) return h;
+  }
+  return null;
+}
+
+/** Tiles a flag can't stand on: a racer can never end a register there. */
+export const NO_FLAG_KINDS: ReadonlySet<string> = new Set(['pit', 'trapdoor', 'spawn']);
+
+/** The flag number standing on `pos` (checkpoint tile or overlay), or null. */
+export function flagAt(board: HexBoardDef, pos: Hex): number | null {
+  const t = tileAt(board, pos);
+  if (t?.kind === 'checkpoint') return t.n;
+  const o = board.flags?.find((f) => f.pos.q === pos.q && f.pos.r === pos.r);
+  return o ? o.n : null;
+}
+
+/** Highest checkpoint number on the board (the winning target). */
+export function countCheckpoints(board: HexBoardDef): number {
+  let max = 0;
+  for (const t of Object.values(board.cells)) {
+    if (t.kind === 'checkpoint' && t.n > max) max = t.n;
+  }
+  for (const f of board.flags ?? []) if (f.n > max) max = f.n;
+  return max;
+}
+
+/** Spawn position for spawn number n (1-based). */
+export function spawnPos(board: HexBoardDef, n: number): Hex | null {
+  for (const h of allHexes(board)) {
+    const t = board.cells[hexKey(h)];
+    if (t.kind === 'spawn' && t.n === n) return h;
+  }
+  return null;
 }
 
 export function setTile(board: HexBoardDef, pos: Hex, tile: HexTileDef): void {

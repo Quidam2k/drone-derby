@@ -1,0 +1,955 @@
+import type { Card, Facing, GameState, Hex, HexTileDef, PlayerId, Program } from './types';
+import type { HexEvent, HexEventLog } from './events';
+import {
+  allHexes,
+  countCheckpoints,
+  flagAt,
+  inBounds,
+  lineOfFire,
+  tileAt,
+  twinPortal,
+  wallBlocked,
+} from './board';
+import { FACINGS, distance, opposite, rotate, sameHex, step, turnBetween } from './hex';
+import { dealHands, discardHand, isRegisterLocked, lockedRegisterCount } from './deck';
+import { createRng } from '../../engine/rng';
+
+export const RESPAWN_DAMAGE = 2;
+export const RACER_LASER_STRENGTH = 1;
+/** Facing a racer re-enters play with until its player picks one. */
+export const RESPAWN_FACING: Facing = 0;
+
+export interface TurnResult {
+  state: GameState;
+  events: HexEventLog;
+}
+
+/**
+ * Optional per-player choices riding the turn's program submissions. Each is
+ * gated by a RacerState flag, so stale or bogus entries are inert.
+ */
+export interface TurnChoices {
+  /** Re-entry facing (any of six) for just-respawned racers; applied at turn start. */
+  respawnFacing?: Record<PlayerId, Facing>;
+  /** Players announcing a power-down for NEXT turn, or staying down. */
+  powerDown?: PlayerId[];
+}
+
+interface Ctx {
+  s: GameState;
+  events: HexEvent[];
+  /** Effective card per register this turn (locked card wins over program). */
+  effective: Map<PlayerId, (Card | null)[]>;
+  /** Highest checkpoint on the board = winning target. */
+  target: number;
+  /** Register currently executing (1–5); 0 outside the register loop. */
+  register: number;
+  /** True while a movement card is executing: gates flamer move-through
+   * burns, portals and repulsors. Belts and pushers leave it false. */
+  cardMove: boolean;
+  /** Hexes on the executing movement card — the repulsor fling distance. */
+  cardValue: number;
+  /** True while a repulsor fling is in flight. */
+  repulsing: boolean;
+}
+
+/**
+ * Execute one full turn: 5 registers of (racers move by priority → board
+ * elements → lasers → checkpoints → win check), then respawns and the next
+ * deal. Pure: the input state is never mutated; same inputs → same outputs.
+ *
+ * Per register (the classic order, docs/game_mechanics_md.md):
+ *  a. reveal cards, sort by priority desc; ties by seat order from
+ *     state.startPlayerIndex (rotates each turn)
+ *  b. execute each card; moves resolve step by step with wall blocking and
+ *     chain pushing; pits/edges kill the moment a racer enters/exits
+ *  c. express belts pulse, all belts pulse, pushers fire, gears turn,
+ *     crushers slam
+ *  d. board + racer lasers fire in one simultaneous segment, then hazard
+ *     floors burn (radiation only on register 5)
+ *  e. checkpoints: touching any updates the archive; claiming is in order
+ *  f. win check: all checkpoints claimed, or last racer standing
+ */
+export function executeTurn(
+  state: GameState,
+  programs: Record<PlayerId, Program>,
+  seed: number,
+  choices?: TurnChoices,
+): TurnResult {
+  if (isGameOver(state)) throw new Error('executeTurn: game is already over');
+
+  const s = structuredClone(state);
+  const ctx: Ctx = {
+    s,
+    events: [],
+    effective: new Map(),
+    target: countCheckpoints(s.board),
+    register: 0,
+    cardMove: false,
+    cardValue: 0,
+    repulsing: false,
+  };
+
+  prepareTurn(ctx, programs);
+  emit(ctx, { type: 'turn-started', turn: s.turn });
+  applyRespawnFacing(ctx, choices?.respawnFacing);
+  powerDownRepair(ctx);
+
+  for (let register = 1; register <= 5; register++) {
+    ctx.register = register;
+    emit(ctx, { type: 'register-started', register });
+
+    openTrapdoors(ctx);
+    if (gameEnded(ctx)) break;
+
+    const order = actingOrder(ctx, register);
+    for (const { idx, card } of order) {
+      emit(ctx, { type: 'card-revealed', player: s.racers[idx].player, register, card });
+    }
+    for (const { idx, card } of order) {
+      if (!isActive(ctx, idx)) continue;
+      executeCard(ctx, idx, card);
+      if (gameEnded(ctx)) break;
+    }
+    if (gameEnded(ctx)) break;
+
+    conveyorPulse(ctx, true);
+    conveyorPulse(ctx, false);
+    firePushers(ctx, register);
+    rotateGears(ctx);
+    fireCrushers(ctx, register);
+    if (gameEnded(ctx)) break;
+
+    fireLasers(ctx);
+    hazardFloorDamage(ctx, register);
+    if (gameEnded(ctx)) break;
+
+    touchCheckpoints(ctx);
+    if (gameEnded(ctx)) break;
+  }
+  ctx.register = 0; // end-of-turn phases run with no register hazards live
+
+  // Card cleanup runs even when the game ended mid-register: the 84-card
+  // invariant has to hold for the final state too.
+  if (!gameEnded(ctx)) {
+    repairRacers(ctx);
+    applyPowerDownChoices(ctx, choices?.powerDown);
+    respawnRacers(ctx);
+  }
+  cleanUpCards(ctx);
+  if (!gameEnded(ctx)) {
+    s.turn += 1;
+    s.startPlayerIndex = (s.startPlayerIndex + 1) % s.racers.length;
+    dealHands(s, createRng(seed));
+  }
+
+  emit(ctx, { type: 'turn-ended', turn: state.turn });
+  return { state: s, events: ctx.events };
+}
+
+/** Game is over once someone won or every racer is eliminated. */
+export function isGameOver(state: GameState): boolean {
+  return state.winner !== null || state.racers.every((r) => r.eliminated);
+}
+
+function emit(ctx: Ctx, event: HexEvent): void {
+  ctx.events.push(event);
+}
+
+function gameEnded(ctx: Ctx): boolean {
+  return isGameOver(ctx.s);
+}
+
+/** Racer participates in the world: on the board, not fallen, not out. */
+function isActive(ctx: Ctx, idx: number): boolean {
+  const r = ctx.s.racers[idx];
+  return !r.destroyed && !r.eliminated;
+}
+
+function racerIndexAt(ctx: Ctx, pos: Hex): number {
+  return ctx.s.racers.findIndex((r) => !r.destroyed && !r.eliminated && sameHex(r.pos, pos));
+}
+
+/** Tile kind under an on-board hex ('floor' off the board — never asked). */
+function kindAt(ctx: Ctx, pos: Hex): HexTileDef['kind'] {
+  return tileAt(ctx.s.board, pos)?.kind ?? 'floor';
+}
+
+/** Pits always; trap-doors only while their schedule lists this register. */
+function fallsAt(ctx: Ctx, pos: Hex): boolean {
+  const tile = tileAt(ctx.s.board, pos);
+  if (!tile) return false;
+  return (
+    tile.kind === 'pit' || (tile.kind === 'trapdoor' && tile.registers.includes(ctx.register))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Turn preparation
+
+function prepareTurn(ctx: Ctx, programs: Record<PlayerId, Program>): void {
+  const { s } = ctx;
+  for (const racer of s.racers) {
+    if (racer.eliminated) continue;
+    // A powered-down racer has no hand and needs no program.
+    if (racer.poweredDown) continue;
+    const program = programs[racer.player];
+    if (!program || program.length !== 5) {
+      throw new Error(`executeTurn: player ${racer.player} needs a 5-slot program`);
+    }
+    const hand = s.hands[racer.player];
+    const effective: (Card | null)[] = [];
+    for (let r = 1; r <= 5; r++) {
+      if (isRegisterLocked(racer.damage, r)) {
+        effective.push(racer.lockedRegisters[r - 1]);
+        continue;
+      }
+      const card = program[r - 1];
+      if (card !== null) {
+        const i = hand.findIndex((c) => c.id === card.id);
+        if (i === -1) {
+          throw new Error(
+            `executeTurn: player ${racer.player} programmed ${card.id} which is not in hand`,
+          );
+        }
+        hand.splice(i, 1);
+      }
+      effective.push(card);
+    }
+    ctx.effective.set(racer.player, effective);
+  }
+}
+
+function actingOrder(ctx: Ctx, register: number): { idx: number; card: Card }[] {
+  const { s } = ctx;
+  const n = s.racers.length;
+  const entries: { idx: number; card: Card; seatRank: number }[] = [];
+  for (let idx = 0; idx < n; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const card = ctx.effective.get(s.racers[idx].player)?.[register - 1] ?? null;
+    if (card === null) continue; // idle slot (or empty locked register)
+    entries.push({ idx, card, seatRank: (idx - s.startPlayerIndex + n) % n });
+  }
+  entries.sort((a, b) => b.card.priority - a.card.priority || a.seatRank - b.seatRank);
+  return entries;
+}
+
+// ---------------------------------------------------------------------------
+// Card execution
+
+/** Sixth-turns clockwise for each turn card: soft 60°, hard 120°, about-face 180°. */
+const TURN_SIXTHS: Partial<Record<Card['type'], number>> = {
+  softLeft: -1,
+  softRight: 1,
+  hardLeft: -2,
+  hardRight: 2,
+  aboutFace: 3,
+};
+
+function executeCard(ctx: Ctx, idx: number, card: Card): void {
+  const sixths = TURN_SIXTHS[card.type];
+  if (sixths !== undefined) {
+    rotateRacer(ctx, idx, sixths);
+    // Executing a turn card ON an active flamer burns 1.
+    if (flamerActiveAt(ctx, ctx.s.racers[idx].pos)) applyDamage(ctx, idx, 1, 'flamer');
+    return;
+  }
+  switch (card.type) {
+    case 'move1':
+      cardMoveRacer(ctx, idx, 1, false);
+      break;
+    case 'move2':
+      cardMoveRacer(ctx, idx, 2, false);
+      break;
+    case 'move3':
+      cardMoveRacer(ctx, idx, 3, false);
+      break;
+    case 'backUp':
+      cardMoveRacer(ctx, idx, 1, true);
+      break;
+  }
+}
+
+/**
+ * A movement card executing — the only movement that triggers teleporters,
+ * portals, repulsors and flamer move-through burns.
+ */
+function cardMoveRacer(ctx: Ctx, idx: number, steps: number, backward: boolean): void {
+  const racer = ctx.s.racers[idx];
+  const start = kindAt(ctx, racer.pos);
+  // Teleporter underfoot: appear (card + 2) forward — Back-Up appears 2
+  // FORWARD — ignoring everything between. Destination occupied → the card
+  // executes normally.
+  if (start === 'teleporter' && teleportJump(ctx, idx, backward ? 2 : steps + 2)) return;
+  // Water: a card begun in water moves one hex less.
+  const moves = start === 'water' || start === 'whirlpool' ? steps - 1 : steps;
+  ctx.cardMove = true;
+  ctx.cardValue = steps;
+  moveRacer(ctx, idx, moves, backward);
+  // Oil: ending the card's movement on oil slides the racer on the same
+  // way, hex by hex, until it leaves the oil or is stopped. Capped by the
+  // cell count so a ring of oil can't loop.
+  if (moves > 0) {
+    const dir = backward ? opposite(racer.facing) : racer.facing;
+    const cap = Object.keys(ctx.s.board.cells).length;
+    for (let i = 0; i < cap; i++) {
+      if (!isActive(ctx, idx) || kindAt(ctx, racer.pos) !== 'oil') break;
+      if (!tryStep(ctx, idx, dir)) break;
+    }
+  }
+  ctx.cardMove = false;
+  ctx.cardValue = 0;
+}
+
+/**
+ * Teleporter jump: `hexes` cells in the racer's facing, ignoring everything
+ * between. Returns false when the teleporter doesn't operate (destination
+ * occupied → move normally). A destination off the board is an edge death,
+ * framed at the last on-board cell walking out along the jump line.
+ */
+function teleportJump(ctx: Ctx, idx: number, hexes: number): boolean {
+  const { s } = ctx;
+  const racer = s.racers[idx];
+  const from = { ...racer.pos };
+  let dest = from;
+  for (let i = 0; i < hexes; i++) dest = step(dest, racer.facing);
+  if (!inBounds(s.board, dest)) {
+    let last = from;
+    for (;;) {
+      const next = step(last, racer.facing);
+      if (!inBounds(s.board, next)) break;
+      last = next;
+    }
+    killRacer(ctx, idx, { type: 'racer-fell', player: racer.player, cause: 'edge', at: last });
+    return true;
+  }
+  if (racerIndexAt(ctx, dest) !== -1) return false;
+  racer.pos = { ...dest };
+  emit(ctx, {
+    type: 'racer-teleported',
+    player: racer.player,
+    from,
+    to: { ...dest },
+    via: 'teleporter',
+  });
+  if (fallsAt(ctx, dest)) {
+    killRacer(ctx, idx, { type: 'racer-fell', player: racer.player, cause: 'pit', at: dest });
+  }
+  return true;
+}
+
+function flamerActiveAt(ctx: Ctx, pos: Hex): boolean {
+  return (ctx.s.board.flamers ?? []).some(
+    (f) => sameHex(f.pos, pos) && f.registers.includes(ctx.register),
+  );
+}
+
+function rotateRacer(ctx: Ctx, idx: number, sixthTurnsCW: number): void {
+  const racer = ctx.s.racers[idx];
+  const from = racer.facing;
+  racer.facing = rotate(from, sixthTurnsCW);
+  emit(ctx, { type: 'racer-rotated', player: racer.player, from, to: racer.facing });
+}
+
+function moveRacer(ctx: Ctx, idx: number, steps: number, backward: boolean): void {
+  for (let i = 0; i < steps; i++) {
+    if (!isActive(ctx, idx)) return; // fell mid-move
+    const facing = ctx.s.racers[idx].facing;
+    if (!tryStep(ctx, idx, backward ? opposite(facing) : facing)) return; // blocked
+  }
+}
+
+/**
+ * Move one racer one hex in `dir`, chain-pushing any racers in the way. A
+ * wall anywhere along the chain blocks the whole chain. Racers pushed over a
+ * pit or off the board fall. Returns false only when blocked. `moverPushed`
+ * marks the mover itself as shoved (pushers, repulsors).
+ */
+function tryStep(ctx: Ctx, idx: number, dir: Facing, moverPushed = false): boolean {
+  const { s } = ctx;
+  const mover = s.racers[idx];
+  const chain = [idx];
+  let scan = mover.pos;
+  for (;;) {
+    if (wallBlocked(s.board, scan, dir)) {
+      emit(ctx, { type: 'racer-blocked', player: mover.player, at: mover.pos, dir });
+      return false;
+    }
+    const next = step(scan, dir);
+    if (!inBounds(s.board, next)) break; // chain head gets shoved off the board
+    // Repulsor (card movement only; a fling doesn't re-trigger): whoever
+    // would enter is flung straight back, chain-pushing everything behind
+    // it, and the card's remaining movement is lost.
+    if (ctx.cardMove && !ctx.repulsing && kindAt(ctx, next) === 'repulsor') {
+      repulse(ctx, chain[chain.length - 1], dir);
+      return false;
+    }
+    const occupant = racerIndexAt(ctx, next);
+    if (occupant === -1) break;
+    chain.push(occupant);
+    scan = next;
+  }
+
+  // Move far end first so nobody overlaps mid-shift.
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const racer = s.racers[chain[i]];
+    const from = racer.pos;
+    const to = step(from, dir);
+    if (!inBounds(s.board, to)) {
+      killRacer(ctx, chain[i], { type: 'racer-fell', player: racer.player, cause: 'edge', at: from });
+      continue;
+    }
+    racer.pos = to;
+    emit(ctx, { type: 'racer-moved', player: racer.player, from, to, pushed: i > 0 || moverPushed });
+    if (ctx.cardMove) {
+      if (flamerActiveAt(ctx, to)) applyDamage(ctx, chain[i], 1, 'flamer');
+      if (!racer.destroyed && !ctx.repulsing) maybePortal(ctx, chain[i]);
+    }
+    if (!racer.destroyed && fallsAt(ctx, racer.pos)) {
+      killRacer(ctx, chain[i], {
+        type: 'racer-fell',
+        player: racer.player,
+        cause: 'pit',
+        at: { ...racer.pos },
+      });
+    }
+  }
+  return true;
+}
+
+/**
+ * Repulsor fling: the racer that ran (or was pushed) into the field is shoved
+ * directly away by the moving racer's card value, with normal chain pushing,
+ * wall blocking and falls. The summary event trails its racer-moved steps.
+ */
+function repulse(ctx: Ctx, idx: number, dir: Facing): void {
+  const racer = ctx.s.racers[idx];
+  const from = { ...racer.pos };
+  const back = opposite(dir);
+  ctx.repulsing = true;
+  for (let i = 0; i < ctx.cardValue; i++) {
+    if (!isActive(ctx, idx)) break;
+    if (!tryStep(ctx, idx, back, true)) break;
+  }
+  ctx.repulsing = false;
+  emit(ctx, { type: 'repulsed', player: racer.player, from, to: { ...racer.pos } });
+}
+
+/** Relocate a racer standing on a portal to its twin, if the twin is free. */
+function maybePortal(ctx: Ctx, idx: number): void {
+  const { s } = ctx;
+  const racer = s.racers[idx];
+  const tile = tileAt(s.board, racer.pos);
+  if (tile?.kind !== 'portal') return;
+  const twin = twinPortal(s.board, racer.pos, tile.color);
+  if (!twin || racerIndexAt(ctx, twin) !== -1) return; // unpaired/occupied → inert
+  const from = { ...racer.pos };
+  racer.pos = { ...twin };
+  emit(ctx, { type: 'racer-teleported', player: racer.player, from, to: { ...twin }, via: 'portal' });
+}
+
+// ---------------------------------------------------------------------------
+// Board elements
+
+function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
+  const { s } = ctx;
+  interface Proposal {
+    idx: number;
+    from: Hex;
+    to: Hex;
+    /** Travel direction this pulse — the source belt's exit facing. */
+    dir: Facing;
+    express: boolean;
+    cancelled: boolean;
+  }
+  const proposals: Proposal[] = [];
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const pos = s.racers[idx].pos;
+    const tile = tileAt(s.board, pos);
+    // A water current pulses with the normal belts.
+    const belt =
+      tile?.kind === 'conveyor' ? tile
+      : tile?.kind === 'water' && tile.current !== undefined
+        ? { dir: tile.current, express: false }
+      : null;
+    if (!belt) continue;
+    if (expressOnly && !belt.express) continue;
+    if (wallBlocked(s.board, pos, belt.dir)) continue;
+    proposals.push({
+      idx,
+      from: pos,
+      to: step(pos, belt.dir),
+      dir: belt.dir,
+      express: belt.express,
+      cancelled: false,
+    });
+  }
+
+  const live = () => proposals.filter((p) => !p.cancelled);
+  const hasLiveProposal = (idx: number) => live().some((p) => p.idx === idx);
+
+  // Cancel until stable: converging racers, head-on swaps, and moves into a
+  // racer that is not itself moving all stay put.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const p of live()) {
+      const blockerIdx = racerIndexAt(ctx, p.to);
+      if (blockerIdx !== -1 && blockerIdx !== p.idx && !hasLiveProposal(blockerIdx)) {
+        p.cancelled = true;
+        changed = true;
+        continue;
+      }
+      const rival = live().find((q) => q !== p && sameHex(q.to, p.to));
+      if (rival) {
+        p.cancelled = true;
+        rival.cancelled = true;
+        changed = true;
+        continue;
+      }
+      const swapper = live().find(
+        (q) => q !== p && sameHex(q.to, p.from) && sameHex(p.to, q.from),
+      );
+      if (swapper) {
+        p.cancelled = true;
+        swapper.cancelled = true;
+        changed = true;
+      }
+    }
+  }
+
+  // Survivors have distinct destinations; apply simultaneously.
+  for (const p of live()) {
+    const racer = s.racers[p.idx];
+    if (!inBounds(s.board, p.to)) {
+      killRacer(ctx, p.idx, { type: 'racer-fell', player: racer.player, cause: 'edge', at: p.from });
+      continue;
+    }
+    racer.pos = p.to;
+    emit(ctx, {
+      type: 'conveyor-moved',
+      player: racer.player,
+      from: p.from,
+      to: p.to,
+      express: p.express,
+    });
+    // Belt bend: a racer the BELT carries onto a belt pointing another way
+    // turns with it, by the difference (60° soft bend or 120° hard bend).
+    // Walking, pushing and respawning onto a belt never turn (they don't
+    // come through here), and neither does a head-on belt (180°).
+    const dest = tileAt(s.board, p.to);
+    if (dest?.kind === 'conveyor') {
+      const bend = turnBetween(p.dir, dest.dir);
+      if (bend !== 0 && bend !== 3) {
+        const from = racer.facing;
+        racer.facing = rotate(from, bend);
+        emit(ctx, {
+          type: 'conveyor-rotated',
+          player: racer.player,
+          cw: bend > 0,
+          from,
+          to: racer.facing,
+        });
+      }
+    }
+    if (fallsAt(ctx, p.to)) {
+      killRacer(ctx, p.idx, { type: 'racer-fell', player: racer.player, cause: 'pit', at: p.to });
+    }
+  }
+}
+
+/** A trap-door listed for this register drops whoever stands on it at phase start. */
+function openTrapdoors(ctx: Ctx): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const racer = s.racers[idx];
+    if (fallsAt(ctx, racer.pos)) {
+      killRacer(ctx, idx, {
+        type: 'racer-fell',
+        player: racer.player,
+        cause: 'pit',
+        at: { ...racer.pos },
+      });
+    }
+  }
+}
+
+/** Pushers shove the racer in their cell one hex, with normal chain pushing. */
+function firePushers(ctx: Ctx, register: number): void {
+  for (const pusher of ctx.s.board.pushers ?? []) {
+    if (!pusher.registers.includes(register)) continue;
+    const idx = racerIndexAt(ctx, pusher.pos);
+    if (idx === -1) continue;
+    emit(ctx, {
+      type: 'pusher-fired',
+      at: { ...pusher.pos },
+      dir: pusher.facing,
+      player: ctx.s.racers[idx].player,
+    });
+    tryStep(ctx, idx, pusher.facing, true);
+  }
+}
+
+/** Crushers destroy the racer in their cell outright (after gears). */
+function fireCrushers(ctx: Ctx, register: number): void {
+  for (const crusher of ctx.s.board.crushers ?? []) {
+    if (!crusher.registers.includes(register)) continue;
+    const idx = racerIndexAt(ctx, crusher.pos);
+    if (idx === -1) continue;
+    const racer = ctx.s.racers[idx];
+    emit(ctx, { type: 'crusher-crushed', player: racer.player, at: { ...crusher.pos } });
+    killRacer(ctx, idx, { type: 'racer-destroyed', player: racer.player, at: { ...racer.pos } });
+  }
+}
+
+/** Gears and whirlpools turn their rider one sixth (60°), or two with `turns: 2`. */
+function rotateGears(ctx: Ctx): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const racer = s.racers[idx];
+    const tile = tileAt(s.board, racer.pos);
+    if (tile?.kind !== 'gear' && tile?.kind !== 'whirlpool') continue;
+    const from = racer.facing;
+    racer.facing = rotate(from, (tile.cw ? 1 : -1) * (tile.turns ?? 1));
+    emit(ctx, { type: 'gear-rotated', player: racer.player, cw: tile.cw, from, to: racer.facing });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lasers and damage
+
+/**
+ * Trace a beam; returns cells crossed and the index of the racer hit (-1 if
+ * none). A board laser's beam starts in its own cell (`includeStart`); a
+ * racer's starts in the next one.
+ */
+function traceBeam(
+  ctx: Ctx,
+  start: Hex,
+  facing: Facing,
+  includeStart: boolean,
+): { path: Hex[]; hit: number } {
+  if (includeStart) {
+    const here = racerIndexAt(ctx, start);
+    if (here !== -1) return { path: [start], hit: here };
+  }
+  const fire = lineOfFire(ctx.s.board, start, facing, (p) => racerIndexAt(ctx, p) !== -1);
+  return {
+    path: includeStart ? [start, ...fire.path] : fire.path,
+    hit: fire.hit ? racerIndexAt(ctx, fire.hit) : -1,
+  };
+}
+
+/**
+ * Board AND racer lasers fire in ONE simultaneous segment: every beam is
+ * traced from the same position snapshot before any damage lands, so a racer
+ * destroyed by a board laser still returns fire, and its body still blocks
+ * other beams. Events: board shots, then racer shots, then all damage.
+ */
+function fireLasers(ctx: Ctx): void {
+  const { s } = ctx;
+  const shots: { event: HexEvent; hit: number; strength: number }[] = [];
+  for (const laser of s.board.lasers ?? []) {
+    const { path, hit } = traceBeam(ctx, laser.pos, laser.facing, true);
+    shots.push({
+      event: {
+        type: 'laser-fired',
+        source: 'board',
+        path,
+        origin: { ...laser.pos },
+        facing: laser.facing,
+        hit: hit === -1 ? undefined : s.racers[hit].player,
+        strength: laser.strength,
+      },
+      hit,
+      strength: laser.strength,
+    });
+  }
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const racer = s.racers[idx];
+    if (racer.poweredDown) continue; // systems off: doesn't fire, still gets hit
+    const { path, hit } = traceBeam(ctx, racer.pos, racer.facing, false);
+    shots.push({
+      event: {
+        type: 'laser-fired',
+        source: 'racer',
+        shooter: racer.player,
+        path,
+        origin: { ...racer.pos },
+        facing: racer.facing,
+        hit: hit === -1 ? undefined : s.racers[hit].player,
+        strength: RACER_LASER_STRENGTH,
+      },
+      hit,
+      strength: RACER_LASER_STRENGTH,
+    });
+  }
+  for (const shot of shots) emit(ctx, shot.event);
+  for (const shot of shots) {
+    if (shot.hit !== -1) applyDamage(ctx, shot.hit, shot.strength);
+  }
+}
+
+/**
+ * Environmental floor damage, part of the laser segment: waste and
+ * whirlpools burn a racer ending ANY register on them, radiation only one
+ * ending the TURN there, and an active flamer burns 1 more.
+ */
+function hazardFloorDamage(ctx: Ctx, register: number): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const pos = s.racers[idx].pos;
+    const kind = kindAt(ctx, pos);
+    if (kind === 'waste') applyDamage(ctx, idx, 1, 'waste');
+    else if (kind === 'whirlpool') applyDamage(ctx, idx, 1, 'whirlpool');
+    else if (kind === 'radiation' && register === 5) applyDamage(ctx, idx, 1, 'radiation');
+    if (flamerActiveAt(ctx, pos)) applyDamage(ctx, idx, 1, 'flamer');
+  }
+}
+
+function applyDamage(
+  ctx: Ctx,
+  idx: number,
+  amount: number,
+  source?: 'flamer' | 'radiation' | 'waste' | 'whirlpool',
+): void {
+  const racer = ctx.s.racers[idx];
+  if (racer.destroyed || racer.eliminated) return;
+  const before = racer.damage;
+  racer.damage = Math.min(10, racer.damage + amount);
+  emit(ctx, {
+    type: 'damage',
+    player: racer.player,
+    amount,
+    total: racer.damage,
+    ...(source ? { source } : {}),
+  });
+
+  if (racer.damage >= 10) {
+    killRacer(ctx, idx, { type: 'racer-destroyed', player: racer.player, at: racer.pos });
+    return;
+  }
+
+  // Registers lock from 5 downward as damage crosses 5, 6, 7, 8, each with
+  // the card it holds THIS turn, which then repeats until the lock clears.
+  const wasLocked = lockedRegisterCount(before);
+  const nowLocked = lockedRegisterCount(racer.damage);
+  const effective = ctx.effective.get(racer.player);
+  for (let k = wasLocked + 1; k <= nowLocked; k++) {
+    const register = 6 - k; // k-th lock claims register 5, then 4, ...
+    const card = effective?.[register - 1] ?? null;
+    racer.lockedRegisters[register - 1] = card;
+    emit(ctx, { type: 'register-locked', player: racer.player, register, card });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Death, elimination, respawn
+
+/**
+ * Shared death path for pits, edges, crushers and 10-damage destruction.
+ * `causeEvent` is emitted first, then life-lost and, if out of lives,
+ * player-eliminated. Locked cards return to the discard via cleanUpCards.
+ */
+function killRacer(ctx: Ctx, idx: number, causeEvent: HexEvent): void {
+  const racer = ctx.s.racers[idx];
+  emit(ctx, causeEvent);
+  racer.destroyed = true;
+  racer.lockedRegisters = [null, null, null, null, null];
+  delete racer.poweredDown; // destruction ends a power-down
+  racer.lives -= 1;
+  emit(ctx, { type: 'life-lost', player: racer.player, remaining: racer.lives });
+  if (racer.lives <= 0) {
+    racer.eliminated = true;
+    emit(ctx, { type: 'player-eliminated', player: racer.player });
+    checkLastStanding(ctx);
+  }
+}
+
+function checkLastStanding(ctx: Ctx): void {
+  const { s } = ctx;
+  if (s.winner !== null || s.racers.length < 2) return;
+  const alive = s.racers.filter((r) => !r.eliminated);
+  if (alive.length === 1) {
+    s.winner = alive[0].player;
+    emit(ctx, { type: 'game-won', player: alive[0].player, reason: 'last-standing' });
+  }
+}
+
+function touchCheckpoints(ctx: Ctx): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const racer = s.racers[idx];
+    const flag = flagAt(s.board, racer.pos);
+    if (flag === null) continue;
+    racer.archive = { ...racer.pos }; // any checkpoint updates the respawn point
+    if (flag === racer.checkpoints + 1) {
+      racer.checkpoints = flag;
+      emit(ctx, { type: 'checkpoint-claimed', player: racer.player, checkpoint: flag });
+      if (racer.checkpoints === ctx.target && s.winner === null) {
+        s.winner = racer.player;
+        emit(ctx, { type: 'game-won', player: racer.player, reason: 'checkpoints' });
+        return;
+      }
+    }
+  }
+}
+
+/**
+ * End-of-turn repair: a racer ending the turn on a wrench or a flag discards
+ * 1 damage and moves its archive there. Runs before respawn and before
+ * cleanUpCards, so a register this unlocks releases its card the same turn.
+ */
+function repairRacers(ctx: Ctx): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    if (!isActive(ctx, idx)) continue;
+    const racer = s.racers[idx];
+    if (kindAt(ctx, racer.pos) !== 'wrench' && flagAt(s.board, racer.pos) === null) continue;
+    racer.archive = { ...racer.pos };
+    if (racer.damage <= 0) continue;
+    const before = racer.damage;
+    racer.damage -= 1;
+    emit(ctx, { type: 'repair', player: racer.player, amount: 1, total: racer.damage });
+    for (let register = 1; register <= 5; register++) {
+      if (isRegisterLocked(before, register) && !isRegisterLocked(racer.damage, register)) {
+        const card = racer.lockedRegisters[register - 1];
+        racer.lockedRegisters[register - 1] = null;
+        emit(ctx, { type: 'register-unlocked', player: racer.player, register, card });
+      }
+    }
+  }
+}
+
+/**
+ * A just-respawned racer's player picks its facing (any of six) while
+ * programming the next turn; the choice lands here, right after
+ * turn-started, as a plain racer-rotated. The justRespawned flag gates it
+ * and clears whether or not a choice arrived.
+ */
+function applyRespawnFacing(ctx: Ctx, choices: Record<PlayerId, Facing> | undefined): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    const racer = s.racers[idx];
+    if (!racer.justRespawned) continue;
+    const to = choices?.[racer.player];
+    if (isActive(ctx, idx) && to !== undefined && FACINGS.includes(to) && to !== racer.facing) {
+      const from = racer.facing;
+      racer.facing = to;
+      emit(ctx, { type: 'racer-rotated', player: racer.player, from, to });
+    }
+    delete racer.justRespawned;
+  }
+}
+
+/**
+ * A powered-down racer sheds ALL damage at the start of the turn it spends
+ * down. Its locked cards go straight to the discard pile: it has no
+ * effective program for cleanUpCards to sweep.
+ */
+function powerDownRepair(ctx: Ctx): void {
+  const { s } = ctx;
+  for (const racer of s.racers) {
+    if (!racer.poweredDown || racer.eliminated) continue;
+    if (racer.damage <= 0) continue;
+    const before = racer.damage;
+    racer.damage = 0;
+    emit(ctx, { type: 'repair', player: racer.player, amount: before, total: 0 });
+    for (let register = 1; register <= 5; register++) {
+      if (!isRegisterLocked(before, register)) continue;
+      const card = racer.lockedRegisters[register - 1];
+      racer.lockedRegisters[register - 1] = null;
+      emit(ctx, { type: 'register-unlocked', player: racer.player, register, card });
+      if (card !== null) s.deck.discardPile.push(card);
+    }
+  }
+}
+
+/**
+ * End-of-turn power-down bookkeeping: named players go (or stay) down next
+ * turn; a racer down this turn whose player is not named wakes. A racer
+ * destroyed this turn is in neither branch.
+ */
+function applyPowerDownChoices(ctx: Ctx, names: PlayerId[] | undefined): void {
+  const { s } = ctx;
+  const chosen = new Set(names ?? []);
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    const racer = s.racers[idx];
+    if (!isActive(ctx, idx)) continue;
+    if (racer.poweredDown) {
+      if (!chosen.has(racer.player)) {
+        delete racer.poweredDown;
+        emit(ctx, { type: 'racer-powered-up', player: racer.player });
+      }
+    } else if (chosen.has(racer.player)) {
+      racer.poweredDown = true;
+      emit(ctx, { type: 'racer-powered-down', player: racer.player });
+    }
+  }
+}
+
+function respawnRacers(ctx: Ctx): void {
+  const { s } = ctx;
+  for (let idx = 0; idx < s.racers.length; idx++) {
+    const racer = s.racers[idx];
+    if (!racer.destroyed || racer.eliminated) continue;
+    racer.pos = respawnSpot(ctx, racer.archive);
+    racer.facing = RESPAWN_FACING; // the player's choice arrives with next turn's program
+    racer.damage = RESPAWN_DAMAGE;
+    racer.destroyed = false;
+    racer.justRespawned = true;
+    emit(ctx, {
+      type: 'racer-respawned',
+      player: racer.player,
+      pos: { ...racer.pos },
+      facing: racer.facing,
+    });
+  }
+}
+
+/**
+ * The archive cell, or if occupied the nearest free non-pit cell by hex
+ * distance (ties: lowest q, then lowest r — deterministic).
+ */
+function respawnSpot(ctx: Ctx, archive: Hex): Hex {
+  const { s } = ctx;
+  const free = (p: Hex) =>
+    inBounds(s.board, p) && kindAt(ctx, p) !== 'pit' && racerIndexAt(ctx, p) === -1;
+  if (free(archive)) return { ...archive };
+  let best: Hex | null = null;
+  for (const h of allHexes(s.board)) {
+    if (!free(h)) continue;
+    if (best === null || distance(h, archive) < distance(best, archive)) best = h;
+  }
+  return best ?? { ...archive }; // board completely full — should never happen
+}
+
+// ---------------------------------------------------------------------------
+// End-of-turn card bookkeeping
+
+/**
+ * Discard leftover hands and every card played this turn that did not end
+ * the turn held by a locked register, all into the shared discard pile.
+ */
+function cleanUpCards(ctx: Ctx): void {
+  const { s } = ctx;
+  for (const racer of s.racers) {
+    discardHand(s, racer.player);
+    const effective = ctx.effective.get(racer.player);
+    if (!effective) continue;
+    const stillLocked = new Set(
+      racer.lockedRegisters.filter((c): c is Card => c !== null).map((c) => c.id),
+    );
+    for (const card of effective) {
+      if (card !== null && !stillLocked.has(card.id)) {
+        s.deck.discardPile.push(card);
+      }
+    }
+  }
+}
