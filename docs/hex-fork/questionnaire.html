@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hex Fork Decisions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* layout: one reading column of decision cards, sticky save bar on top */
+  --bg: #e9ecdf;        /* lichen */
+  --surface: #f6f7ef;
+  --ink: #1f2a22;       /* pine */
+  --muted: #5a675c;
+  --line: #c9d0bb;
+  --berry: #9c3447;     /* rowan berry: the accent, used for "changed" and focus */
+  --moss: #3d6a4d;      /* my recommendation */
+  --pick: #dfe8d4;
+  --display: "IM Fell English", "Iowan Old Style", Georgia, serif;
+  --body: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131915; --surface: #1b241e; --ink: #e3e8da; --muted: #9ba898;
+    --line: #2f3c33; --berry: #e58492; --moss: #86bb95; --pick: #24332a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131915; --surface: #1b241e; --ink: #e3e8da; --muted: #9ba898;
+  --line: #2f3c33; --berry: #e58492; --moss: #86bb95; --pick: #24332a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 var(--body); }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 18px 80px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 400; text-wrap: balance; margin: 0; }
+h1 { font-size: 2.3rem; line-height: 1.1; }
+h2 { font-size: 1.6rem; margin-top: 44px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.22rem; }
+p { margin: 0; }
+header.top { padding: 34px 0 8px; display: grid; gap: 12px; }
+.lede { color: var(--muted); max-width: 62ch; }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line);
+  margin: 0 -18px; padding: 10px 18px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.pill { font-size: .9rem; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); }
+.pill.ok { color: var(--moss); border-color: var(--moss); }
+.pill.warn { color: var(--berry); border-color: var(--berry); }
+.bar .grow { flex: 1; }
+button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--ink);
+  border-radius: 6px; padding: 5px 14px; cursor: pointer; }
+button:hover { background: var(--pick); }
+:focus-visible { outline: 2px solid var(--berry); outline-offset: 2px; }
+.plan { margin-top: 18px; display: grid; gap: 4px; padding: 0; list-style: none; counter-reset: ph -1; }
+.plan li { display: grid; grid-template-columns: 3.2em 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.plan li::before { counter-increment: ph; content: "H" counter(ph); font-family: var(--display); color: var(--moss); font-size: 1.15rem; }
+.plan b { font-weight: 700; }
+.plan span { color: var(--muted); }
+.q { margin-top: 22px; padding: 16px 18px 14px; background: var(--surface); border: 1px solid var(--line);
+  border-left: 4px solid var(--line); border-radius: 4px; display: grid; gap: 10px; min-width: 0; }
+.q.changed { border-left-color: var(--berry); }
+.q .why { color: var(--muted); max-width: 65ch; }
+.opts { display: grid; gap: 6px; }
+.opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 4px; cursor: pointer; align-items: start; }
+.opt:has(input:checked) { background: var(--pick); border-color: var(--moss); }
+.opt input { margin-top: 5px; accent-color: var(--moss); }
+.opt .lbl { font-weight: 700; }
+.opt .desc { grid-column: 2; color: var(--muted); font-size: .96rem; }
+.rec { font-weight: 500; font-size: .82rem; color: var(--moss); border: 1px solid var(--moss); border-radius: 99px;
+  padding: 0 8px; margin-left: 8px; white-space: nowrap; }
+input[type=text], textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 4px; padding: 6px 9px; width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 2.6em; }
+.note { display: grid; gap: 2px; }
+.note span, .small { font-size: .88rem; color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { border-color: var(--line); padding: 2px 10px; font-size: .95rem; }
+.figs { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: flex-end; }
+.figs figure { margin: 0; display: grid; gap: 2px; justify-items: center; font-size: .88rem; color: var(--muted); }
+svg text { font-family: var(--body); fill: var(--muted); font-size: 11px; }
+.rows { display: grid; gap: 6px; }
+.row { display: grid; grid-template-columns: 11.5em 1fr; gap: 10px; align-items: center; }
+.row label { font-weight: 500; }
+.racer { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.racer:first-child { border-top: 0; }
+.racer input[type=checkbox] { margin-top: 7px; accent-color: var(--moss); width: 17px; height: 17px; }
+.racer .name { font-family: var(--display); font-size: 1.2rem; }
+.racer .fields { grid-column: 2; display: grid; gap: 6px; }
+.racer .fields label { display: grid; grid-template-columns: 5.2em 1fr; gap: 8px; align-items: start; font-size: .95rem; color: var(--muted); }
+.racer:has(input[type=checkbox]:not(:checked)) .fields, .racer:has(input[type=checkbox]:not(:checked)) .name { opacity: .45; }
+@media (max-width: 520px) {
+  .row { grid-template-columns: 1fr; gap: 2px; }
+  .racer .fields label { grid-template-columns: 1fr; gap: 2px; }
+  h1 { font-size: 1.9rem; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Hex Fork Decisions</h1>
+    <p class="lede">The fantasy hex game forked from Drone Derby. Every question below already carries my recommendation, so change only what you disagree with. Answers save as you go and I read them from here.</p>
+  </header>
+  <div class="bar">
+    <span class="pill" id="status">Loading saved answers</span>
+    <span class="pill" id="count"></span>
+    <span class="grow"></span>
+    <button type="button" id="copy">Copy answers as text</button>
+  </div>
+
+  <h2>How I'd lay it out</h2>
+  <ol class="plan">
+    <li><div><b>Hex core.</b> <span>Coordinates, six facings, hedge edges, line of fire, with tests. Needs none of your answers, so I start here.</span></div></li>
+    <li><div><b>Hex rules engine.</b> <span>Every current element ported hex by hex, the new deck, the same determinism and card-conservation tests.</span></div></li>
+    <li><div><b>First playable.</b> <span>Hot-seat on a plain 2D hex board with identical racers. This is where we learn whether hex programming is fun.</span></div></li>
+    <li><div><b>Racers.</b> <span>Roster, stats, perks and drawbacks, racer pick in the lobby.</span></div></li>
+    <li><div><b>Online and couch.</b> <span>Game picker in the lobby; reuse rooms, timers, TV and phone controllers.</span></div></li>
+    <li><div><b>Boards and the hex editor.</b> <span>Starter courses, then the authoring tool.</span></div></li>
+    <li><div><b>The reskin.</b> <span>Tiles, racers, names, card faces, sound.</span></div></li>
+    <li><div><b>3D, if you want it.</b> <span>Hex meshes through the existing Blender pipeline.</span></div></li>
+  </ol>
+
+  <main id="main"></main>
+</div>
+
+<script>
+"use strict";
+/* ---------- content ---------- */
+const SECTIONS = [
+ { title: "Shape of the fork", qs: [
+  { id: "home", title: "Where does the new game live?",
+    why: "Decides how much of the lobby, online play, couch mode and telemetry it gets for free.",
+    rec: "same-app", opts: [
+     ["same-app", "Same repo, same site", "A second game beside Drone Derby with a picker in the lobby. Shares rooms, timers, couch mode, telemetry and deploys."],
+     ["same-repo-own-site", "Same repo, its own address", "Shares the code but builds and deploys as a separate site with its own name on the door."],
+     ["new-repo", "A new repo", "Copy today's code and let the two drift. Cleanest break, and every shared fix gets done twice."] ] },
+  { id: "engine", title: "How do the two rule engines relate?",
+    why: "The current engine assumes four directions throughout. Racer powers will pull the hex rules further away over time.",
+    rec: "copy", opts: [
+     ["copy", "Copy and adapt", "The hex engine starts as a copy in its own folder. The classic engine and its tests are never touched. Rule fixes that apply to both are ported by hand."],
+     ["shared", "One engine, two grids", "Generalise the existing engine over square and hex. One place to fix rules, at the price of reworking tested classic code and threading racer powers through both games."] ] },
+  { id: "name", type: "text", title: "Working title", rec: "Hedgerow Derby",
+    why: "Only a folder name and lobby label for now. Nothing Redwall-owned (no Mossflower, no Redwall).",
+    chips: ["Hedgerow Derby", "Bramble Run", "Thistle and Thorn", "Burrow Rally", "The Long Meadow Dash"] },
+  { id: "firstStop", title: "Where is the first stop where you play it?",
+    why: "The earlier you play, the cheaper it is to change the cards and the grid.",
+    rec: "hotseat", opts: [
+     ["hotseat", "Hot-seat, plain board, identical racers", "Soonest test of whether hex movement and the new turn cards feel right."],
+     ["couch", "Couch mode on the TV", "Wait until phones and TV work, then play it the way you'd actually play it."],
+     ["racers", "Not until racers are in", "First play already has the asymmetric roster."] ] },
+  { id: "pace", title: "How much do you want to approve as I go?",
+    why: "Your standing rule is a plan-mode gate before every phase.",
+    rec: "gate-each", opts: [
+     ["gate-each", "Approve each phase", "As now: I stop in plan mode with the next phase loaded."],
+     ["run-to-playable", "Approve once, run to first playable", "One approval covers the hex core, engine and hot-seat board. I stop when there is something to play."] ] },
+ ]},
+ { title: "Hexes and cards", qs: [
+  { id: "orient", title: "Which way do the hexes sit?", fig: "orient",
+    why: "The engine does not care, so this is cheap to flip later. It changes which straight lines exist on screen.",
+    rec: "flat", opts: [
+     ["flat", "Flat-top", "Straight runs go up and down the screen, as north does on today's boards. Sideways travel zigzags."],
+     ["pointy", "Pointy-top", "Straight runs go left and right, which suits a wide TV. Up and down zigzags."] ] },
+  { id: "turnStyle", title: "What does a turn card do?", fig: "turns",
+    why: "You asked for soft and hard turns. On hexes a soft turn is 60 degrees and a hard turn is 120.",
+    rec: "inplace", opts: [
+     ["inplace", "Turn on the spot", "Exactly like today's rotate cards: facing changes, the racer stays put."],
+     ["veer", "Soft turns veer", "A soft turn also steps one hex along the new facing, like running a curve. Hard turns stay on the spot. Faster game, less like the original."] ] },
+  { id: "aboutFace", title: "Keep a 180 degree card?",
+    why: "Today's deck has 6 U-Turns. Without one, turning around costs two hard turns.",
+    rec: "keep", opts: [
+     ["keep", "Keep About-Face", "6 cards, lowest initiative, same as U-Turn now."],
+     ["drop", "Drop it", "Its 6 slots go to hard turns. Getting turned around hurts more."] ] },
+  { id: "deckMix", title: "Turn card mix",
+    why: "The deck stays at 84 with the same 42 move cards (18 / 12 / 6 and 6 Back Up). The 42 turn slots are what change. Easy to retune after playtests.",
+    rec: "soft-heavy", opts: [
+     ["soft-heavy", "Soft-heavy", "Soft 12 left and 12 right, Hard 6 and 6, About-Face 6. Small corrections are common, big swings are scarce."],
+     ["even", "Even", "Soft 9 and 9, Hard 9 and 9, About-Face 6."],
+     ["hard-heavy", "Hard-heavy", "Soft 6 and 6, Hard 12 and 12, About-Face 6. Twitchier racers."] ] },
+ ]},
+ { title: "Board elements", qs: [
+  { id: "belts", title: "What replaces conveyor belts?",
+    why: "It has to loop, curve, merge and come in a fast version, which rules out slopes and most weather. Streams with currents stay as they are.",
+    rec: "ants", opts: [
+     ["ants", "Army-ant columns", "Your idea, and I could not beat it: the column lifts you and carries you like a leaf. Loops and merges look natural. Express version is soldier ants at double time."],
+     ["rails", "Mole-dug cart rails", "Mine carts on wooden track; the express is the downhill run. Reads instantly, but leans industrial."],
+     ["beetles", "Pack-beetle caravans", "Slow trading caravans you get swept along with; hare-courier lanes are the express."],
+     ["wind", "Wind gullies", "Gusts that blow leaves and racers along a channel. Pretty, harder to read where it turns."] ] },
+  { id: "reskin", type: "rows", title: "The rest of the reskin",
+    why: "Rules stay exactly as they are. Edit any name you want changed.",
+    rows: [
+     ["pit", "Pit", "Sinkhole"],
+     ["trapdoor", "Trap door", "Leaf-covered snare pit"],
+     ["water", "Water and current", "Stream, unchanged"],
+     ["whirlpool", "Whirlpool", "Whirlpool, unchanged"],
+     ["gear", "Gear", "Fairy ring of mushrooms that spins you"],
+     ["pusher", "Pusher", "Billy goat in a stall, butts on its steps"],
+     ["crusher", "Crusher", "Heron strike: the beak stabs down on its steps"],
+     ["flamer", "Flamer", "Forge bellows"],
+     ["boardLaser", "Wall laser", "Sentry archers (strength is the number of archers)"],
+     ["robotLaser", "Robot laser", "Sling stone"],
+     ["wall", "Wall", "Hedgerow or drystone wall; one-way is a stile"],
+     ["flag", "Flag", "Banner to touch"],
+     ["wrench", "Wrench", "Feast table"],
+     ["spawn", "Start dock and archive", "Starting burrow and campfire"],
+     ["portal", "Portal", "Mole tunnels paired by lantern colour"],
+     ["teleporter", "Teleporter", "Seesaw springboard"],
+     ["repulsor", "Repulsor", "Puffball that bounces you back"],
+     ["oil", "Oil", "Mud slick"],
+     ["radiation", "Radiation", "Nettle patch"],
+     ["waste", "Waste", "Wasp ground"],
+     ["damage", "Damage and locked registers", "Wounds; when rattled, your last orders stick"],
+     ["powerDown", "Power down", "Rest under a tree"],
+     ["words", "Robot, register, priority", "Racer, step, initiative"] ] },
+ ]},
+ { title: "Racers", qs: [
+  { id: "rosterSize", title: "How many racers at launch?",
+    why: "Each one needs rules, tests, art and balance.",
+    rec: "6", opts: [["4", "Four", "Tight and quick to balance."], ["6", "Six", "One per seat at a full couch table."], ["8", "Eight", "Real choice even with six players."]] },
+  { id: "power", title: "How different should they play?",
+    why: "Armello heroes differ by a few stat points and one power.",
+    rec: "distinct", opts: [
+     ["light", "Light touch", "A small perk and a small drawback. Close to today's game, easy to balance."],
+     ["distinct", "Distinct", "Each racer changes how you read a board, and its drawback really bites."],
+     ["wild", "Wild", "Powers that break rules loudly. Funniest, and balance becomes a long project."] ] },
+  { id: "stats", title: "Do base numbers differ too?",
+    why: "The numbers available are wounds before going down (10), hand size (9), sling strength (1) and lives (3).",
+    rec: "perk-plus-stat", opts: [
+     ["perk-plus-stat", "A perk plus one changed number", "The drawback is usually a number, which keeps it simple to explain."],
+     ["perk-only", "Perks only", "Everyone has identical numbers."],
+     ["full-stats", "A full stat line each", "Armello style: every racer has its own wounds, hand, sling and lives."] ] },
+  { id: "active", title: "Passive powers or ones you trigger?",
+    why: "A triggered power needs a new control on the phone while programming.",
+    rec: "passive", opts: [
+     ["passive", "Passive only at launch", "Powers just happen. No new buttons."],
+     ["active", "One triggered power each from the start", "Chosen while programming, for example once per turn."] ] },
+  { id: "dupes", title: "Can two players pick the same racer?",
+    rec: "unique", opts: [["unique", "No, one of each", "First come, first served in the lobby."], ["dupes", "Yes", "Anyone may pick anything."]] },
+  { id: "vermin", title: "Are the villains playable?",
+    why: "Stoats, rats and weasels are half the charm of the genre.",
+    rec: "mixed", opts: [
+     ["mixed", "Yes, mixed into one roster", "A fox or a stoat lines up beside the mouse."],
+     ["heroes", "Woodlanders only", "Villains wait."],
+     ["hazards", "Villains are board hazards", "They man the archer posts and goat stalls instead of racing."] ] },
+  { id: "roster", type: "roster", title: "Draft roster",
+    why: "Untick any you don't want, and rewrite freely. Numbers get tuned in playtests. The rabbit's hop from your original note is the Hare.",
+    racers: [
+     ["hare", "Hare", "Leap: a Move 3 vaults the first hex, clearing sinkholes and racers but never a hedge.", "Flighty: holds 8 cards, not 9.", true],
+     ["badger", "Badger", "Immovable: other racers cannot shove it, and it shoves whole chains.", "Lumbering: its Move 3 cards move 2.", true],
+     ["otter", "Otter", "Swimmer: no slowdown in streams, and currents never turn it.", "Short arm: sling reaches 3 hexes.", true],
+     ["mouse", "Mouse", "Quick wits: draws one extra card.", "Small: when shoved, slides 2 hexes.", true],
+     ["squirrel", "Squirrel", "Climber: a Move 1 hops a hedge or wall.", "Scatterbrained: steps start locking one wound earlier.", true],
+     ["mole", "Mole", "Burrower: a sinkhole costs no life; it surfaces at its campfire next turn.", "Short-sighted: sling only hits the next hex.", true],
+     ["hedgehog", "Hedgehog", "Spines: anyone who shoves it takes a wound.", "Slow off the mark: every card acts 100 initiative later.", false],
+     ["fox", "Fox", "Cunning: wins every initiative tie and acts 50 earlier.", "Unwelcome: feast tables heal it nothing.", false],
+     ["shrew", "Shrew", "Fierce: sling stones deal 2 wounds.", "Reckless: 2 lives, not 3.", false],
+     ["stoat", "Stoat", "Bully: a racer it shoves also takes a wound.", "Thin-skinned: goes down at 8 wounds.", false] ] },
+  { id: "trinkets", title: "Option cards, as trinkets and weapons?",
+    why: "Your first note on this idea kept them. The classic game cut them on purpose.",
+    rec: "later", opts: [
+     ["later", "After racers are balanced", "Racer powers fill that role first."],
+     ["launch", "At launch", "A small trinket deck from day one."],
+     ["never", "Leave them out", "As in the classic game."] ] },
+ ]},
+ { title: "Look", qs: [
+  { id: "firstLook", title: "What does the first playable look like?",
+    why: "A flat hex board is also what the editor, thumbnails and no-WebGL fallback will need anyway.",
+    rec: "2d", opts: [
+     ["2d", "Flat 2D hex board", "Drawn in SVG, playable soonest, and reused later by the editor."],
+     ["3d", "3D from the start", "Hex meshes in the current WebGL scene. Slower to first play."] ] },
+  { id: "finalLook", title: "And in the long run?",
+    rec: "decide-later", opts: [
+     ["decide-later", "Decide after playing it", "Pick once the rules are fun."],
+     ["3d", "Low-poly 3D like Drone Derby", "Animated racers through the Blender pipeline."],
+     ["storybook", "Painted storybook 2D", "Illustrated tiles and racers, no 3D at all."] ] },
+  { id: "art", title: "Where does racer art come from?",
+    why: "Your standing rule: I ask before touching the GPU.",
+    rec: "tokens", opts: [
+     ["tokens", "Plain tokens until the rules are fun", "Coloured badges with a species silhouette."],
+     ["blender", "Low-poly models I build in Blender", "On the CPU, like the robots."],
+     ["generated", "Generated illustrations", "Portraits through your ComfyUI setup. Needs your GPU go-ahead each time."] ] },
+ ]},
+ { title: "Boards", qs: [
+  { id: "boardShape", title: "What shape is a board?",
+    rec: "slab", opts: [
+     ["slab", "Rectangular slab of hexes", "Slabs sit side by side into longer courses, as boards combine today."],
+     ["bighex", "One big hexagon", "Handsome, and awkward to combine."],
+     ["free", "Freeform islands", "Any outline. Most editor work."] ] },
+  { id: "starter", title: "Starter courses",
+    why: "The official boards can't be transcribed onto hexes, so these are originals.",
+    rec: "3", opts: [
+     ["3", "Three by me", "A gentle one, a middling one and a chaotic one."],
+     ["6", "Six by me", "Adds one each built around ants, streams and archers."],
+     ["homage", "Hex homages to classics", "New boards in the spirit of the ones you know."] ] },
+  { id: "editor", title: "When does the hex editor arrive?",
+    rec: "after-playable", opts: [
+     ["after-playable", "After the first playable", "I hand-write boards until then."],
+     ["with-playable", "With the first playable", "So you can build boards immediately."],
+     ["late", "After racers and online", "Longest wait."] ] },
+  { id: "anything", type: "text", long: true, title: "Anything I didn't ask", rec: "", why: "Ideas, vetoes, a racer you already love." },
+ ]},
+];
+
+/* ---------- state ---------- */
+const defaults = {};
+SECTIONS.forEach(s => s.qs.forEach(q => {
+  if (q.type === "rows") { defaults[q.id] = {}; q.rows.forEach(r => defaults[q.id][r[0]] = r[2]); }
+  else if (q.type === "roster") { defaults[q.id] = {}; q.racers.forEach(r => defaults[q.id][r[0]] = { on: r[4], perk: r[2], drawback: r[3] }); }
+  else defaults[q.id] = q.rec;
+  if (q.opts) defaults[q.id + "_note"] = "";
+}));
+const clone = o => JSON.parse(JSON.stringify(o));
+let state = clone(defaults);
+function merge(saved) {
+  if (!saved || typeof saved !== "object") return;
+  for (const k of Object.keys(defaults)) {
+    const d = defaults[k], v = saved[k];
+    if (v == null) continue;
+    if (typeof d === "string") { if (typeof v === "string") state[k] = v; }
+    else for (const kk of Object.keys(d)) {
+      if (v[kk] == null) continue;
+      if (typeof d[kk] === "string") { if (typeof v[kk] === "string") state[k][kk] = v[kk]; }
+      else state[k][kk] = { on: !!v[kk].on, perk: String(v[kk].perk ?? d[kk].perk), drawback: String(v[kk].drawback ?? d[kk].drawback) };
+    }
+  }
+}
+const LS = "hex-fork-answers";
+try { merge(JSON.parse(localStorage.getItem(LS) || "null")); } catch (e) {}
+
+/* ---------- saving ---------- */
+let db = null, dbDead = false, saving = false, dirty = false, edited = false, timer = 0;
+const statusEl = document.getElementById("status"), countEl = document.getElementById("count");
+function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = "pill" + (cls ? " " + cls : ""); }
+function touch() {
+  edited = true;
+  try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) {}
+  refreshMarks();
+  if (!db || dbDead) { setStatus("Saved in this browser only. Use Copy answers to send them.", "warn"); return; }
+  dirty = true; setStatus("Saving");
+  clearTimeout(timer); timer = setTimeout(flush, 900);
+}
+async function flush() {
+  if (saving || !db) return;
+  saving = true;
+  while (dirty) {
+    dirty = false;
+    try { await db.doc("answers/current").set({ answers: clone(state), updatedAt: new Date().toISOString() }); }
+    catch (e) { dbDead = true; saving = false; setStatus("Could not save to the page. Use Copy answers to send them.", "warn"); return; }
+  }
+  saving = false; setStatus("Saved", "ok");
+}
+
+/* ---------- rendering ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const k in (attrs || {})) {
+    if (k === "class") el.className = attrs[k]; else if (k.startsWith("on")) el.addEventListener(k.slice(2), attrs[k]);
+    else if (attrs[k] === true) el.setAttribute(k, ""); else if (attrs[k] !== false && attrs[k] != null) el.setAttribute(k, attrs[k]);
+  }
+  kids.flat().forEach(c => c != null && el.append(c));
+  return el;
+}
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, text) { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); if (text) el.textContent = text; return el; }
+function hexPts(cx, cy, r, flat) {
+  const p = []; for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i + (flat ? 0 : 30)); p.push((cx + r * Math.cos(a)).toFixed(1) + "," + (cy + r * Math.sin(a)).toFixed(1)); }
+  return p.join(" ");
+}
+function arrow(svg, x1, y1, x2, y2, color, w) {
+  svg.append(s("line", { x1, y1, x2, y2, stroke: color, "stroke-width": w || 2.5, "stroke-linecap": "round" }));
+  const a = Math.atan2(y2 - y1, x2 - x1), L = 7;
+  svg.append(s("polygon", { fill: color, points: [[x2 + L * Math.cos(a), y2 + L * Math.sin(a)], [x2 + L * Math.cos(a + 2.5), y2 + L * Math.sin(a + 2.5)], [x2 + L * Math.cos(a - 2.5), y2 + L * Math.sin(a - 2.5)]].map(p => p.map(n => n.toFixed(1)).join(",")).join(" ") }));
+}
+function figOrient(flat) {
+  const svg = s("svg", { width: 150, height: 130, viewBox: "0 0 150 130", role: "img", "aria-label": flat ? "Flat-top hexes" : "Pointy-top hexes" });
+  const r = 21, d = r * Math.sqrt(3), cx = 75, cy = 65;
+  const cells = [[0, 0]];
+  for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i + (flat ? 30 : 0)); cells.push([d * Math.cos(a), d * Math.sin(a)]); }
+  cells.forEach(c => svg.append(s("polygon", { points: hexPts(cx + c[0], cy + c[1], r - 1, flat), fill: "var(--pick)", stroke: "var(--moss)", "stroke-width": 1.2 })));
+  if (flat) arrow(svg, cx, cy + 12, cx, cy - d - 6, "var(--berry)"); else arrow(svg, cx - 12, cy, cx + d + 6, cy, "var(--berry)");
+  return h("figure", null, svg, h("figcaption", null, flat ? "Flat-top" : "Pointy-top"));
+}
+function figTurns() {
+  const svg = s("svg", { width: 230, height: 190, viewBox: "0 0 230 190", role: "img", "aria-label": "Six facings from one hex: ahead, soft and hard turns either side, about-face" });
+  const cx = 115, cy = 98;
+  svg.append(s("polygon", { points: hexPts(cx, cy, 30, true), fill: "var(--pick)", stroke: "var(--moss)", "stroke-width": 1.5 }));
+  const labels = [["Ahead", -90, "var(--ink)"], ["Soft right", -30, "var(--moss)"], ["Hard right", 30, "var(--berry)"], ["About-face", 90, "var(--muted)"], ["Hard left", 150, "var(--berry)"], ["Soft left", 210, "var(--moss)"]];
+  labels.forEach(([t, deg, col]) => {
+    const a = deg * Math.PI / 180, x = Math.cos(a), y = Math.sin(a);
+    arrow(svg, cx + 10 * x, cy + 10 * y, cx + 52 * x, cy + 52 * y, col, deg === -90 ? 3.5 : 2);
+    svg.append(s("text", { x: cx + 74 * x, y: cy + 74 * y + 4, "text-anchor": x > .3 ? "start" : x < -.3 ? "end" : "middle" }, t));
+  });
+  return h("figure", null, svg, h("figcaption", null, "Soft is one hex-side, hard is two"));
+}
+
+const marks = [];
+function isChanged(q) {
+  if (q.type === "rows" || q.type === "roster") return JSON.stringify(state[q.id]) !== JSON.stringify(defaults[q.id]);
+  return state[q.id] !== defaults[q.id] || !!(q.opts && state[q.id + "_note"]);
+}
+function refreshMarks() {
+  let n = 0;
+  marks.forEach(([q, el]) => { const c = isChanged(q); el.classList.toggle("changed", c); if (c && q.id !== "anything") n++; });
+  countEl.textContent = n === 0 ? "All on my recommendations" : n + (n === 1 ? " answer" : " answers") + " changed from my picks";
+}
+function renderQ(q) {
+  const box = h("section", { class: "q", id: "q-" + q.id }, h("h3", null, q.title), q.why ? h("p", { class: "why" }, q.why) : null);
+  if (q.fig === "orient") box.append(h("div", { class: "figs" }, figOrient(true), figOrient(false)));
+  if (q.fig === "turns") box.append(h("div", { class: "figs" }, figTurns()));
+  if (q.opts) {
+    box.append(h("div", { class: "opts", role: "radiogroup", "aria-label": q.title }, q.opts.map(([v, lbl, desc]) => {
+      const id = "in-" + q.id + "-" + v;
+      return h("label", { class: "opt", for: id },
+        h("input", { type: "radio", name: q.id, id, value: v, checked: state[q.id] === v, onchange: () => { state[q.id] = v; touch(); } }),
+        h("span", { class: "lbl" }, lbl, v === q.rec ? h("span", { class: "rec" }, "my pick") : null),
+        h("span", { class: "desc" }, desc));
+    })));
+    const nid = "in-" + q.id + "-note";
+    box.append(h("label", { class: "note", for: nid }, h("span", null, "Note or a different answer (optional)"),
+      h("input", { type: "text", id: nid, value: state[q.id + "_note"], oninput: e => { state[q.id + "_note"] = e.target.value; touch(); } })));
+  } else if (q.type === "text") {
+    const id = "in-" + q.id;
+    const inp = q.long ? h("textarea", { id, rows: 4, "aria-label": q.title, oninput: e => { state[q.id] = e.target.value; touch(); } })
+                       : h("input", { type: "text", id, "aria-label": q.title, oninput: e => { state[q.id] = e.target.value; touch(); } });
+    inp.value = state[q.id];
+    box.append(inp);
+    if (q.chips) box.append(h("div", { class: "chips" }, q.chips.map(c => h("button", { type: "button", onclick: () => { inp.value = c; state[q.id] = c; touch(); } }, c))));
+  } else if (q.type === "rows") {
+    box.append(h("div", { class: "rows" }, q.rows.map(([k, from]) => {
+      const id = "in-" + q.id + "-" + k;
+      return h("div", { class: "row" }, h("label", { for: id }, from),
+        h("input", { type: "text", id, value: state[q.id][k], oninput: e => { state[q.id][k] = e.target.value; touch(); } }));
+    })));
+  } else if (q.type === "roster") {
+    box.append(h("div", null, q.racers.map(([k, name]) => {
+      const st = state[q.id][k], id = "in-" + q.id + "-" + k;
+      const ta = (field, label) => { const t = h("textarea", { id: id + "-" + field, rows: 2, oninput: e => { st[field] = e.target.value; touch(); } }); t.value = st[field]; return h("label", { for: id + "-" + field }, label, t); };
+      return h("div", { class: "racer" },
+        h("input", { type: "checkbox", id, checked: st.on, "aria-label": "Include " + name, onchange: e => { st.on = e.target.checked; touch(); } }),
+        h("label", { class: "name", for: id }, name),
+        h("div", { class: "fields" }, ta("perk", "Perk"), ta("drawback", "Drawback")));
+    })));
+  }
+  marks.push([q, box]);
+  return box;
+}
+function render() {
+  const main = document.getElementById("main"); main.textContent = ""; marks.length = 0;
+  SECTIONS.forEach(sec => { main.append(h("h2", null, sec.title)); sec.qs.forEach(q => main.append(renderQ(q))); });
+  refreshMarks();
+}
+render();
+
+/* ---------- copy ---------- */
+function asText() {
+  const out = [];
+  SECTIONS.forEach(sec => { out.push("## " + sec.title); sec.qs.forEach(q => {
+    if (q.opts) { const o = q.opts.find(o => o[0] === state[q.id]); out.push("- " + q.title + " " + (o ? o[1] : state[q.id]) + (state[q.id] === q.rec ? "" : " [changed]") + (state[q.id + "_note"] ? " | note: " + state[q.id + "_note"] : "")); }
+    else if (q.type === "text") out.push("- " + q.title + ": " + (state[q.id] || "(blank)"));
+    else if (q.type === "rows") q.rows.forEach(r => { if (state[q.id][r[0]] !== r[2]) out.push("- " + r[1] + " becomes " + state[q.id][r[0]] + " [changed]"); });
+    else if (q.type === "roster") q.racers.forEach(r => { const st = state[q.id][r[0]]; out.push("- " + (st.on ? "[x] " : "[ ] ") + r[1] + ": " + st.perk + " / " + st.drawback); });
+  }); });
+  return out.join("\n");
+}
+document.getElementById("copy").addEventListener("click", async e => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(asText()); b.textContent = "Copied"; }
+  catch (err) { b.textContent = "Copy was blocked"; }
+  setTimeout(() => { b.textContent = "Copy answers as text"; }, 1800);
+});
+
+/* ---------- load saved answers ---------- */
+(async function load() {
+  const giveUp = setTimeout(() => { if (!db) setStatus("Saved answers can't be reached yet. Edits stay in this browser.", "warn"); }, 10000);
+  try {
+    const d = window.claude && window.claude.use ? await window.claude.use("db") : null;
+    if (!d) { clearTimeout(giveUp); setStatus("Answers stay in this browser. Use Copy answers to send them.", "warn"); return; }
+    const snap = await d.doc("answers/current").get();
+    clearTimeout(giveUp);
+    db = d;
+    if (edited) { dirty = true; flush(); return; }
+    const data = snap.exists ? snap.data() : null;
+    if (data && data.answers) { merge(data.answers); render(); }
+    setStatus(snap.exists ? "Saved" : "Ready. Saves as you go.", "ok");
+  } catch (e) {
+    clearTimeout(giveUp);
+    setStatus("Answers stay in this browser. Use Copy answers to send them.", "warn");
+  }
+})();
+</script>
+</body>
+</html>
