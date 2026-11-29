@@ -15,6 +15,7 @@ import {
   statsOf,
 } from '../engine';
 import { play } from '../../services/audio';
+import { TurnTimer } from '../../components/online/TurnTimer';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
 import { ghostMarks } from './hexBoardShared';
@@ -38,11 +39,13 @@ interface HexProgrammingViewProps {
   game: GameState;
   seat: number;
   onSubmit: (program: Program, respawnFacing?: Facing, powerDown?: boolean) => void;
+  /** Online timed games: epoch ms this turn auto-fills at. Absent/null = no clock. */
+  turnDeadline?: number | null;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
 
-export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewProps) {
+export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexProgrammingViewProps) {
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
   const def = racerDef(racer.species);
@@ -129,6 +132,7 @@ export function HexProgrammingView({ game, seat, onSubmit }: HexProgrammingViewP
         {racer.player}
         {def ? ` the ${def.name}` : ''} — {title}
       </h2>
+      <TurnTimer deadline={turnDeadline ?? null} />
       {def && (
         <p className="racer-traits" data-testid="racer-traits">
           <span className="racer-perk">▲ {def.perk}</span>{' '}

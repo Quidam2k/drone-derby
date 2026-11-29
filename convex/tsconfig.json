@@ -12,6 +12,6 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["./**/*", "../src/engine/**/*"],
+  "include": ["./**/*", "../src/engine/**/*", "../src/hex/engine/**/*", "../src/online/**/*"],
   "exclude": ["./_generated"]
 }

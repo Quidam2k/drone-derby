@@ -70,7 +70,7 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
 
   return (
     <div className="screen center-screen join-screen">
-      <h1 className="title">Join the derby</h1>
+      <h1 className="title">{info.gameKind === 'hex' ? 'Join the hustle' : 'Join the derby'}</h1>
       <p className="subtitle">
         {info.boardName} · {info.playerNames.join(', ')} {info.playerNames.length === 1 ? 'is' : 'are'} in
       </p>
@@ -103,9 +103,13 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
             Join game
           </button>
           {error && <p className="error-note">{error}</p>}
-          <a className="quiet-link" href="#/rules" data-testid="rules-link">
-            First time? Read <em>Your first game</em> — 2 minutes
-          </a>
+          {info.gameKind === 'hex' ? (
+            <p className="setup-hint">Hedgerow Hustle — you pick your racer after joining.</p>
+          ) : (
+            <a className="quiet-link" href="#/rules" data-testid="rules-link">
+              First time? Read <em>Your first game</em> — 2 minutes
+            </a>
+          )}
         </>
       )}
     </div>

@@ -50,6 +50,20 @@ export function TvScreen({ code }: { code: string }) {
     );
   }
 
+  // Hedgerow Hustle has no TV view yet (hex-fork phase H4b); everything below
+  // reads classic boards and robots.
+  if (g.gameKind === 'hex') {
+    return (
+      <div className="screen center-screen" data-testid="tv-hex-note">
+        <h1>Hedgerow Hustle isn't on the TV yet</h1>
+        <p className="setup-hint">Play this one on your phones for now — the big screen is next.</p>
+        <a className="primary-link" href="#/">
+          ‹ Back to the lobby
+        </a>
+      </div>
+    );
+  }
+
   if (g.status === 'lobby') {
     const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
       g.players.length + i,

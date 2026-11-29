@@ -3,6 +3,7 @@
 // classes, so the two games look like one app.
 
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import type { GameState, HexBoardDef, RacerId } from '../engine';
 import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../engine';
 import type { HexVisual } from './hexVisualState';
@@ -125,31 +126,11 @@ export function HexSetup({
         </strong>{' '}
         — one of each racer per race.
       </p>
-      <div className="racer-roster" data-testid="racer-roster">
-        {RACERS.map((r) => {
-          const owner = seats.findIndex((s) => s.racer === r.id);
-          const mine = owner === active;
-          const taken = owner !== -1 && !mine;
-          return (
-            <button
-              key={r.id}
-              className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}`}
-              disabled={taken}
-              onClick={() => pick(r.id)}
-              data-testid={`racer-pick-${r.id}`}
-            >
-              <span className="racer-card-name">
-                {owner !== -1 && (
-                  <span className="player-swatch" style={{ background: `var(--player-${owner})` }} />
-                )}
-                {r.name}
-              </span>
-              <span className="racer-perk">▲ {r.perk}</span>
-              <span className="racer-flaw">▼ {r.flaw}</span>
-            </button>
-          );
-        })}
-      </div>
+      <RacerRoster
+        ownerOf={(id) => seats.findIndex((s) => s.racer === id)}
+        activeSeat={active}
+        onPick={pick}
+      />
 
       <div className="hex-setup-actions">
         <button disabled={allPicked} onClick={surprise} data-testid="surprise-me">
@@ -170,6 +151,54 @@ export function HexSetup({
       {namesOk && !allPicked && (
         <p className="setup-hint">Everyone needs a racer — or tap “Surprise me”.</p>
       )}
+    </div>
+  );
+}
+
+/**
+ * The ten racers as pick cards: perk, flaw, and the colour of whoever holds
+ * each. A racer another seat holds is greyed out and can't be tapped. Shared
+ * by hot-seat setup (one device picks for every seat in turn) and the online
+ * lobby (each phone picks for its own seat).
+ */
+export function RacerRoster({
+  ownerOf,
+  activeSeat,
+  onPick,
+  disabled,
+}: {
+  /** Seat holding this racer, or -1 when it is free. */
+  ownerOf: (id: RacerId) => number;
+  /** The seat this roster is picking for. */
+  activeSeat: number;
+  onPick: (id: RacerId) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="racer-roster" data-testid="racer-roster">
+      {RACERS.map((r) => {
+        const owner = ownerOf(r.id);
+        const mine = owner === activeSeat;
+        const taken = owner !== -1 && !mine;
+        return (
+          <button
+            key={r.id}
+            className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}`}
+            disabled={taken || disabled}
+            onClick={() => onPick(r.id)}
+            data-testid={`racer-pick-${r.id}`}
+          >
+            <span className="racer-card-name">
+              {owner !== -1 && (
+                <span className="player-swatch" style={{ background: `var(--player-${owner})` }} />
+              )}
+              {r.name}
+            </span>
+            <span className="racer-perk">▲ {r.perk}</span>
+            <span className="racer-flaw">▼ {r.flaw}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -230,7 +259,19 @@ export function HexPlayerStrip({
   );
 }
 
-export function HexGameOver({ game, onNewGame }: { game: GameState; onNewGame: () => void }) {
+export function HexGameOver({
+  game,
+  onNewGame,
+  actionLabel = 'Play again',
+  children,
+}: {
+  game: GameState;
+  onNewGame: () => void;
+  /** Online: the button leads back to the lobby instead of a rematch. */
+  actionLabel?: string;
+  /** Extra controls above the main button (online: "Watch past turns"). */
+  children?: ReactNode;
+}) {
   const target = countCheckpoints(game.board);
   const winner = game.racers.find((r) => r.player === game.winner);
   const winnerDef = racerDef(winner?.species);
@@ -260,8 +301,9 @@ export function HexGameOver({ game, onNewGame }: { game: GameState; onNewGame: (
           );
         })}
       </div>
+      {children}
       <button className="primary big" onClick={onNewGame} data-testid="play-again">
-        Play again
+        {actionLabel}
       </button>
     </div>
   );

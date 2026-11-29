@@ -159,13 +159,22 @@ Phone-readable start card: `docs/couch-how-to.md`.
 ## Hedgerow Hustle preview (the hex game)
 
 A second game living beside Drone Derby: the same rules moved to a hex grid,
-on its way to a woodland-race reskin with asymmetric racers. Open
-`#/hex` (or the **Hedgerow Hustle (preview)** card in the lobby). It needs no
-backend and no sign-in.
+on its way to a woodland-race reskin with asymmetric racers. Two ways in:
+
+- **Pass & play**: `#/hex` (or the **Hedgerow Hustle (preview)** card in the
+  lobby). Needs no backend and no sign-in.
+- **Online**: under **New online game**, switch from *Drone Derby* to
+  *Hedgerow Hustle* and create. Same invite code and link, same turn timer,
+  same async loop (watch the turns you missed → program → wait) as Drone
+  Derby. In the game lobby every player taps their own racer on their own
+  phone; a racer someone holds is greyed out for everyone else (and the
+  server refuses it), tapping yours again puts it back, and **anyone with no
+  racer when the host starts is dealt a random free one**. The lobby's game
+  list tags these games *Hedgerow Hustle*.
 
 What is there today — a first playable, not a finished game:
 
-- Pass & play for 2–6 on one device, on the plain starter course "First
+- 2–6 players, pass & play or online, on the plain starter course "First
   Meadow" (3 flags, a few pits and walls, two mending spots).
 - Six facings. Turn cards are **Soft** (60°) and **Hard** (120°) Left/Right
   plus About-Face; the deck is still 84 cards on the classic priority ladder.
@@ -196,14 +205,25 @@ What is there today — a first playable, not a finished game:
 - In 3D the racers are still the Drone Derby robots standing in (the 2D
   tokens carry the racer's initials); tiles are flat colours.
 
-Not there yet: trinkets, online and couch play, the real courses and a
-hex editor, woodland art, names and sound. The rules engine already handles
-every board element (`src/hex/engine/`, own test suite); First Meadow just
-doesn't use them.
+Not there yet: trinkets, couch play (a Hedgerow Hustle game opened on the
+TV says so; the TV and controller mode are next), taunts and the highlight
+reel online, the real courses and a hex editor, woodland art, names and
+sound. The rules engine already handles every board element
+(`src/hex/engine/`, own test suite); First Meadow just doesn't use them.
 
-Headless check (no window): `npx vite --port 5199 --strictPort`, then
-`python scripts/e2e/hex_e2e.py` — plays a few turns and a scripted win on
-both boards; screenshots land in `screengrab/hex/`.
+How online works: the server (`convex/games.ts`) runs both games through one
+adapter per game (`src/online/gameKinds.ts`), so lobby, invites, the turn
+clock, secrecy and replays are one code path. A game row with no `gameKind`
+is Drone Derby.
+
+Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
+
+- `python scripts/e2e/hex_e2e.py` — pass & play: a few turns and a scripted
+  win on both boards; screenshots in `screengrab/hex/`.
+- `python scripts/e2e/hex_online_e2e.py` — online, against the DEV Convex
+  deployment (`npx convex dev --once` first): three phones, racer picks (a
+  taken racer refused by the server, an unpicked player dealt one), two
+  turns, then a turn run by the timer; screenshots in `screengrab/hex-online/`.
 
 ## Test-everything checklist
 
@@ -238,6 +258,12 @@ both boards; screenshots land in `screengrab/hex/`.
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
 - [ ] Hedgerow Hustle preview (`#/hex`): pick racers → program → replay → win, in 3D and 2D
+- [ ] Hedgerow Hustle online: New online game → Hedgerow Hustle → create;
+      join from a second phone; each phone picks a racer (the other's is
+      greyed out); leave one player unpicked and start — they get a random
+      racer; program → replay → next turn on both phones; with a 1 min
+      timer, an unprogrammed turn runs itself; "Watch past turns" replays
+      any turn; a classic game created right after still plays as before
 - [ ] Hot-seat: full game start → programming → replay loop
 - [ ] Online: create → join via invite code from a second browser/phone
 - [ ] Rejoin: close the tab mid-game, reopen the game link, state intact

@@ -26,6 +26,12 @@ export default defineSchema({
      * never touch this game.
      */
     board: v.optional(v.any()),
+    /**
+     * Which game this is: classic Drone Derby or Hedgerow Hustle (the hex
+     * fork). Absent = classic — every game from before the fork. For a hex
+     * game `board` is always present and holds a HexBoardDef.
+     */
+    gameKind: v.optional(v.union(v.literal('classic'), v.literal('hex'))),
     /** When the last nudge push went out — rate-limits games.nudge. */
     lastNudgeAt: v.optional(v.number()),
     /** Per-turn time limit in ms; absent = untimed (the default). */
@@ -58,6 +64,12 @@ export default defineSchema({
     seat: v.number(),
     /** Last executed turn this player has watched; drives auto-replay. */
     lastSeenTurn: v.number(),
+    /**
+     * Hedgerow Hustle only: the racer (RacerId) this player picked in the
+     * lobby. Absent = no pick yet; startGame fills every gap, so it is set
+     * for every player of a started hex game.
+     */
+    species: v.optional(v.string()),
   })
     .index('by_game', ['gameId'])
     .index('by_user', ['userId'])
@@ -110,10 +122,23 @@ export default defineSchema({
     /**
      * Re-entry facing chosen by a just-respawned robot's player; applied by
      * the engine at the start of the turn. The engine ignores it for robots
-     * that didn't just respawn, so no extra validation here.
+     * that didn't just respawn, so no extra validation here. Compass letters
+     * for Drone Derby, 0–5 for Hedgerow Hustle; submitProgram refuses the
+     * other game's kind.
      */
     respawnFacing: v.optional(
-      v.union(v.literal('N'), v.literal('E'), v.literal('S'), v.literal('W')),
+      v.union(
+        v.literal('N'),
+        v.literal('E'),
+        v.literal('S'),
+        v.literal('W'),
+        v.literal(0),
+        v.literal(1),
+        v.literal(2),
+        v.literal(3),
+        v.literal(4),
+        v.literal(5),
+      ),
     ),
     /**
      * True = announce a power-down for next turn (or, from an already

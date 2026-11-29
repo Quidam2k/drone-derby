@@ -1,6 +1,11 @@
-// Multiplayer game lifecycle. The pure engine in ../src/engine runs here
-// verbatim (Convex bundles it); the server is authoritative — clients only
-// ever see sanitized state (own hand, emptied deck) and the public EventLog.
+// Multiplayer game lifecycle. The pure engines in ../src/engine (Drone Derby)
+// and ../src/hex/engine (Hedgerow Hustle) run here verbatim (Convex bundles
+// them); the server is authoritative — clients only ever see sanitized state
+// (own hand, emptied deck) and the public EventLog.
+//
+// Which game a row is never gets asked inline: everything rules-shaped goes
+// through `opsFor(game)` (../src/online/gameKinds.ts). A game with no
+// `gameKind` is classic Drone Derby.
 
 import { v } from 'convex/values';
 import { internalMutation, mutation, query } from './_generated/server';
@@ -12,22 +17,26 @@ import { clientStampValidator, logFlow, requireUserId } from './helpers';
 import type { ClientStamp } from './helpers';
 import {
   applyFlagPlacements,
-  autoFillProgram,
   BUILTIN_BOARDS,
   buildGridBoard,
   createRng,
-  createGame as engineCreateGame,
-  executeTurn,
-  isGameOver,
-  isRegisterLocked,
   provingGrounds,
   MAX_COMPOSED_SIZE,
   validateBoard,
 } from '../src/engine';
-import type { BoardDef, Card, Direction, GameState, PlayerId, Program } from '../src/engine';
+import type { BoardDef, GameState, PlayerId } from '../src/engine';
+import { validateBoard as validateHexBoard } from '../src/hex/engine';
+import {
+  assignRacers,
+  DEFAULT_HEX_COURSE,
+  HEX_COURSES,
+  isRacerId,
+  kindOf,
+  opsFor,
+} from '../src/online/gameKinds';
+import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
 
 const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 6; // #7127; maxSeats still caps it at the board's dock count
 const BOARD_NAME = 'Proving Grounds';
 const NUDGE_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 const TAUNT_MAX_LENGTH = 60;
@@ -45,26 +54,47 @@ const cardValidator = v.object({
     v.literal('turnLeft'),
     v.literal('turnRight'),
     v.literal('uTurn'),
+    // Hedgerow Hustle's turn cards. The type is never trusted anyway: the
+    // program is rebuilt from the server-held hand by card id.
+    v.literal('softLeft'),
+    v.literal('softRight'),
+    v.literal('hardLeft'),
+    v.literal('hardRight'),
+    v.literal('aboutFace'),
   ),
   priority: v.number(),
 });
 const programValidator = v.array(v.union(v.null(), cardValidator));
+/** Classic compass facings, or a hex facing 0–5; each game accepts only its own. */
+const respawnFacingValidator = v.union(
+  v.literal('N'),
+  v.literal('E'),
+  v.literal('S'),
+  v.literal('W'),
+  v.literal(0),
+  v.literal(1),
+  v.literal(2),
+  v.literal(3),
+  v.literal(4),
+  v.literal(5),
+);
 
 // ---------------------------------------------------------------------------
 // Helpers
 
-/** The board this game plays on: its custom-board snapshot, else the built-in. */
+/**
+ * The board this game plays on: its snapshot, else its game's default board.
+ * Typed as the classic BoardDef because that is what the classic screens read;
+ * a hex game's board is a HexBoardDef and its own screens cast it back.
+ */
 function gameBoard(game: Doc<'games'>): BoardDef {
-  return (game.board as BoardDef | undefined) ?? provingGrounds();
+  return opsFor(game).resolveBoard(game.board) as BoardDef;
 }
 
-/** Seats available on a board — one per spawn dock, capped by MAX_PLAYERS. */
-function maxSeats(board: BoardDef): number {
-  let spawns = 0;
-  for (const row of board.tiles) {
-    for (const t of row) if (t.kind === 'spawn') spawns++;
-  }
-  return Math.min(MAX_PLAYERS, spawns);
+/** Seats in this game — one per spawn on its board, capped at six (#7127). */
+function gameSeats(game: Doc<'games'>): number {
+  const ops = opsFor(game);
+  return ops.maxSeats(ops.resolveBoard(game.board));
 }
 
 async function playerFor(
@@ -107,22 +137,24 @@ async function turnSubmissions(
  * ProgrammingView only reads the caller's hand, so nothing else is needed.
  */
 function sanitizeState(state: GameState, myName: PlayerId | null): GameState {
-  const hands: Record<PlayerId, Card[]> = {};
+  // Both games keep their secrets in the same two fields (deck, hands).
+  const hands: GameState['hands'] = {};
   if (myName !== null && state.hands[myName]) hands[myName] = state.hands[myName];
   return { ...state, deck: { drawPile: [], discardPile: [] }, hands };
 }
 
 /** Names of not-yet-submitted, still-alive players for the current turn. */
 function waitingOnNames(
-  state: GameState,
+  game: Doc<'games'>,
   players: Doc<'players'>[],
   submissions: Doc<'submissions'>[],
 ): string[] {
   const submitted = new Set(submissions.map((s) => s.playerId));
+  const actors = opsFor(game).actors(game.state as AnyState);
   return players
     .filter((p) => {
-      const robot = state.robots.find((r) => r.player === p.name);
-      return robot && !robot.eliminated && !submitted.has(p._id);
+      const actor = actors.find((a) => a.player === p.name);
+      return actor && !actor.eliminated && !submitted.has(p._id);
     })
     .map((p) => p.name);
 }
@@ -148,7 +180,7 @@ function cleanTaunt(raw: string | undefined): string | undefined {
  */
 async function notifyOthers(
   ctx: MutationCtx,
-  gameId: Id<'games'>,
+  game: Doc<'games'>,
   players: Doc<'players'>[],
   /** null = nobody acted (a timer fired) — notify everyone. */
   actorUserId: Id<'users'> | null,
@@ -158,10 +190,10 @@ async function notifyOthers(
   if (userIds.length === 0) return;
   await ctx.scheduler.runAfter(0, internal.push.send, {
     userIds,
-    title: 'Drone Derby',
+    title: opsFor(game).title,
     body,
-    url: `/#/game/${gameId}`,
-    tag: `game-${gameId}`,
+    url: `/#/game/${game._id}`,
+    tag: `game-${game._id}`,
   });
 }
 
@@ -199,26 +231,30 @@ async function executeCurrentTurn(
   actorUserId: Id<'users'> | null,
   client?: ClientStamp,
 ): Promise<void> {
-  const state = game.state as GameState;
+  const ops = opsFor(game);
+  const state = game.state as AnyState;
   const turn = game.currentTurn;
   const byPlayerId = new Map(players.map((p) => [p._id, p.name]));
-  const programs: Record<PlayerId, Program> = {};
+  const programs: Record<PlayerId, AnyProgram> = {};
   const taunts: Record<PlayerId, string> = {};
-  const respawnFacings: Record<PlayerId, Direction> = {};
+  const respawnFacings: Record<PlayerId, unknown> = {};
   const powerDown: PlayerId[] = [];
   for (const sub of submissions) {
     const name = byPlayerId.get(sub.playerId);
     if (name === undefined) continue;
-    programs[name] = sub.program as Program;
+    programs[name] = sub.program as AnyProgram;
     if (sub.taunt) taunts[name] = sub.taunt;
-    if (sub.respawnFacing) respawnFacings[name] = sub.respawnFacing;
+    // `!== undefined`, not truthiness: a hex facing of 0 is a real choice.
+    if (sub.respawnFacing !== undefined && ops.validFacing(sub.respawnFacing)) {
+      respawnFacings[name] = sub.respawnFacing;
+    }
     if (sub.powerDown) powerDown.push(name);
   }
 
   const startedAt = Date.now();
-  let result: ReturnType<typeof executeTurn>;
+  let result: ReturnType<KindOps['execute']>;
   try {
-    result = executeTurn(state, programs, game.seed + turn, {
+    result = ops.execute(state, programs, game.seed + turn, {
       respawnFacing: respawnFacings,
       powerDown,
     });
@@ -257,7 +293,7 @@ async function executeCurrentTurn(
     taunts,
     executedAt: Date.now(),
   });
-  const finished = isGameOver(result.state);
+  const finished = ops.isGameOver(result.state);
   await ctx.db.patch(game._id, {
     state: result.state,
     currentTurn: turn + 1,
@@ -277,13 +313,15 @@ async function executeCurrentTurn(
   }
   await notifyOthers(
     ctx,
-    game._id,
+    game,
     players,
     actorUserId,
     finished
       ? result.state.winner
         ? `Game over — ${result.state.winner} wins! Watch the final turn.`
-        : 'Game over — everyone was scrapped. Watch the final turn.'
+        : ops.kind === 'hex'
+          ? 'Game over — nobody finished the race. Watch the final turn.'
+          : 'Game over — everyone was scrapped. Watch the final turn.'
       : `Turn ${turn} executed — watch the replay and program your move!`,
   );
 }
@@ -323,19 +361,42 @@ export const createGame = mutation({
     gridParts: v.optional(v.array(v.array(v.string()))),
     /** Per-turn time limit; absent/0 = untimed. Clamped to 30 s – 7 days. */
     turnTimerMs: v.optional(v.number()),
+    /** Which game to play; absent = classic Drone Derby. */
+    gameKind: v.optional(v.union(v.literal('classic'), v.literal('hex'))),
+    /** Hedgerow Hustle course by HEX_COURSES key; absent = the starter course. */
+    hexCourse: v.optional(v.string()),
     client: clientStampValidator,
   },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const name = cleanName(args.name);
+    const hexGame = args.gameKind === 'hex';
     if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
       throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
     }
+    if (hexGame && (args.boardId || args.builtin || args.gridParts || args.flagPlacements)) {
+      // Saved boards, combined courses and movable flags are classic-only
+      // until the hex editor exists.
+      throw new Error('Hedgerow Hustle plays on its own courses for now');
+    }
+    if (!hexGame && args.hexCourse) throw new Error('That course is a Hedgerow Hustle course');
 
     // Snapshot the board now so later edits (of a saved board, or of a
     // built-in in a future release) can never affect this game.
     let board: BoardDef | undefined;
-    if (args.boardId) {
+    // A hex game always stores its course; it is a HexBoardDef, kept apart
+    // from the classic `board` so the classic paths below never see it.
+    let hexBoard: unknown;
+    if (hexGame) {
+      const key = args.hexCourse ?? DEFAULT_HEX_COURSE;
+      if (!Object.prototype.hasOwnProperty.call(HEX_COURSES, key)) {
+        throw new Error(`Unknown course "${key}"`);
+      }
+      const course = HEX_COURSES[key];
+      const { errors } = validateHexBoard(course);
+      if (errors.length > 0) throw new Error(`Course is not playable: ${errors[0]}`);
+      hexBoard = course;
+    } else if (args.boardId) {
       const doc = await ctx.db.get(args.boardId);
       // Playable if it's yours, or anyone's published gallery board.
       if (!doc || (doc.createdBy !== userId && doc.publishedAt === undefined)) {
@@ -385,13 +446,19 @@ export const createGame = mutation({
       inviteCode = randomInviteCode();
     }
 
+    const boardName = hexGame
+      ? opsFor({ gameKind: 'hex' }).boardName(hexBoard)
+      : board
+        ? board.name
+        : BOARD_NAME;
     const gameId = await ctx.db.insert('games', {
-      boardName: board ? board.name : BOARD_NAME,
+      boardName,
       seed: Math.floor(Math.random() * 1_000_000_000),
       status: 'lobby',
       inviteCode,
       createdBy: userId,
       currentTurn: 0,
+      ...(hexGame ? { gameKind: 'hex' as const, board: hexBoard } : {}),
       ...(board ? { board } : {}),
       ...(clampTurnTimer(args.turnTimerMs) ? { turnTimerMs: clampTurnTimer(args.turnTimerMs) } : {}),
     });
@@ -400,7 +467,8 @@ export const createGame = mutation({
       ctx,
       'game-created',
       {
-        boardName: board ? board.name : BOARD_NAME,
+        boardName,
+        ...(hexGame ? { gameKind: 'hex' } : {}),
         ...(args.builtin ? { builtin: args.builtin } : {}),
         ...(args.gridParts ? { gridParts: args.gridParts.map((r) => r.join('+')).join('/') } : {}),
         ...(args.flagPlacements ? { customFlags: args.flagPlacements.length } : {}),
@@ -428,7 +496,7 @@ export const joinGame = mutation({
 
     if (game.status !== 'lobby') throw new Error('That game has already started');
     const players = await gamePlayers(ctx, game._id);
-    const seats = maxSeats(gameBoard(game));
+    const seats = gameSeats(game);
     if (players.length >= seats) {
       throw new Error(`That game is full — ${game.boardName} fits ${seats} players`);
     }
@@ -461,15 +529,31 @@ export const startGame = mutation({
 
     const players = await gamePlayers(ctx, game._id);
     if (players.length < MIN_PLAYERS) throw new Error('Need at least 2 players');
-    const board = gameBoard(game);
-    if (players.length > maxSeats(board)) {
-      throw new Error(`${game.boardName} only fits ${maxSeats(board)} players`);
+    const ops = opsFor(game);
+    const board = ops.resolveBoard(game.board);
+    if (players.length > ops.maxSeats(board)) {
+      throw new Error(`${game.boardName} only fits ${ops.maxSeats(board)} players`);
     }
 
-    const state = engineCreateGame(
+    // Hedgerow Hustle: anyone who never picked draws a racer nobody holds
+    // (seeded, so it is reproducible), and the deal is written back so every
+    // screen shows who is who.
+    let species: string[] | undefined;
+    if (ops.kind === 'hex') {
+      species = assignRacers(
+        players.map((p) => p.species),
+        game.seed,
+      );
+      for (const [i, p] of players.entries()) {
+        if (p.species !== species[i]) await ctx.db.patch(p._id, { species: species[i] });
+      }
+    }
+
+    const state = ops.createState(
       board,
       players.map((p) => p.name),
       game.seed,
+      species,
     );
     await ctx.db.patch(game._id, { status: 'active', currentTurn: 1, state });
     await startTurnClock(ctx, game, 1);
@@ -480,7 +564,36 @@ export const startGame = mutation({
       game._id,
       args.client,
     );
-    await notifyOthers(ctx, game._id, players, userId, 'Game on — program your first turn!');
+    await notifyOthers(ctx, game, players, userId, 'Game on — program your first turn!');
+  },
+});
+
+/**
+ * Hedgerow Hustle lobby: take a racer, swap to another, or (null) put yours
+ * back. One of each per race — a racer someone else holds is refused. Convex
+ * runs mutations one at a time against a consistent snapshot, so two phones
+ * tapping the same racer cannot both win it.
+ */
+export const pickRacer = mutation({
+  args: { gameId: v.id('games'), species: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await ctx.db.get(args.gameId);
+    if (!game) throw new Error('Game not found');
+    if (kindOf(game) !== 'hex') throw new Error('This game has no racers to pick');
+    if (game.status !== 'lobby') throw new Error('Racers are picked before the race starts');
+    const me = await playerFor(ctx, game._id, userId);
+    if (!me) throw new Error('You are not in this game');
+
+    if (args.species === null) {
+      if (me.species !== undefined) await ctx.db.patch(me._id, { species: undefined });
+      return;
+    }
+    if (!isRacerId(args.species)) throw new Error(`Unknown racer "${args.species}"`);
+    const players = await gamePlayers(ctx, game._id);
+    const holder = players.find((p) => p.species === args.species && p._id !== me._id);
+    if (holder) throw new Error(`${holder.name} already picked that racer`);
+    if (me.species !== args.species) await ctx.db.patch(me._id, { species: args.species });
   },
 });
 
@@ -495,9 +608,7 @@ export const submitProgram = mutation({
      * The engine ignores it for players whose robot didn't just respawn,
      * so the validator is the only server-side check needed.
      */
-    respawnFacing: v.optional(
-      v.union(v.literal('N'), v.literal('E'), v.literal('S'), v.literal('W')),
-    ),
+    respawnFacing: v.optional(respawnFacingValidator),
     /**
      * Announce a power-down for next turn — or stay down, from a powered-down
      * robot's one-tap turn. The engine gates it on the robot's state.
@@ -529,9 +640,13 @@ export const submitProgram = mutation({
       return { stale: true as const };
     }
 
-    const state = game.state as GameState;
-    const robot = state.robots.find((r) => r.player === me.name);
-    if (!robot || robot.eliminated) throw new Error('Your robot is out of the game');
+    const ops = opsFor(game);
+    const state = game.state as AnyState;
+    const robot = ops.actors(state).find((r) => r.player === me.name);
+    if (!robot || robot.eliminated) throw new Error(`Your ${ops.piece} is out of the game`);
+    if (args.respawnFacing !== undefined && !ops.validFacing(args.respawnFacing)) {
+      throw new Error('That facing does not exist in this game');
+    }
 
     // Rebuild the program from the server-held hand: the client only chooses
     // WHICH cards go where; card contents come from our copy. Locked slots
@@ -539,8 +654,8 @@ export const submitProgram = mutation({
     if (args.program.length !== 5) throw new Error('Program must have 5 registers');
     const hand = state.hands[me.name] ?? [];
     const used = new Set<string>();
-    const program: Program = args.program.map((slot, i) => {
-      if (isRegisterLocked(robot.damage, i + 1) || slot === null) return null;
+    const program: AnyProgram = args.program.map((slot, i) => {
+      if (ops.isLocked(robot, i + 1) || slot === null) return null;
       const card = hand.find((c) => c.id === slot.id);
       if (!card) throw new Error(`Card ${slot.id} is not in your hand`);
       if (used.has(card.id)) throw new Error(`Card ${slot.id} used twice`);
@@ -580,7 +695,7 @@ export const submitProgram = mutation({
     // Last active player in? Execute the turn authoritatively.
     const players = await gamePlayers(ctx, game._id);
     const submissions = await turnSubmissions(ctx, game._id, turn);
-    if (waitingOnNames(state, players, submissions).length > 0) return { stale: false as const };
+    if (waitingOnNames(game, players, submissions).length > 0) return { stale: false as const };
 
     await executeCurrentTurn(ctx, game, players, submissions, userId, args.client);
     return { stale: false as const };
@@ -598,21 +713,18 @@ export const turnTimeout = internalMutation({
   handler: async (ctx, args) => {
     const game = await ctx.db.get(args.gameId);
     if (!game || game.status !== 'active' || !game.state || game.currentTurn !== args.turn) return;
-    const state = game.state as GameState;
+    const ops = opsFor(game);
+    const state = game.state as AnyState;
     const players = await gamePlayers(ctx, game._id);
-    const waiting = waitingOnNames(state, players, await turnSubmissions(ctx, game._id, args.turn));
+    const waiting = waitingOnNames(game, players, await turnSubmissions(ctx, game._id, args.turn));
     if (waiting.length === 0) return;
 
+    const actors = ops.actors(state);
     for (const p of players.filter((pl) => waiting.includes(pl.name))) {
-      const robot = state.robots.find((r) => r.player === p.name)!;
+      const robot = actors.find((r) => r.player === p.name)!;
       // Seeded per (game, turn, seat) so a timed-out turn stays reproducible.
       const rng = createRng(game.seed + args.turn * 7919 + p.seat);
-      const program = autoFillProgram(
-        state.hands[p.name] ?? [],
-        robot.damage,
-        [null, null, null, null, null],
-        rng,
-      );
+      const program = ops.autoFill(state.hands[p.name] ?? [], robot, rng);
       await ctx.db.insert('submissions', {
         gameId: game._id,
         turn: args.turn,
@@ -624,8 +736,8 @@ export const turnTimeout = internalMutation({
     const timedOut = players.filter((p) => waiting.includes(p.name));
     await ctx.scheduler.runAfter(0, internal.push.send, {
       userIds: [...new Set(timedOut.map((p) => p.userId))],
-      title: 'Drone Derby',
-      body: `Time's up on turn ${args.turn} — your robot ran a random program.`,
+      title: ops.title,
+      body: `Time's up on turn ${args.turn} — your ${ops.piece} ran a random program.`,
       url: `/#/game/${game._id}`,
       tag: `game-${game._id}`,
     });
@@ -693,7 +805,7 @@ export const nudge = mutation({
     let body: string;
     if (game.status === 'active' && game.state) {
       const submissions = await turnSubmissions(ctx, game._id, game.currentTurn);
-      const waiting = waitingOnNames(game.state as GameState, players, submissions);
+      const waiting = waitingOnNames(game, players, submissions);
       if (waiting.includes(me.name)) {
         throw new Error('Submit your own program before nudging the others');
       }
@@ -712,7 +824,7 @@ export const nudge = mutation({
     await logFlow(ctx, 'nudge', { targets: targets.length }, game._id, args.client);
     await ctx.scheduler.runAfter(0, internal.push.send, {
       userIds: [...new Set(targets)],
-      title: 'Drone Derby',
+      title: opsFor(game).title,
       body,
       url: `/#/game/${game._id}`,
       tag: `game-${game._id}`,
@@ -741,10 +853,11 @@ export const myGames = query({
       let waitingOn: string[] = [];
       if (game.status === 'active' && game.state) {
         const submissions = await turnSubmissions(ctx, game._id, game.currentTurn);
-        waitingOn = waitingOnNames(game.state as GameState, players, submissions);
+        waitingOn = waitingOnNames(game, players, submissions);
       }
       out.push({
         gameId: game._id,
+        gameKind: kindOf(game),
         createdAt: game._creationTime,
         boardName: game.boardName,
         status: game.status,
@@ -773,12 +886,13 @@ export const gameByInvite = query({
     const userId = await getAuthUserId(ctx);
     return {
       gameId: game._id,
+      gameKind: kindOf(game),
       boardName: game.boardName,
       status: game.status,
       playerNames: players.map((p) => p.name),
       /** Seats on this game's board (custom boards may have fewer spawns). */
-      seats: maxSeats(gameBoard(game)),
-      full: players.length >= maxSeats(gameBoard(game)),
+      seats: gameSeats(game),
+      full: players.length >= gameSeats(game),
       alreadyJoined: userId !== null && players.some((p) => p.userId === userId),
     };
   },
@@ -805,11 +919,13 @@ export const game = query({
 
     return {
       gameId: game._id,
+      /** 'classic' (Drone Derby) or 'hex' (Hedgerow Hustle); picks the screens. */
+      gameKind: kindOf(game),
       boardName: game.boardName,
       /** Board snapshot for the lobby thumbnail; active games carry it in state. */
       board: game.status === 'lobby' ? gameBoard(game) : null,
       /** Seats on this game's board — 2–6, one per spawn dock (see gameByInvite). */
-      seats: maxSeats(gameBoard(game)),
+      seats: gameSeats(game),
       status: game.status,
       inviteCode: game.inviteCode,
       currentTurn: game.currentTurn,
@@ -824,8 +940,10 @@ export const game = query({
         seat: p.seat,
         isHost: p.userId === game.createdBy,
         submitted: submitted.has(p._id),
+        /** Hedgerow Hustle racer; null = none picked yet (or a classic game). */
+        species: p.species ?? null,
       })),
-      waitingOn: state ? waitingOnNames(state, players, submissions) : [],
+      waitingOn: state ? waitingOnNames(game, players, submissions) : [],
       /** Epoch ms when games.nudge next succeeds (rate limit). */
       nudgeAvailableAt: (game.lastNudgeAt ?? 0) + NUDGE_COOLDOWN_MS,
       /** Per-turn limit (ms) and when the current turn auto-fills; null = untimed. */
@@ -885,9 +1003,10 @@ export const tvGame = query({
     const submitted = new Set(submissions.map((s) => s.playerId));
     return {
       gameId: game._id,
+      gameKind: kindOf(game),
       boardName: game.boardName,
       board: game.status === 'lobby' ? gameBoard(game) : null,
-      seats: maxSeats(gameBoard(game)),
+      seats: gameSeats(game),
       status: game.status,
       inviteCode: game.inviteCode,
       currentTurn: game.currentTurn,
@@ -897,8 +1016,10 @@ export const tvGame = query({
         seat: p.seat,
         isHost: p.userId === game.createdBy,
         submitted: submitted.has(p._id),
+        /** Hedgerow Hustle racer; null = none picked yet (or a classic game). */
+        species: p.species ?? null,
       })),
-      waitingOn: state ? waitingOnNames(state, players, submissions) : [],
+      waitingOn: state ? waitingOnNames(game, players, submissions) : [],
       turnTimerMs: game.turnTimerMs ?? null,
       turnDeadline: game.turnDeadline ?? null,
       state: state ? sanitizeState(state, null) : null,

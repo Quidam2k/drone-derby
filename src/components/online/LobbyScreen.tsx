@@ -18,6 +18,12 @@ import { FlagPlacer } from '../board/FlagPlacer';
 import { errorMessage, SignInGate, useSavedName } from './common';
 import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker } from './TurnTimer';
+import { DEFAULT_HEX_COURSE, HEX_COURSES, type GameKind } from '../../online/gameKinds';
+
+const GAME_KINDS: { kind: GameKind; label: string }[] = [
+  { kind: 'classic', label: 'Drone Derby' },
+  { kind: 'hex', label: 'Hedgerow Hustle' },
+];
 
 /** board-picker option values: 'builtin:<key>' or a saved board's document id. */
 const BUILTIN_PREFIX = 'builtin:';
@@ -42,7 +48,10 @@ type GameSummary = NonNullable<ReturnType<typeof useQuery<typeof api.games.myGam
 
 function gameNote(g: GameSummary): string {
   if (g.status === 'lobby') return 'in the lobby — waiting to start';
-  if (g.status === 'finished') return g.winner ? `${g.winner} won` : 'everyone was scrapped';
+  if (g.status === 'finished') {
+    if (g.winner) return `${g.winner} won`;
+    return g.gameKind === 'hex' ? 'nobody finished' : 'everyone was scrapped';
+  }
   if (g.unseenTurns > 0) return `${g.unseenTurns} turn${g.unseenTurns > 1 ? 's' : ''} to watch`;
   if (g.waitingOn.includes(g.myName)) return 'your move!';
   return g.waitingOn.length > 0 ? 'waiting' : 'executing…';
@@ -72,6 +81,8 @@ function LobbyInner() {
   const createGame = useMutation(api.games.createGame);
   const { signOut } = useAuthActions();
   const [name, setName] = useSavedName();
+  /** Which game the "New online game" card creates. */
+  const [gameKind, setGameKind] = useState<GameKind>('classic');
   const [board, setBoard] = useState(DEFAULT_BOARD);
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
@@ -105,12 +116,18 @@ function LobbyInner() {
     setBusy(true);
     setError(null);
     createGame({
-      ...(course
-        ? { name, gridParts: course }
-        : board.startsWith(BUILTIN_PREFIX)
-          ? { name, builtin: board.slice(BUILTIN_PREFIX.length) }
-          : { name, boardId: board as Id<'boards'> }),
-      ...(flags ? { flagPlacements: flags } : {}),
+      // Hedgerow Hustle has one course so far; boards, combined courses and
+      // movable flags are Drone Derby's.
+      ...(gameKind === 'hex'
+        ? { name, gameKind: 'hex' as const, hexCourse: DEFAULT_HEX_COURSE }
+        : {
+            ...(course
+              ? { name, gridParts: course }
+              : board.startsWith(BUILTIN_PREFIX)
+                ? { name, builtin: board.slice(BUILTIN_PREFIX.length) }
+                : { name, boardId: board as Id<'boards'> }),
+            ...(flags ? { flagPlacements: flags } : {}),
+          }),
       ...(turnTimerMs ? { turnTimerMs } : {}),
       client: clientStamp(),
     })
@@ -145,6 +162,20 @@ function LobbyInner() {
       <div className="lobby-actions">
         <div className="lobby-card">
           <h3>New online game</h3>
+          <div className="game-kind-switch" role="group" aria-label="Which game">
+            {GAME_KINDS.map((k) => (
+              <button
+                key={k.kind}
+                type="button"
+                className={gameKind === k.kind ? 'selected' : ''}
+                aria-pressed={gameKind === k.kind}
+                onClick={() => setGameKind(k.kind)}
+                data-testid={`game-kind-${k.kind}`}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
           <input
             value={name}
             placeholder="Your name"
@@ -152,29 +183,43 @@ function LobbyInner() {
             onChange={(e) => setName(e.target.value)}
             data-testid="lobby-name"
           />
-          <BoardPicker
-            options={boardOptions}
-            value={course ? '' : board}
-            onChange={(v) => {
-              setBoard(v);
-              setCourse(null); // picking a single board leaves "combine" mode
-              setFlags(null); // custom flags are per-board
-            }}
-          />
-          <CourseBuilder
-            rows={course}
-            onChange={(rows) => {
-              setCourse(rows);
-              setFlags(null);
-            }}
-          />
-          {selectedBoard && (
-            <FlagPlacer board={selectedBoard} placements={flags} onChange={setFlags} />
+          {gameKind === 'hex' ? (
+            <p className="lobby-card-note" data-testid="hex-course-note">
+              A woodland race on a hex course. Course:{' '}
+              <strong>{HEX_COURSES[DEFAULT_HEX_COURSE].name}</strong> · 2–6 players · everyone picks
+              a racer in the game lobby.
+            </p>
+          ) : (
+            <>
+              <BoardPicker
+                options={boardOptions}
+                value={course ? '' : board}
+                onChange={(v) => {
+                  setBoard(v);
+                  setCourse(null); // picking a single board leaves "combine" mode
+                  setFlags(null); // custom flags are per-board
+                }}
+              />
+              <CourseBuilder
+                rows={course}
+                onChange={(rows) => {
+                  setCourse(rows);
+                  setFlags(null);
+                }}
+              />
+              {selectedBoard && (
+                <FlagPlacer board={selectedBoard} placements={flags} onChange={setFlags} />
+              )}
+            </>
           )}
           <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
           <button
             className="primary"
-            disabled={busy || name.trim().length === 0 || flags?.length === 0 || (course !== null && !selectedBoard)}
+            disabled={
+              busy ||
+              name.trim().length === 0 ||
+              (gameKind === 'classic' && (flags?.length === 0 || (course !== null && !selectedBoard)))
+            }
             onClick={create}
             data-testid="create-game"
           >
@@ -235,9 +280,12 @@ function LobbyInner() {
 
         <div className="lobby-card">
           <h3>Hedgerow Hustle (preview)</h3>
-          <p className="lobby-card-note">A second game: a woodland race on a hex course. Pass &amp; play.</p>
+          <p className="lobby-card-note">
+            A second game: a woodland race on a hex course. Pass &amp; play here, or pick it under
+            “New online game”.
+          </p>
           <button onClick={() => navigate('#/hex')} data-testid="hex-link">
-            Try the preview
+            Pass &amp; play
           </button>
         </div>
 
@@ -285,6 +333,11 @@ function LobbyInner() {
               <span className={`status-chip status-${g.status}`}>
                 {g.status === 'active' ? `turn ${g.currentTurn}` : g.status}
               </span>
+              {g.gameKind === 'hex' && (
+                <span className="game-tag" data-testid="game-tag-hex">
+                  Hedgerow Hustle
+                </span>
+              )}
               <PlayerBadges g={g} />
               <span className="game-row-note">{gameNote(g)}</span>
             </button>

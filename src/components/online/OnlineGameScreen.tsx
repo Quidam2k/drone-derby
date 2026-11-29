@@ -25,6 +25,7 @@ import { CenterNote, errorMessage, SignInGate } from './common';
 import { HistoryBrowser } from './HistoryBrowser';
 import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
+import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -34,10 +35,17 @@ export function OnlineGameScreen({ gameId }: { gameId: string }) {
   );
 }
 
-type GameView = NonNullable<ReturnType<typeof useQuery<typeof api.games.game>>>;
+export type GameView = NonNullable<ReturnType<typeof useQuery<typeof api.games.game>>>;
 
 function GameInner({ gameId }: { gameId: Id<'games'> }) {
   const g = useQuery(api.games.game, { gameId });
+  // Hedgerow Hustle has its own screens (hex board, racers); everything below
+  // this line is classic Drone Derby and reads classic state.
+  if (g?.gameKind === 'hex') return <HexOnlineGame g={g} />;
+  return <ClassicGame g={g} gameId={gameId} />;
+}
+
+function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id<'games'> }) {
   const submitProgram = useMutation(api.games.submitProgram);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -304,7 +312,7 @@ function TurnReplay({ gameId, turn }: { gameId: Id<'games'>; turn: number }) {
   );
 }
 
-function NudgeButton({ g }: { g: GameView }) {
+export function NudgeButton({ g }: { g: GameView }) {
   const nudge = useMutation(api.games.nudge);
   const [note, setNote] = useState<string | null>(null);
   // Nothing else re-renders this component when the cooldown lapses, so tick

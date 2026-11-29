@@ -1,0 +1,344 @@
+// One online Hedgerow Hustle game — what OnlineGameScreen hands a hex game to.
+// The same async loop as classic: lobby (each phone picks its racer) → per
+// turn: replay the turns this player has not watched, oldest first, then
+// program, then wait for the others. The server executes the turn and the next
+// replay appears reactively.
+//
+// The screens are the hot-seat ones (HexProgrammingView, HexReplayPlayer,
+// HexGameOver) running on server state. Not here yet: taunts, the highlight
+// reel, the TV / controller mode (H4b).
+
+import { useState } from 'react';
+import { useMutation, useQuery } from 'convex/react';
+import { api } from '../../../../convex/_generated/api';
+import type { Id } from '../../../../convex/_generated/dataModel';
+import { NudgeButton } from '../../../components/online/OnlineGameScreen';
+import type { GameView } from '../../../components/online/OnlineGameScreen';
+import { CenterNote, errorMessage } from '../../../components/online/common';
+import { NotificationsButton } from '../../../components/online/NotificationsButton';
+import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/TurnTimer';
+import { inviteUrl, navigate } from '../../../services/route';
+import { clientStamp } from '../../../services/telemetry';
+import type { Facing, GameState, HexBoardDef, HexEventLog, Program, RacerId } from '../../engine';
+import { countCheckpoints, racerDef } from '../../engine';
+import { HexBoardSvg } from '../HexBoardSvg';
+import { HexBoardView } from '../HexBoardView';
+import { HexProgrammingView } from '../HexProgrammingView';
+import { HexReplayPlayer } from '../HexReplayPlayer';
+import { HexGameOver, HexPlayerStrip, RacerRoster } from '../HexScreens';
+import { initialVisual } from '../hexVisualState';
+
+/** The query types `state` as the classic GameState; a hex game's is this. */
+function hexState(g: GameView): GameState {
+  return g.state as unknown as GameState;
+}
+
+export function HexOnlineGame({ g }: { g: GameView }) {
+  const submitProgram = useMutation(api.games.submitProgram);
+  const [error, setError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  if (g.status === 'lobby') return <HexGameLobby g={g} />;
+
+  // History is checked before the unseen-turn catch-up: it never marks a turn
+  // seen, and closing it drops straight back into that logic.
+  const executedThrough = g.currentTurn - 1;
+  if (historyOpen && executedThrough >= 1) {
+    return (
+      <HexHistory gameId={g.gameId} lastTurn={executedThrough} onClose={() => setHistoryOpen(false)} />
+    );
+  }
+
+  // Catch up on turns this player hasn't watched yet, oldest first.
+  if (g.myLastSeenTurn < executedThrough) {
+    return <HexTurnReplay gameId={g.gameId} turn={g.myLastSeenTurn + 1} markSeen />;
+  }
+
+  const state = hexState(g); // sanitized: my hand only, deck emptied
+  const historyButton = executedThrough >= 1 && (
+    <button className="quiet history-link" onClick={() => setHistoryOpen(true)} data-testid="open-history">
+      Watch past turns
+    </button>
+  );
+
+  if (g.status === 'finished') {
+    return (
+      <HexGameOver game={state} onNewGame={() => navigate('#/')} actionLabel="Back to the lobby">
+        {historyButton}
+      </HexGameOver>
+    );
+  }
+
+  const me = state.racers[g.mySeat];
+  if (me.eliminated || g.mySubmitted) {
+    const visual = initialVisual(state);
+    return (
+      <div className="screen waiting-screen">
+        <header className="programming-header">
+          <h2>
+            Turn {g.currentTurn} — {me.eliminated ? 'spectating' : 'program locked in'}
+          </h2>
+          <TurnTimer deadline={g.turnDeadline} />
+        </header>
+        <div className="game-layout">
+          <HexBoardView board={state.board} visual={visual} />
+          <HexPlayerStrip visual={visual} checkpointTarget={countCheckpoints(state.board)} />
+        </div>
+        <p className="waiting-note" data-testid="waiting-note">
+          {g.waitingOn.length > 0 ? (
+            <>
+              Waiting on {g.waitingOn.join(', ')} — the replay starts as soon as everyone's in.{' '}
+              <NudgeButton g={g} />
+            </>
+          ) : (
+            'Running the turn…'
+          )}
+        </p>
+        {historyButton}
+        <NotificationsButton />
+        <a className="quiet-link" href="#/">
+          ‹ Back to the lobby (your program is saved)
+        </a>
+      </div>
+    );
+  }
+
+  const submit = (program: Program, respawnFacing?: Facing, powerDown?: boolean) => {
+    setError(null);
+    // expectedTurn: if the server already moved on, the result comes back
+    // stale and is dropped — the reactive query is already on the new turn.
+    submitProgram({
+      gameId: g.gameId,
+      program,
+      respawnFacing,
+      powerDown,
+      expectedTurn: g.currentTurn,
+      client: clientStamp(),
+    }).catch((e: unknown) => setError(errorMessage(e)));
+  };
+
+  return (
+    <>
+      {error && <p className="error-note floating">{error}</p>}
+      <HexProgrammingView
+        key={g.currentTurn}
+        game={state}
+        seat={g.mySeat}
+        onSubmit={submit}
+        turnDeadline={g.turnDeadline}
+      />
+    </>
+  );
+}
+
+function HexGameLobby({ g }: { g: GameView }) {
+  const startGame = useMutation(api.games.startGame);
+  const setTurnTimer = useMutation(api.games.setTurnTimer);
+  const pickRacer = useMutation(api.games.pickRacer);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const board = g.board as unknown as HexBoardDef | null;
+  const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
+    g.players.length + i,
+  );
+  const mine = g.players.find((p) => p.seat === g.mySeat)?.species ?? null;
+  const unpicked = g.players.filter((p) => p.species === null).length;
+
+  const fail = (e: unknown) => setError(errorMessage(e));
+  const pick = (id: RacerId) => {
+    setError(null);
+    // Tapping your own racer again puts it back.
+    pickRacer({ gameId: g.gameId, species: id === mine ? null : id }).catch(fail);
+  };
+
+  return (
+    <div className="screen center-screen game-lobby hex-setup">
+      <h1 className="title brand">Hedgerow Hustle</h1>
+      <p className="subtitle">{g.boardName} · first to every flag wins</p>
+      {/* A course thumbnail: always the flat SVG board, never a WebGL scene. */}
+      {board && (
+        <div className="hex-lobby-board">
+          <HexBoardSvg board={board} visual={{ racers: [], register: 0, winner: null }} />
+        </div>
+      )}
+
+      <div className="setup-players">
+        {g.players.map((p) => (
+          <div key={p.seat} className="setup-row" data-testid={`lobby-seat-${p.seat}`}>
+            <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
+            <span className="lobby-player-name">
+              {p.name}
+              {p.isHost ? ' ⭐' : ''}
+              {p.name === g.myName ? ' (you)' : ''}
+            </span>
+            <span className="lobby-racer" data-testid={`lobby-racer-${p.seat}`}>
+              {racerDef((p.species as RacerId | null) ?? undefined)?.name ?? 'no racer yet'}
+            </span>
+          </div>
+        ))}
+        {openSeats.map((seat) => (
+          <div key={seat} className="setup-row open-seat">
+            <span className="player-swatch" style={{ background: 'var(--panel-2)' }} />
+            <span className="lobby-player-name">open seat</span>
+          </div>
+        ))}
+      </div>
+
+      <p className="setup-hint">
+        Pick your racer — one of each per race. Tap yours again to put it back.
+      </p>
+      <RacerRoster
+        ownerOf={(id) => g.players.find((p) => p.species === id)?.seat ?? -1}
+        activeSeat={g.mySeat}
+        onPick={pick}
+      />
+
+      <div className="invite-box">
+        <span>
+          Invite code: <strong data-testid="invite-code">{g.inviteCode}</strong>
+        </span>
+        <button
+          onClick={() => {
+            void navigator.clipboard.writeText(inviteUrl(g.inviteCode));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          }}
+        >
+          {copied ? 'Copied!' : 'Copy invite link'}
+        </button>
+      </div>
+
+      {g.isHost ? (
+        <TimerPicker
+          value={g.turnTimerMs}
+          onChange={(ms) => {
+            setError(null);
+            setTurnTimer({
+              gameId: g.gameId,
+              ...(ms ? { turnTimerMs: ms } : {}),
+              client: clientStamp(),
+            }).catch(fail);
+          }}
+        />
+      ) : (
+        <p className="setup-hint" data-testid="timer-note">
+          {g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)} per turn` : 'Untimed turns'}
+        </p>
+      )}
+
+      {g.isHost ? (
+        <>
+          <button
+            className="primary big"
+            disabled={g.players.length < 2}
+            data-testid="start-online-game"
+            onClick={() => {
+              setError(null);
+              startGame({ gameId: g.gameId, client: clientStamp() }).catch(fail);
+            }}
+          >
+            {g.players.length < 2 ? 'Waiting for players…' : 'Start race'}
+          </button>
+          {g.players.length >= 2 && unpicked > 0 && (
+            <p className="setup-hint" data-testid="unpicked-note">
+              {unpicked === 1 ? '1 player has' : `${unpicked} players have`} no racer yet — they
+              get a random one when you start.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="setup-hint">
+          Waiting for {g.players.find((p) => p.isHost)?.name} to start…
+          {mine === null ? ' No pick by then? You get a random racer.' : ''}
+        </p>
+      )}
+      {error && (
+        <p className="error-note" data-testid="lobby-error">
+          {error}
+        </p>
+      )}
+      <NotificationsButton />
+      <a className="quiet-link" href="#/">
+        ‹ Back to the lobby
+      </a>
+    </div>
+  );
+}
+
+/** One executed turn, replayed. `markSeen` = the catch-up; history leaves it off. */
+function HexTurnReplay({
+  gameId,
+  turn,
+  markSeen,
+  onDone,
+}: {
+  gameId: Id<'games'>;
+  turn: number;
+  markSeen?: boolean;
+  onDone?: () => void;
+}) {
+  const data = useQuery(api.games.turn, { gameId, turn });
+  const markTurnSeen = useMutation(api.games.markTurnSeen);
+  const done = () => {
+    if (markSeen) void markTurnSeen({ gameId, turn });
+    onDone?.();
+  };
+
+  if (data === undefined) return <CenterNote>Loading turn {turn} replay…</CenterNote>;
+  if (data === null) {
+    // Shouldn't happen (executed turns always have a row) — don't strand the player.
+    return (
+      <div className="screen center-screen">
+        <p className="setup-hint">Turn {turn} replay is unavailable.</p>
+        <button className="primary" onClick={done}>
+          {markSeen ? 'Skip ahead' : 'Back to history'}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <HexReplayPlayer
+      key={turn}
+      prevState={data.prevState as unknown as GameState}
+      events={data.events as HexEventLog}
+      onDone={done}
+    />
+  );
+}
+
+/** Any executed turn, again. Read-only: never marks a turn seen. */
+function HexHistory({
+  gameId,
+  lastTurn,
+  onClose,
+}: {
+  gameId: Id<'games'>;
+  lastTurn: number;
+  onClose: () => void;
+}) {
+  const [viewing, setViewing] = useState<number | null>(null);
+  if (viewing !== null) {
+    return <HexTurnReplay gameId={gameId} turn={viewing} onDone={() => setViewing(null)} />;
+  }
+  return (
+    <div className="screen center-screen history-screen">
+      <h1 className="title">Turn history</h1>
+      <p className="subtitle">Watch any turn again — it won't affect your game.</p>
+      <div className="history-list" data-testid="history-list">
+        {Array.from({ length: lastTurn }, (_, i) => i + 1).map((turn) => (
+          <button
+            key={turn}
+            className="history-turn"
+            onClick={() => setViewing(turn)}
+            data-testid={`history-turn-${turn}`}
+          >
+            Turn {turn} ▶
+          </button>
+        ))}
+      </div>
+      <button className="primary" onClick={onClose} data-testid="history-close">
+        Back to the game
+      </button>
+    </div>
+  );
+}
