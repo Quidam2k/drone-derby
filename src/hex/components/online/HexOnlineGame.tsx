@@ -5,19 +5,22 @@
 // replay appears reactively.
 //
 // The screens are the hot-seat ones (HexProgrammingView, HexReplayPlayer,
-// HexGameOver) running on server state. Not here yet: taunts, the highlight
-// reel, the TV / controller mode (H4b).
+// HexGameOver) running on server state. Controller mode (the board is on a
+// TV — see HexTvScreen) skips the replays and puts the cards first, as in
+// classic. Not here yet: taunts, the highlight reel.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
-import { NudgeButton } from '../../../components/online/OnlineGameScreen';
+import { ControllerToggle, NudgeButton } from '../../../components/online/OnlineGameScreen';
 import type { GameView } from '../../../components/online/OnlineGameScreen';
 import { CenterNote, errorMessage } from '../../../components/online/common';
 import { NotificationsButton } from '../../../components/online/NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/TurnTimer';
-import { inviteUrl, navigate } from '../../../services/route';
+import { markCouchGame, useCouchGame } from '../../../services/couchGames';
+import { inviteUrl, navigate, tvUrl } from '../../../services/route';
+import { useControllerMode } from '../../../services/viewSettings';
 import { clientStamp } from '../../../services/telemetry';
 import type { Facing, GameState, HexBoardDef, HexEventLog, Program, RacerId } from '../../engine';
 import { countCheckpoints, racerDef } from '../../engine';
@@ -37,6 +40,23 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   const submitProgram = useMutation(api.games.submitProgram);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // On for every game (the global setting), or for this game only (joined
+  // through the TV's QR, or ticked in the lobby / waiting view).
+  const globalController = useControllerMode();
+  const couchGame = useCouchGame(g.gameId);
+  const controller = globalController || couchGame;
+  const markTurnSeen = useMutation(api.games.markTurnSeen);
+
+  // Controller mode: the TV plays the turn, so this phone marks it watched
+  // instead of replaying it ("Watch past turns" still has every turn).
+  const unseenThrough =
+    g.status !== 'lobby' && g.myLastSeenTurn < g.currentTurn - 1 ? g.currentTurn - 1 : null;
+  useEffect(() => {
+    if (controller && unseenThrough !== null) {
+      void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller, g.gameId, unseenThrough]);
 
   if (g.status === 'lobby') return <HexGameLobby g={g} />;
 
@@ -50,7 +70,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   }
 
   // Catch up on turns this player hasn't watched yet, oldest first.
-  if (g.myLastSeenTurn < executedThrough) {
+  if (g.myLastSeenTurn < executedThrough && !controller) {
     return <HexTurnReplay gameId={g.gameId} turn={g.myLastSeenTurn + 1} markSeen />;
   }
 
@@ -95,6 +115,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
           )}
         </p>
         {historyButton}
+        <ControllerToggle gameId={g.gameId} />
         <NotificationsButton />
         <a className="quiet-link" href="#/">
           ‹ Back to the lobby (your program is saved)
@@ -126,6 +147,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
         seat={g.mySeat}
         onSubmit={submit}
         turnDeadline={g.turnDeadline}
+        compactBoard={controller}
       />
     </>
   );
@@ -207,6 +229,17 @@ function HexGameLobby({ g }: { g: GameView }) {
           {copied ? 'Copied!' : 'Copy invite link'}
         </button>
       </div>
+      <a
+        className="quiet-link"
+        href={tvUrl(g.inviteCode)}
+        target="_blank"
+        rel="noopener"
+        title="Open this on the TV's browser (or type the code into Watch on a TV) — it shows the course and plays every turn"
+        data-testid="show-on-tv"
+        onClick={() => markCouchGame(g.gameId)}
+      >
+        📺 Show on TV
+      </a>
 
       {g.isHost ? (
         <TimerPicker
@@ -225,6 +258,7 @@ function HexGameLobby({ g }: { g: GameView }) {
           {g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)} per turn` : 'Untimed turns'}
         </p>
       )}
+      <ControllerToggle gameId={g.gameId} />
 
       {g.isHost ? (
         <>

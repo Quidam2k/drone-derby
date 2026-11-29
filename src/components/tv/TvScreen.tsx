@@ -18,6 +18,7 @@ import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { GameOverScreen } from '../programming/GameOverScreen';
 import { CenterNote } from '../online/common';
 import { timerLabel, TurnTimer } from '../online/TurnTimer';
+import { HexTvScreen } from '../../hex/components/online/HexTvScreen';
 import { QrCode } from './QrCode';
 
 export function TvScreen({ code }: { code: string }) {
@@ -50,18 +51,10 @@ export function TvScreen({ code }: { code: string }) {
     );
   }
 
-  // Hedgerow Hustle has no TV view yet (hex-fork phase H4b); everything below
-  // reads classic boards and robots.
+  // Hedgerow Hustle has its own TV screens (hex board, racers); everything
+  // below reads classic boards and robots.
   if (g.gameKind === 'hex') {
-    return (
-      <div className="screen center-screen" data-testid="tv-hex-note">
-        <h1>Hedgerow Hustle isn't on the TV yet</h1>
-        <p className="setup-hint">Play this one on your phones for now — the big screen is next.</p>
-        <a className="primary-link" href="#/">
-          ‹ Back to the lobby
-        </a>
-      </div>
-    );
+    return <HexTvScreen g={g} code={code} played={played} onPlayed={setPlayed} />;
   }
 
   if (g.status === 'lobby') {

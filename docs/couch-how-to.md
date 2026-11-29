@@ -16,6 +16,15 @@ Works today at **drone-derby.pages.dev**. No accounts, no installs.
 6. Each turn: tap a card, then a register, until all 5 are full, and tap **Submit program**. Once
    everyone is in (or the timer runs out), the TV plays the turn.
 
+## Hedgerow Hustle on the couch
+The woodland hex race works the same way. In step 1 switch **Drone Derby** to
+**Hedgerow Hustle** before you tap **Create game**. Once everyone has joined,
+each player taps a racer on their own phone (the TV shows who picked what);
+anyone who hasn't picked when the host taps **Start race** gets a random one.
+Each turn, **Fill the rest for me** fills any registers you leave empty.
+It seats up to 6. Tested Nov 28 the same way as below (one TV, 4 phones, 2 turns),
+not yet on a real TV.
+
 ## What's tested and what isn't
 - **Tested (Nov 27), on a computer with no screen:** one TV and 4 phones played
   2 full turns, then one TV and 6 phones played a turn on Hot Zone. The board was

@@ -1,7 +1,7 @@
 // EventLog-driven replay. Consumes ONLY the event stream plus the state the
 // turn started from — never state diffs.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState, HexEventLog } from '../engine';
 import { countCheckpoints, statsOf } from '../engine';
 import { isMuted, play, setMuted } from '../../services/audio';
@@ -17,9 +17,13 @@ interface HexReplayPlayerProps {
   prevState: GameState;
   events: HexEventLog;
   onDone: () => void;
+  /** TV: nobody is there to tap Continue — hold the end briefly, then move on. */
+  autoContinue?: boolean;
 }
 
-export function HexReplayPlayer({ prevState, events, onDone }: HexReplayPlayerProps) {
+const AUTO_CONTINUE_MS = 2000;
+
+export function HexReplayPlayer({ prevState, events, onDone, autoContinue }: HexReplayPlayerProps) {
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -44,6 +48,16 @@ export function HexReplayPlayer({ prevState, events, onDone }: HexReplayPlayerPr
     );
     return () => clearTimeout(t);
   }, [playing, cursor, speed, events]);
+
+  // Through a ref so a parent re-rendering with a fresh onDone closure (the TV
+  // re-renders on every submission) never restarts the countdown.
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  useEffect(() => {
+    if (!autoContinue || !atEnd) return;
+    const t = setTimeout(() => onDoneRef.current(), AUTO_CONTINUE_MS);
+    return () => clearTimeout(t);
+  }, [autoContinue, atEnd]);
 
   useEffect(() => {
     const sound = currentEvent && eventSound(currentEvent);

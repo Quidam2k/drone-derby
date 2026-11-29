@@ -2194,5 +2194,17 @@ html.tv-mode {
 }
 .lobby-racer { margin-left: auto; font-size: 0.85rem; opacity: 0.85; }
 .hex-lobby-board { width: min(100%, 22rem); }
-.hex-lobby-board .hex-board-svg { width: 100%; height: auto; }
+/* !important: HexBoardSvg sizes itself inline to fit the viewport. */
+.hex-lobby-board .hex-board-svg { width: 100% !important; height: auto; }
 .player-racer { color: var(--text-dim); font-weight: 400; }
+
+/* Hedgerow Hustle on the couch (H4b): the racer pick on a phone is one card
+   per row, perk and flaw at a readable size. Wider screens keep the grid. */
+@media (max-width: 480px) {
+  .racer-roster { grid-template-columns: 1fr; }
+  .racer-card { font-size: 0.9rem; line-height: 1.35; padding: 0.6rem 0.75rem; }
+  .racer-card-name { font-size: 1.05rem; }
+}
+/* The TV lobby: the course thumbnail sits beside the QR and scales with it. */
+.tv-mode .hex-lobby-board { width: min(34vh, 70vw); }
+.tv-lobby .lobby-racer { margin-left: 1.5rem; font-size: 1rem; }

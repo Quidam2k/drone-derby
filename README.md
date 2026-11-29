@@ -156,6 +156,13 @@ Phone-readable start card: `docs/couch-how-to.md`.
    from their hand in every empty register (the official rule) and the
    turn runs. The TV plays it, then goes back to the board.
 
+**Hedgerow Hustle works on the TV too**, the same way: create the game with
+the *Hedgerow Hustle* switch, open it on the TV, scan the QR. The TV lobby
+shows each seat's racer as the phones pick them (every player picks on their
+own phone in the game lobby; anyone with no racer when the host starts is
+dealt a random free one). On a controller phone the racer cards are one per
+row, the course is folded behind *Show board ▾* and the cards come first.
+
 ## Hedgerow Hustle preview (the hex game)
 
 A second game living beside Drone Derby: the same rules moved to a hex grid,
@@ -205,10 +212,8 @@ What is there today — a first playable, not a finished game:
 - In 3D the racers are still the Drone Derby robots standing in (the 2D
   tokens carry the racer's initials); tiles are flat colours.
 
-Not there yet: trinkets, couch play (a Hedgerow Hustle game opened on the
-TV says so; the TV and controller mode are next), taunts and the highlight
-reel online, the real courses and a hex editor, woodland art, names and
-sound. The rules engine already handles every board element
+Not there yet: trinkets, taunts and the highlight reel online, the real
+courses and a hex editor, woodland art, names and sound. The rules engine already handles every board element
 (`src/hex/engine/`, own test suite); First Meadow just doesn't use them.
 
 How online works: the server (`convex/games.ts`) runs both games through one
@@ -224,6 +229,10 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
   deployment (`npx convex dev --once` first): three phones, racer picks (a
   taken racer refused by the server, an unpicked player dealt one), two
   turns, then a turn run by the timer; screenshots in `screengrab/hex-online/`.
+- `python scripts/e2e/couch_e2e.py --game hex --base http://localhost:5199/`
+  — couch: a TV at 1080p and 4K plus four phones joined through the QR
+  link, a racer picked on a phone showing on the TV lobby, two turns played
+  on the TV; screenshots in `screengrab/couch-hex/`.
 
 ## Test-everything checklist
 

@@ -266,7 +266,8 @@ export function HexGameOver({
   children,
 }: {
   game: GameState;
-  onNewGame: () => void;
+  /** Absent on the TV: nobody can tap it, so there is no button. */
+  onNewGame?: () => void;
   /** Online: the button leads back to the lobby instead of a rematch. */
   actionLabel?: string;
   /** Extra controls above the main button (online: "Watch past turns"). */
@@ -302,9 +303,11 @@ export function HexGameOver({
         })}
       </div>
       {children}
-      <button className="primary big" onClick={onNewGame} data-testid="play-again">
-        {actionLabel}
-      </button>
+      {onNewGame && (
+        <button className="primary big" onClick={onNewGame} data-testid="play-again">
+          {actionLabel}
+        </button>
+      )}
     </div>
   );
 }

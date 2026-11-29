@@ -406,7 +406,7 @@ function WaitingView({
  * setting still sees it ticked, labelled as such; unticking it then is their
  * explicit choice to turn that setting off.
  */
-function ControllerToggle({ gameId }: { gameId: Id<'games'> }) {
+export function ControllerToggle({ gameId }: { gameId: Id<'games'> }) {
   const everyGame = useControllerMode();
   const thisGame = useCouchGame(gameId);
   return (

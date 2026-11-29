@@ -3,6 +3,8 @@
 Run against a dev server wired to the DEV Convex deployment (never prod):
     npx convex dev --once ; npm run dev
     <venv python with playwright> scripts/e2e/couch_e2e.py [--base URL] [--players 4] [--turns 2]
+    ... --game hex      the same couch flow for Hedgerow Hustle (racer pick on a
+                        phone shows on the TV lobby; cards via "Fill the rest")
 
 HEADLESS ONLY - never opens a window. Screenshots land in screengrab/couch/.
 Exits non-zero on the first failed step.
@@ -31,6 +33,21 @@ def guest(page) -> None:
         pass  # already signed in
 
 
+def hex_program_and_submit(page, name: str) -> None:
+    page.wait_for_selector("[data-testid=hand], [data-testid=powered-down-choice]", timeout=60000)
+    if page.get_by_test_id("powered-down-choice").count():
+        page.get_by_test_id("wake-up").click()
+        log(f"{name} got up")
+        return
+    if page.get_by_test_id("respawn-facing").count():
+        page.get_by_test_id("respawn-facing-2").click()
+    fill = page.get_by_test_id("fill-rest")
+    if fill.is_enabled():  # disabled when every open register is already set
+        fill.click()
+    page.get_by_test_id("submit-program").click()
+    log(f"{name} submitted")
+
+
 def program_and_submit(page, name: str) -> None:
     hand = page.get_by_test_id("hand")
     hand.wait_for(timeout=60000)
@@ -49,11 +66,16 @@ def main() -> int:
     ap.add_argument("--base", default="http://localhost:5173/")
     ap.add_argument("--players", type=int, default=4)
     ap.add_argument("--turns", type=int, default=2)
+    ap.add_argument("--game", choices=["classic", "hex"], default="classic")
     ap.add_argument("--board", default="", help="built-in board key, e.g. hot-zone (default: lobby default)")
     ap.add_argument("--out", default="screengrab/couch")
     ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
     args = ap.parse_args()
+    hex_game = args.game == "hex"
+    if hex_game and args.out == "screengrab/couch":
+        args.out = "screengrab/couch-hex"
+    submit = hex_program_and_submit if hex_game else program_and_submit
     os.makedirs(args.out, exist_ok=True)
     base = args.base.rstrip("/") + "/"
 
@@ -72,7 +94,9 @@ def main() -> int:
         host.goto(base + "#/")
         guest(host)
         host.get_by_test_id("lobby-name").fill("Ann")
-        if args.board:
+        if hex_game:
+            host.get_by_test_id("game-kind-hex").click()
+        elif args.board:
             host.get_by_test_id(f"board-option-builtin:{args.board}").click()
         host.get_by_test_id("create-game").click()
         code = host.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
@@ -106,6 +130,15 @@ def main() -> int:
             expect(tv.locator(".setup-players .setup-row:not(.open-seat)")).to_have_count(
                 args.players, timeout=20000
             )
+        if hex_game:
+            # One phone picks its racer; every TV lobby shows it beside the seat.
+            # The others stay unpicked and are dealt a racer at the start.
+            phones[1].get_by_test_id("racer-pick-fox").click()
+            phones[1].screenshot(path=f"{args.out}/phone-racer-pick.png", full_page=True)
+            for k, tv in tvs.items():
+                expect(tv.get_by_test_id("tv-racer-1")).to_have_text("Fox", timeout=20000)
+                expect(tv.get_by_test_id("tv-racer-0")).to_have_text("no racer yet")
+        for k, tv in tvs.items():
             tv.screenshot(path=f"{args.out}/tv-lobby-{k}.png")
 
         expect(host.get_by_test_id("start-online-game")).to_be_enabled(timeout=20000)
@@ -118,8 +151,14 @@ def main() -> int:
                 expect(tv.locator(".tv-header h2")).to_have_text(f"Turn {turn}", timeout=60000)
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-programming-{k}.png")
             phones[0].screenshot(path=f"{args.out}/phone-turn{turn}.png")
+            if hex_game and turn == 1:
+                # Controller phone: cards first, the course folded behind a tap.
+                phones[0].get_by_test_id("hand").wait_for(timeout=60000)
+                expect(phones[0].get_by_test_id("board-toggle")).to_have_text("Show board ▾")
+                if phones[0].locator(".game-layout").count():
+                    errors.append("hex controller phone shows the board unfolded")
             for i, ph in enumerate(phones):
-                program_and_submit(ph, names[i])
+                submit(ph, names[i])
             # TV replays the turn, then returns to the status board.
             time.sleep(25)  # past "Loading turn N…" into the replay
             for k, tv in tvs.items():

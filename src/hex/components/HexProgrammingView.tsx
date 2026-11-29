@@ -41,11 +41,20 @@ interface HexProgrammingViewProps {
   onSubmit: (program: Program, respawnFacing?: Facing, powerDown?: boolean) => void;
   /** Online timed games: epoch ms this turn auto-fills at. Absent/null = no clock. */
   turnDeadline?: number | null;
+  /** Controller mode (the course is on a TV): board and strip start folded, cards first. */
+  compactBoard?: boolean;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
 
-export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexProgrammingViewProps) {
+export function HexProgrammingView({
+  game,
+  seat,
+  onSubmit,
+  turnDeadline,
+  compactBoard = false,
+}: HexProgrammingViewProps) {
+  const [boardOpen, setBoardOpen] = useState(!compactBoard);
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
   const def = racerDef(racer.species);
@@ -133,6 +142,16 @@ export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexPr
         {def ? ` the ${def.name}` : ''} — {title}
       </h2>
       <TurnTimer deadline={turnDeadline ?? null} />
+      {/* Controller mode only: the board is one tap away rather than gone. */}
+      {compactBoard && (
+        <button
+          className="quiet board-toggle"
+          onClick={() => setBoardOpen((o) => !o)}
+          data-testid="board-toggle"
+        >
+          {boardOpen ? 'Hide board ▴' : 'Show board ▾'}
+        </button>
+      )}
       {def && (
         <p className="racer-traits" data-testid="racer-traits">
           <span className="racer-perk">▲ {def.perk}</span>{' '}
@@ -150,10 +169,12 @@ export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexPr
     return (
       <div className="screen programming-screen">
         {header(`turn ${game.turn}: resting`)}
-        <div className="game-layout">
-          <HexBoardView board={game.board} visual={liveVisual} />
-          <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
-        </div>
+        {boardOpen && (
+          <div className="game-layout">
+            <HexBoardView board={game.board} visual={liveVisual} />
+            <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
+          </div>
+        )}
         <div className="powered-down-panel" data-testid="powered-down-choice">
           <p className="powered-down-note">
             Your racer is resting — all damage clears as the turn starts, but it can't move, and
@@ -176,10 +197,12 @@ export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexPr
     <div className="screen programming-screen">
       {header(`program turn ${game.turn}`)}
 
-      <div className="game-layout">
-        <HexBoardView board={game.board} visual={liveVisual} ghosts={ghosts} />
-        <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
-      </div>
+      {boardOpen && (
+        <div className="game-layout">
+          <HexBoardView board={game.board} visual={liveVisual} ghosts={ghosts} />
+          <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
+        </div>
+      )}
 
       {choosingFacing && (
         <div className="respawn-facing-row" data-testid="respawn-facing">
@@ -201,7 +224,7 @@ export function HexProgrammingView({ game, seat, onSubmit, turnDeadline }: HexPr
         </div>
       )}
 
-      {ghosts && (
+      {ghosts && boardOpen && (
         <p className="ghost-caption" data-testid="ghost-caption">
           Numbered ghosts show where you end each register — course effects included, assumes no
           pushes from other racers.
