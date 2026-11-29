@@ -1,0 +1,122 @@
+// What both hex board renderers (three.js and the SVG fallback) agree on: the
+// props, the ghost marks, and how each tile kind is coloured and marked.
+// Pure data — no DOM, no three — so it stays in the main chunk.
+
+import type { Facing, GhostPose, Hex, HexBoardDef, HexEvent, HexTileDef } from '../engine';
+import { sameHex } from '../engine';
+import type { HexVisual } from './hexVisualState';
+
+export interface HexGhostMark {
+  pos: Hex;
+  /** Facing of the latest register that ends here. */
+  facing: Facing;
+  /** Register numbers ending on this hex, e.g. "1" or "2·3". */
+  label: string;
+  /** False for the death hex: drawn as a marker, not a racer. */
+  alive: boolean;
+}
+
+export interface HexGhosts {
+  marks: HexGhostMark[];
+  seat: number;
+  /** The live racer's hex, then each ghost's, in register order. */
+  trail: Hex[];
+}
+
+/** Props of BOTH renderers — identical, so they are a drop-in swap. */
+export interface HexBoardProps {
+  board: HexBoardDef;
+  visual: HexVisual;
+  /** The replay's current event: beams, bumps and other transient effects. */
+  currentEvent?: HexEvent | null;
+  ghosts?: HexGhosts;
+}
+
+/** One mark per hex: two registers ending on the same hex read as "2·3". */
+export function ghostMarks(poses: GhostPose[]): HexGhostMark[] {
+  const marks: HexGhostMark[] = [];
+  for (const p of poses) {
+    const same = marks.find((m) => m.alive === p.alive && sameHex(m.pos, p.pos));
+    if (same) {
+      same.label += `·${p.register}`;
+      same.facing = p.facing;
+    } else {
+      marks.push({ pos: p.pos, facing: p.facing, label: String(p.register), alive: p.alive });
+    }
+  }
+  return marks;
+}
+
+export const SEAT_COLORS = ['#f94144', '#f9c74f', '#43aa8b', '#9d6bf2', '#dfe3ea', '#3a86ff'];
+
+const PORTAL_COLORS: Record<string, string> = {
+  red: '#d9534f',
+  blue: '#4f8fd9',
+  green: '#4fb36a',
+  purple: '#9a5fd0',
+  orange: '#e08a3c',
+  yellow: '#d9c84f',
+};
+
+/** Meadow floor, in two tones so neighbouring hexes read as separate cells. */
+const FLOOR = ['#5f8f4c', '#588646'];
+
+export interface TileLook {
+  color: string;
+  /** Text drawn flat on the tile, if any. */
+  mark?: string;
+  /** Mark colour; defaults to a soft white. */
+  markColor?: string;
+  /** The mark points this way (belts, currents). Absent = upright. */
+  dir?: Facing;
+  /** Sunk below the deck (pits). */
+  sunk?: boolean;
+}
+
+/** Placeholder look per tile kind, until the woodland tile art lands. */
+export function tileLook(tile: HexTileDef, pos: Hex): TileLook {
+  const floor = FLOOR[(((pos.q - pos.r) % 2) + 2) % 2];
+  switch (tile.kind) {
+    case 'floor':
+      return { color: floor };
+    case 'pit':
+      return { color: '#16120f', sunk: true };
+    case 'trapdoor':
+      return { color: '#6b5a3a', mark: `▦${tile.registers.join('')}` };
+    case 'radiation':
+      return { color: '#6d4a8f', mark: '☠' };
+    case 'waste':
+      return { color: '#7d8f2a', mark: '☣' };
+    case 'portal':
+      return { color: PORTAL_COLORS[tile.color] ?? '#888', mark: '◎' };
+    case 'teleporter':
+      return { color: '#3a9cb8', mark: '⇪' };
+    case 'repulsor':
+      return { color: '#c29a3a', mark: '◈' };
+    case 'conveyor':
+      return {
+        color: tile.express ? '#9a6f3c' : '#86684a',
+        mark: tile.express ? '▲▲' : '▲',
+        dir: tile.dir,
+      };
+    case 'oil':
+      return { color: '#2c2c36', mark: '●', markColor: '#55556a' };
+    case 'water':
+      return tile.current === undefined
+        ? { color: '#3f7fc4' }
+        : { color: '#3f7fc4', mark: '▲', markColor: '#bfe0ff', dir: tile.current };
+    case 'whirlpool':
+      return { color: '#2c5f9e', mark: tile.cw ? '⟳' : '⟲', markColor: '#bfe0ff' };
+    case 'gear':
+      return { color: '#8d8f97', mark: tile.cw ? '⟳' : '⟲' };
+    case 'checkpoint':
+      return { color: floor, mark: `⚑${tile.n}`, markColor: '#ffe27a' };
+    case 'spawn':
+      return { color: '#4f7a43', mark: String(tile.n), markColor: '#d7f0c8' };
+    case 'wrench':
+      return { color: floor, mark: '✚', markColor: '#bfe9ff' };
+  }
+}
+
+export const WALL_COLOR = '#d8c9a3';
+export const DANGER_COLOR = '#f25c54';

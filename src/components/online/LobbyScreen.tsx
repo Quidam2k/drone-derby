@@ -234,6 +234,14 @@ function LobbyInner() {
         </div>
 
         <div className="lobby-card">
+          <h3>Hedgerow Hustle (preview)</h3>
+          <p className="lobby-card-note">A second game: a woodland race on a hex course. Pass &amp; play.</p>
+          <button onClick={() => navigate('#/hex')} data-testid="hex-link">
+            Try the preview
+          </button>
+        </div>
+
+        <div className="lobby-card">
           <h3>Board editor</h3>
           <p className="lobby-card-note">Design your own factory floor.</p>
           <button onClick={() => navigate('#/editor')} data-testid="editor-link">

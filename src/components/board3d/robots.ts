@@ -372,17 +372,24 @@ export class RobotRig {
   }
 
   setTarget(pos: Position, facing: Direction): void {
-    const x = pos.x + 0.5;
-    const z = pos.y + 0.5;
+    this.facing = facing;
+    this.setWorldTarget(pos.x + 0.5, pos.y + 0.5, DIR_YAW[facing]);
+  }
+
+  /**
+   * The same ease, addressed in world space: a ground point and a yaw (0 faces
+   * -Z, negative is clockwise, as DIR_YAW is). `setTarget` is this on the
+   * square grid; the hex board (src/hex) has six facings and its own cell
+   * layout, so it comes straight here.
+   */
+  setWorldTarget(x: number, z: number, target: number): void {
     // Only a genuine change counts as travel; the first placement isn't a move.
     if (this.placed && (Math.abs(x - this.wanted.x) > 1e-6 || Math.abs(z - this.wanted.z) > 1e-6)) {
       this.travelX = x - this.wanted.x;
       this.travelZ = z - this.wanted.z;
     }
     this.placed = true;
-    this.facing = facing;
     this.wanted.set(x, 0, z);
-    const target = DIR_YAW[facing];
     let delta = (((target - this.angle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     if (delta > Math.PI) delta -= Math.PI * 2;
     this.wantedAngle = this.angle + delta;
@@ -455,14 +462,24 @@ export class RobotRig {
 
   /** Rock back off the wall it just hit. `dir` is the direction it tried to go. */
   recoil(dir: Direction, still = false): void {
+    this.recoilWorld(DIR_STEP[dir], still);
+  }
+
+  /** `recoil` along any unit ground vector (the hex board's six directions). */
+  recoilWorld(dir: { x: number; z: number }, still = false): void {
     if (still) return;
-    this.recoilDir.x = DIR_STEP[dir].x;
-    this.recoilDir.z = DIR_STEP[dir].z;
+    this.recoilDir.x = dir.x;
+    this.recoilDir.z = dir.z;
     this.recoilT = 0;
   }
 
   /** Into the pit, or off the rim. `dir` is the outward direction for an edge. */
   fall(cause: 'pit' | 'edge', dir: Direction | null, still = false): void {
+    this.fallWorld(cause, dir ? DIR_STEP[dir] : null, still);
+  }
+
+  /** `fall` with the outward direction as any unit ground vector. */
+  fallWorld(cause: 'pit' | 'edge', dir: { x: number; z: number } | null, still = false): void {
     this.dropT = -1;
     this.recoilT = -1;
     if (still) {
@@ -475,7 +492,7 @@ export class RobotRig {
       cause,
       t: 0,
       life: cause === 'pit' ? PIT_SECONDS : EDGE_SECONDS,
-      dir: dir ? { ...DIR_STEP[dir] } : { x: 0, z: 0 },
+      dir: dir ? { x: dir.x, z: dir.z } : { x: 0, z: 0 },
       // From the cell it fell INTO, not from wherever the move's ease had got
       // to: `robot-fell` follows a `robot-moved` whose ease may still be running,
       // and a pit swallows you at the cell, not halfway there.
@@ -498,10 +515,20 @@ export class RobotRig {
    * ease — otherwise the corpse slides across the board to its dock.
    */
   respawnAt(pos: Position, facing: Direction, still = false): void {
+    this.setTarget(pos, facing);
+    this.dropIn(still);
+  }
+
+  /** `respawnAt` in world space; see `setWorldTarget`. */
+  respawnAtWorld(x: number, z: number, yaw: number, still = false): void {
+    this.setWorldTarget(x, z, yaw);
+    this.dropIn(still);
+  }
+
+  private dropIn(still: boolean): void {
     this.death = null;
     this.recoilT = -1;
     this.setOpacity(1);
-    this.setTarget(pos, facing);
     this.pos.copy(this.wanted);
     this.angle = this.wantedAngle;
     this.travelX = 0;

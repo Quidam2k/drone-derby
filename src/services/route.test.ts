@@ -15,6 +15,7 @@ describe('parseHash', () => {
     expect(parseHash('#/tv/ABC234')).toEqual({ name: 'tv', code: 'abc234' });
     expect(parseHash('#/gallery')).toEqual({ name: 'gallery' });
     expect(parseHash('#/rules')).toEqual({ name: 'rules' });
+    expect(parseHash('#/hex')).toEqual({ name: 'hex' });
   });
 
   it('falls back to home for empty or unknown hashes', () => {

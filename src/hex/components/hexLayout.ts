@@ -1,0 +1,93 @@
+// Where a hex is on screen. The engine knows only axial coordinates and six
+// clockwise facings; FLAT-TOP is decided here and nowhere else. Pure — no DOM,
+// no three — so the 3D scene, the SVG fallback and the tests share one answer.
+//
+// World units: adjacent hex centres are exactly 1 apart, the same spacing the
+// square board gives its tiles, so the robot models and every effect radius
+// carry over unscaled. +x is east, +z is south, facing 0 points north (−z).
+
+import { FACING_VECTORS, parseKey } from '../engine';
+import type { Facing, Hex, HexBoardDef } from '../engine';
+
+/** Centre-to-corner radius of a hex whose neighbours sit 1 apart. */
+export const HEX_SIZE = 1 / Math.sqrt(3);
+const COL_STEP = Math.sqrt(3) / 2;
+
+export interface Ground {
+  x: number;
+  z: number;
+}
+
+/** Ground position of a hex centre. */
+export function hexToWorld(h: Hex): Ground {
+  return { x: COL_STEP * h.q, z: h.r + h.q / 2 };
+}
+
+/** Unit ground vector of a facing (the step to that neighbour). */
+export function facingVector(f: Facing): Ground {
+  return hexToWorld(FACING_VECTORS[f]);
+}
+
+/**
+ * Yaw for a model that faces −z at 0, negative = clockwise seen from above —
+ * the convention the square board's DIR_YAW uses.
+ */
+export function facingYaw(f: Facing): number {
+  return (-f * Math.PI) / 3;
+}
+
+/** Degrees clockwise from north, for the SVG board. */
+export function facingDegrees(f: Facing): number {
+  return f * 60;
+}
+
+/** Midpoint of the edge of `h` on `side` — where a wall stands. */
+export function edgeMidpoint(h: Hex, side: Facing): Ground {
+  const c = hexToWorld(h);
+  const v = facingVector(side);
+  return { x: c.x + v.x / 2, z: c.z + v.z / 2 };
+}
+
+/** The six corners of a hex, clockwise from the east corner. */
+export function hexCorners(h: Hex, size = HEX_SIZE): Ground[] {
+  const c = hexToWorld(h);
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i;
+    return { x: c.x + size * Math.cos(a), z: c.z + size * Math.sin(a) };
+  });
+}
+
+export interface BoardBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  width: number;
+  depth: number;
+  centre: Ground;
+}
+
+/** Ground rectangle that contains every cell, corner to corner. */
+export function boardBounds(board: HexBoardDef): BoardBounds {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const key of Object.keys(board.cells)) {
+    const c = hexToWorld(parseKey(key));
+    minX = Math.min(minX, c.x - HEX_SIZE);
+    maxX = Math.max(maxX, c.x + HEX_SIZE);
+    minZ = Math.min(minZ, c.z - 0.5);
+    maxZ = Math.max(maxZ, c.z + 0.5);
+  }
+  if (!Number.isFinite(minX)) minX = maxX = minZ = maxZ = 0;
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    width: maxX - minX,
+    depth: maxZ - minZ,
+    centre: { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 },
+  };
+}

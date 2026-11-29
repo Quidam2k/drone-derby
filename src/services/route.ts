@@ -9,6 +9,7 @@
 //   #/tv/<code>   shared big-screen view of a game (no sign-in)
 //   #/gallery     published-board gallery
 //   #/rules       how-to-play (works without a backend)
+//   #/hex         Hedgerow Hustle preview, pass & play (works without a backend)
 
 import { useSyncExternalStore } from 'react';
 
@@ -20,7 +21,8 @@ export type Route =
   | { name: 'join'; code: string; couch?: true }
   | { name: 'tv'; code: string }
   | { name: 'gallery' }
-  | { name: 'rules' };
+  | { name: 'rules' }
+  | { name: 'hex' };
 
 export function parseHash(hash: string): Route {
   const [head, arg, extra] = hash.replace(/^#\/?/, '').split('/');
@@ -33,6 +35,7 @@ export function parseHash(hash: string): Route {
   if (head === 'tv' && arg) return { name: 'tv', code: arg.toLowerCase() };
   if (head === 'gallery') return { name: 'gallery' };
   if (head === 'rules') return { name: 'rules' };
+  if (head === 'hex') return { name: 'hex' };
   return { name: 'home' };
 }
 

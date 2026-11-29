@@ -1,0 +1,137 @@
+// EventLog-driven replay. Consumes ONLY the event stream plus the state the
+// turn started from — never state diffs.
+
+import { useEffect, useMemo, useState } from 'react';
+import type { GameState, HexEventLog } from '../engine';
+import { countCheckpoints } from '../engine';
+import { isMuted, play, setMuted } from '../../services/audio';
+import { HexBoardView } from './HexBoardView';
+import { HexPlayerStrip } from './HexScreens';
+import { caption, eventDuration, eventSound } from './hexEventPresentation';
+import { initialVisual, visualAt } from './hexVisualState';
+
+const SPEEDS = [0.5, 1, 2, 4] as const;
+
+interface HexReplayPlayerProps {
+  /** State the turn started from; the replay folds events on top of it. */
+  prevState: GameState;
+  events: HexEventLog;
+  onDone: () => void;
+}
+
+export function HexReplayPlayer({ prevState, events, onDone }: HexReplayPlayerProps) {
+  const initial = useMemo(() => initialVisual(prevState), [prevState]);
+  const [cursor, setCursor] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [speed, setSpeed] = useState<number>(1);
+  const [muted, setMutedLocal] = useState(() => isMuted());
+
+  const atEnd = cursor >= events.length;
+  const visual = useMemo(() => visualAt(initial, events, cursor), [initial, events, cursor]);
+  const currentEvent = cursor > 0 ? events[cursor - 1] : null;
+
+  useEffect(() => {
+    if (!playing) return;
+    if (cursor >= events.length) {
+      setPlaying(false);
+      return;
+    }
+    const t = setTimeout(
+      () => setCursor((c) => Math.min(c + 1, events.length)),
+      eventDuration(events[cursor]) / speed,
+    );
+    return () => clearTimeout(t);
+  }, [playing, cursor, speed, events]);
+
+  useEffect(() => {
+    const sound = currentEvent && eventSound(currentEvent);
+    if (sound) play(sound.name, sound.pitch ? { pitch: sound.pitch } : undefined);
+    // Keyed on the cursor: the same event object replays its sound on a rewatch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cursor]);
+
+  return (
+    <div className="screen replay-screen">
+      <header className="replay-header">
+        <h2>Turn {prevState.turn} replay</h2>
+        <span className="register-indicator" data-testid="register-indicator">
+          {visual.register > 0 ? `Register ${visual.register}/5` : 'Starting…'}
+        </span>
+      </header>
+
+      <div className="game-layout">
+        <HexBoardView board={prevState.board} visual={visual} currentEvent={currentEvent} />
+        <HexPlayerStrip visual={visual} checkpointTarget={countCheckpoints(prevState.board)} />
+      </div>
+
+      <div className="caption" data-testid="replay-caption">
+        {currentEvent ? caption(currentEvent) : ' '}
+      </div>
+
+      <div className="replay-controls">
+        <button onClick={() => setCursor((c) => Math.max(0, c - 1))} title="step back">
+          ⏮
+        </button>
+        <button
+          className="play-btn"
+          onClick={() => {
+            if (atEnd) setCursor(0);
+            setPlaying((p) => atEnd || !p);
+          }}
+          title={playing ? 'pause' : 'play'}
+        >
+          {playing ? '⏸' : '▶'}
+        </button>
+        <button
+          onClick={() => {
+            setPlaying(false);
+            setCursor((c) => Math.min(events.length, c + 1));
+          }}
+          title="step forward"
+        >
+          ⏭
+        </button>
+        <button
+          onClick={() => {
+            setPlaying(false);
+            setCursor(events.length);
+          }}
+          title="skip to end"
+          data-testid="skip-to-end"
+        >
+          ⏩
+        </button>
+        <button
+          onClick={() => {
+            setCursor(0);
+            setPlaying(true);
+          }}
+          title="watch again"
+          data-testid="watch-again"
+        >
+          ↺
+        </button>
+        <span className="speed-buttons">
+          {SPEEDS.map((s) => (
+            <button key={s} className={speed === s ? 'selected' : ''} onClick={() => setSpeed(s)}>
+              {s}×
+            </button>
+          ))}
+        </span>
+        <button
+          className="mute-btn"
+          onClick={() => {
+            setMuted(!muted);
+            setMutedLocal(!muted);
+          }}
+          title={muted ? 'unmute' : 'mute'}
+        >
+          {muted ? '🔇' : '🔊'}
+        </button>
+        <button className="primary continue-btn" disabled={!atEnd} onClick={onDone} data-testid="replay-continue">
+          Continue
+        </button>
+      </div>
+    </div>
+  );
+}

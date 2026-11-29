@@ -1,0 +1,221 @@
+// The flat hex board: plain SVG. It is the FALLBACK — what a machine without
+// WebGL2 gets, what `?render=dom` forces, and what HexBoard3D hands back to
+// when its scene throws — and it is what the headless checks read, so every
+// racer carries its hex and facing as data attributes.
+
+import type { CSSProperties } from 'react';
+import { parseKey } from '../engine';
+import type { Hex } from '../engine';
+import {
+  DANGER_COLOR,
+  SEAT_COLORS,
+  WALL_COLOR,
+  tileLook,
+  type HexBoardProps,
+} from './hexBoardShared';
+import {
+  HEX_SIZE,
+  boardBounds,
+  edgeMidpoint,
+  facingDegrees,
+  facingVector,
+  hexCorners,
+  hexToWorld,
+} from './hexLayout';
+
+/** SVG units per world unit; only the viewBox ratio matters on screen. */
+const PX = 40;
+
+const at = (h: Hex) => {
+  const c = hexToWorld(h);
+  return { x: c.x * PX, y: c.z * PX };
+};
+
+function points(h: Hex): string {
+  return hexCorners(h, HEX_SIZE * 0.96)
+    .map((c) => `${(c.x * PX).toFixed(1)},${(c.z * PX).toFixed(1)}`)
+    .join(' ');
+}
+
+/** A racer token: a disc in the seat colour with a nose showing its facing. */
+function Token({ seat, ghost }: { seat: number; ghost?: boolean }) {
+  const color = SEAT_COLORS[seat % SEAT_COLORS.length];
+  return (
+    <g opacity={ghost ? 0.4 : 1}>
+      <circle r={PX * 0.3} fill={color} stroke="#14161f" strokeWidth={2} />
+      <path d={`M0,${-PX * 0.44} L${PX * 0.15},${-PX * 0.2} L${-PX * 0.15},${-PX * 0.2} Z`} fill="#14161f" />
+    </g>
+  );
+}
+
+export function HexBoardSvg({ board, visual, currentEvent, ghosts }: HexBoardProps) {
+  const b = boardBounds(board);
+  const pad = 0.15;
+  const viewBox = [
+    (b.minX - pad) * PX,
+    (b.minZ - pad) * PX,
+    (b.width + pad * 2) * PX,
+    (b.depth + pad * 2) * PX,
+  ].join(' ');
+  const aspect = (b.width + pad * 2) / (b.depth + pad * 2);
+  const style: CSSProperties = {
+    display: 'block',
+    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), ${Math.round(b.width * 62)}px)`,
+    aspectRatio: aspect.toFixed(3),
+  };
+
+  const beam = currentEvent?.type === 'laser-fired' && currentEvent.path.length > 0 ? currentEvent : null;
+
+  return (
+    <svg className="hex-board-svg" viewBox={viewBox} style={style} data-testid="hex-board-svg">
+      {Object.entries(board.cells).map(([key, tile]) => {
+        const pos = parseKey(key);
+        const look = tileLook(tile, pos);
+        const c = at(pos);
+        return (
+          <g key={key} data-q={pos.q} data-r={pos.r} data-kind={tile.kind}>
+            <polygon points={points(pos)} fill={look.color} stroke="#14161f" strokeWidth={1} />
+            {look.mark && (
+              <text
+                x={c.x}
+                y={c.y}
+                fontSize={PX * (look.mark.length > 2 ? 0.3 : 0.42)}
+                fill={look.markColor ?? '#f3f1e6'}
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={look.dir === undefined ? undefined : `rotate(${facingDegrees(look.dir)} ${c.x} ${c.y})`}
+              >
+                {look.mark}
+              </text>
+            )}
+          </g>
+        );
+      })}
+
+      {(board.flags ?? []).map((f) => {
+        const c = at(f.pos);
+        return (
+          <text key={`flag-${f.n}`} x={c.x} y={c.y} fontSize={PX * 0.4} fill="#ffe27a" textAnchor="middle" dominantBaseline="central">
+            ⚑{f.n}
+          </text>
+        );
+      })}
+
+      {board.walls.map((w, i) => {
+        const mid = edgeMidpoint(w, w.side);
+        const v = facingVector(w.side);
+        // The edge runs across the facing: perpendicular, one hex side long.
+        const dx = (-v.z * HEX_SIZE) / 2;
+        const dz = (v.x * HEX_SIZE) / 2;
+        return (
+          <line
+            key={i}
+            x1={(mid.x - dx) * PX}
+            y1={(mid.z - dz) * PX}
+            x2={(mid.x + dx) * PX}
+            y2={(mid.z + dz) * PX}
+            stroke={WALL_COLOR}
+            strokeWidth={w.oneWay ? 3 : 5}
+            strokeDasharray={w.oneWay ? '5 3' : undefined}
+            strokeLinecap="round"
+          />
+        );
+      })}
+
+      {(board.lasers ?? []).map((l, i) => {
+        const c = at(l.pos);
+        return (
+          <path
+            key={`laser-${i}`}
+            d={`M0,${-PX * 0.2} L${PX * 0.12},${PX * 0.12} L${-PX * 0.12},${PX * 0.12} Z`}
+            fill={DANGER_COLOR}
+            transform={`translate(${c.x} ${c.y}) rotate(${facingDegrees(l.facing)})`}
+          />
+        );
+      })}
+      {(board.pushers ?? []).map((p, i) => {
+        const c = at(p.pos);
+        return (
+          <text key={`pusher-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#ffd9a0" textAnchor="middle" dominantBaseline="central" transform={`rotate(${facingDegrees(p.facing)} ${c.x} ${c.y})`}>
+            ⇧
+          </text>
+        );
+      })}
+      {(board.crushers ?? []).map((p, i) => {
+        const c = at(p.pos);
+        return (
+          <text key={`crusher-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#e8e8f0" textAnchor="middle" dominantBaseline="central">
+            ▼
+          </text>
+        );
+      })}
+      {(board.flamers ?? []).map((p, i) => {
+        const c = at(p.pos);
+        return (
+          <text key={`flamer-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#ff9a4a" textAnchor="middle" dominantBaseline="central">
+            ♨
+          </text>
+        );
+      })}
+
+      {ghosts && ghosts.trail.length > 1 && (
+        <polyline
+          points={ghosts.trail.map((h) => `${at(h).x},${at(h).y}`).join(' ')}
+          fill="none"
+          stroke={SEAT_COLORS[ghosts.seat % SEAT_COLORS.length]}
+          strokeWidth={2}
+          strokeDasharray="6 4"
+          opacity={0.85}
+        />
+      )}
+      {ghosts?.marks.map((m, i) => {
+        const c = at(m.pos);
+        return (
+          <g key={`ghost-${i}`} data-testid={`ghost-${m.label}`} data-q={m.pos.q} data-r={m.pos.r} data-alive={m.alive}>
+            {m.alive && (
+              <g transform={`translate(${c.x} ${c.y}) rotate(${facingDegrees(m.facing)})`}>
+                <Token seat={ghosts.seat} ghost />
+              </g>
+            )}
+            <text x={c.x} y={c.y} fontSize={PX * 0.3} fontWeight={700} fill={m.alive ? '#fff' : DANGER_COLOR} textAnchor="middle" dominantBaseline="central">
+              {m.alive ? m.label : `✕${m.label}`}
+            </text>
+          </g>
+        );
+      })}
+
+      {visual.racers.map((r, seat) => {
+        if (!r.visible) return null;
+        const c = at(r.pos);
+        return (
+          <g
+            key={r.player}
+            className="hex-racer"
+            data-testid={`racer-${seat}`}
+            data-q={r.pos.q}
+            data-r={r.pos.r}
+            data-facing={r.facing}
+            opacity={r.poweredDown ? 0.55 : 1}
+            style={{ transition: 'transform 0.32s ease', transform: `translate(${c.x}px, ${c.y}px) rotate(${facingDegrees(r.facing)}deg)` }}
+          >
+            <Token seat={seat} />
+          </g>
+        );
+      })}
+
+      {beam && (
+        <line
+          x1={at(beam.origin).x}
+          y1={at(beam.origin).y}
+          x2={at(beam.path[beam.path.length - 1]).x}
+          y2={at(beam.path[beam.path.length - 1]).y}
+          stroke={beam.source === 'board' ? DANGER_COLOR : SEAT_COLORS[Math.max(0, visual.racers.findIndex((r) => r.player === beam.shooter)) % SEAT_COLORS.length]}
+          strokeWidth={4}
+          strokeLinecap="round"
+          opacity={0.85}
+          data-testid="hex-beam"
+        />
+      )}
+    </svg>
+  );
+}

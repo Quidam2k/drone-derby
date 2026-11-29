@@ -1,0 +1,742 @@
+// The imperative three.js side of the hex board. React owns the <canvas>;
+// everything here is plain three.js driven by a HexVisual.
+//
+// This module is the lazy boundary, the twin of board3d/scene.ts: HexBoard3D
+// reaches it through `await import('./hexScene')`, so `three` stays out of the
+// main chunk. It reuses the square board's rig, effect pool, gestures and view
+// math; the board itself is instanced flat-top hex prisms, with placeholder
+// colours and marks until the woodland tile kit exists.
+//
+// Render-on-demand: the rAF loop runs only while something is moving.
+
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { attachViewControls } from '../../components/board3d/controls';
+import { EffectField } from '../../components/board3d/effects';
+import { KEY_REST } from '../../components/board3d/lightMath';
+import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
+import {
+  boardHalfExtents,
+  cameraOffset,
+  composeDistance,
+  panOffset,
+  type View,
+} from '../../components/board3d/viewMath';
+import { logFlowEvent } from '../../services/telemetry';
+import { getView, resetView, setView, subscribe } from '../../services/viewSettings';
+import { FACINGS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
+import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId } from '../engine';
+import { DANGER_COLOR, WALL_COLOR, tileLook, type HexBoardProps } from './hexBoardShared';
+import {
+  HEX_SIZE,
+  boardBounds,
+  edgeMidpoint,
+  facingVector,
+  facingYaw,
+  hexToWorld,
+  type BoardBounds,
+} from './hexLayout';
+
+export type HexSceneInput = HexBoardProps;
+
+export interface HexScene {
+  update(input: HexSceneInput): void;
+  dispose(): void;
+  /** Where each rig actually is, in world units (see hexLayout.hexToWorld). */
+  probe(): { player: PlayerId; x: number; z: number; height: number; visible: boolean }[];
+  /** False while anything is still easing or any effect is running. */
+  settled(): boolean;
+  stats(): { calls: number; triangles: number };
+}
+
+const FOV = 20;
+const PADDING = 1.1;
+const RIM = 0.6;
+const TILE_HEIGHT = 0.14;
+const WALL_HEIGHT = 0.34;
+const BEAM_HEIGHT = 0.42;
+const MAX_DT = 0.05;
+const VIEW_TAU = 0.12;
+const GHOST_BADGE_SIZE = 0.34;
+const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
+
+const REDUCED_MOTION =
+  typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+
+/** Flat text on a transparent square, cached per (text, colour). */
+function markTexture(cache: Map<string, THREE.CanvasTexture>, text: string, color: string) {
+  const key = `${color}|${text}`;
+  let texture = cache.get(key);
+  if (!texture) {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = color;
+      ctx.font = `700 ${text.length > 2 ? 44 : 68}px 'Segoe UI Symbol', 'Segoe UI', system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, size / 2, size / 2 + 4);
+    }
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    cache.set(key, texture);
+  }
+  return texture;
+}
+
+/** A pill with the register number(s): dark for a live ghost, red + ✕ for the death hex. */
+function badgeTexture(label: string, alive: boolean): { texture: THREE.CanvasTexture; aspect: number } {
+  const text = alive ? label : `✕ ${label}`;
+  const h = 64;
+  const w = Math.max(h, 26 + text.length * 30);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = alive ? 'rgba(14, 18, 30, 0.88)' : 'rgba(170, 32, 32, 0.92)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(2, 2, w - 4, h - 4, (h - 4) / 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 ${h * 0.6}px 'Segoe UI', system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, h * 0.54);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return { texture, aspect: w / h };
+}
+
+interface BoardMeshes {
+  group: THREE.Group;
+  dispose(): void;
+}
+
+/**
+ * The static board: one instanced prism per cell, sunk dark prisms for pits,
+ * a flat mark per special tile, flag poles, walls on edges, laser emitters.
+ */
+function buildHexBoard(board: HexBoardDef): BoardMeshes {
+  const group = new THREE.Group();
+  const owned: { dispose(): void }[] = [];
+  const textures = new Map<string, THREE.CanvasTexture>();
+  const keep = <T extends { dispose(): void }>(x: T): T => {
+    owned.push(x);
+    return x;
+  };
+
+  // CylinderGeometry puts a corner on +z; a twelfth-turn puts corners on ±x,
+  // which is flat-top with north up.
+  const prism = keep(
+    new THREE.CylinderGeometry(HEX_SIZE * 0.97, HEX_SIZE * 0.97, TILE_HEIGHT, 6).rotateY(Math.PI / 6),
+  );
+  const tileMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }));
+  const keys = Object.keys(board.cells);
+  const tiles = new THREE.InstancedMesh(prism, tileMat, keys.length);
+  tiles.receiveShadow = true;
+  const m = new THREE.Matrix4();
+  const color = new THREE.Color();
+
+  const markGeom = keep(new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2));
+  const addMark = (pos: Hex, text: string, tint: string, dir: Facing | undefined, lift = 0.012) => {
+    const mat = keep(
+      new THREE.MeshBasicMaterial({
+        map: markTexture(textures, text, tint),
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    const mesh = new THREE.Mesh(markGeom, mat);
+    const c = hexToWorld(pos);
+    mesh.position.set(c.x, lift, c.z);
+    if (dir !== undefined) mesh.rotation.y = facingYaw(dir);
+    group.add(mesh);
+  };
+
+  const poleGeom = keep(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 6));
+  const clothGeom = keep(new THREE.BoxGeometry(0.26, 0.17, 0.02));
+  const poleMat = keep(new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.8 }));
+  const clothMat = keep(new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.6 }));
+  const addFlag = (pos: Hex) => {
+    const c = hexToWorld(pos);
+    const pole = new THREE.Mesh(poleGeom, poleMat);
+    pole.position.set(c.x + 0.3, 0.35, c.z - 0.2);
+    pole.castShadow = true;
+    const cloth = new THREE.Mesh(clothGeom, clothMat);
+    cloth.position.set(c.x + 0.3 - 0.13, 0.6, c.z - 0.2);
+    cloth.castShadow = true;
+    group.add(pole, cloth);
+  };
+
+  keys.forEach((key, i) => {
+    const pos = parseKey(key);
+    const tile = board.cells[key];
+    const look = tileLook(tile, pos);
+    const c = hexToWorld(pos);
+    m.makeTranslation(c.x, look.sunk ? -0.55 : -TILE_HEIGHT / 2, c.z);
+    tiles.setMatrixAt(i, m);
+    tiles.setColorAt(i, color.set(look.color));
+    if (look.mark) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir);
+    if (tile.kind === 'checkpoint') addFlag(pos);
+  });
+  tiles.instanceMatrix.needsUpdate = true;
+  if (tiles.instanceColor) tiles.instanceColor.needsUpdate = true;
+  group.add(tiles);
+
+  for (const f of board.flags ?? []) {
+    addMark(f.pos, `⚑${f.n}`, '#ffe27a', undefined, 0.02);
+    addFlag(f.pos);
+  }
+
+  if (board.walls.length) {
+    const wallGeom = keep(new THREE.BoxGeometry(HEX_SIZE * 0.98, WALL_HEIGHT, 0.08));
+    const wallMat = keep(new THREE.MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.75 }));
+    const oneWayMat = keep(
+      new THREE.MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.75, transparent: true, opacity: 0.55 }),
+    );
+    for (const w of board.walls) {
+      const mid = edgeMidpoint(w, w.side);
+      const v = facingVector(w.side);
+      const wall = new THREE.Mesh(wallGeom, w.oneWay ? oneWayMat : wallMat);
+      wall.position.set(mid.x, WALL_HEIGHT / 2, mid.z);
+      // The box is long in local x; the edge runs across the facing vector.
+      wall.rotation.y = Math.atan2(-v.x, -v.z);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      group.add(wall);
+    }
+  }
+
+  if (board.lasers?.length) {
+    const emitterGeom = keep(new THREE.BoxGeometry(0.2, 0.2, 0.26));
+    const emitterMat = keep(
+      new THREE.MeshStandardMaterial({ color: 0x3a3340, emissive: DANGER_COLOR, emissiveIntensity: 0.6 }),
+    );
+    for (const l of board.lasers) {
+      const c = hexToWorld(l.pos);
+      const v = facingVector(l.facing);
+      const emitter = new THREE.Mesh(emitterGeom, emitterMat);
+      emitter.position.set(c.x - v.x * 0.36, BEAM_HEIGHT, c.z - v.z * 0.36);
+      emitter.rotation.y = facingYaw(l.facing);
+      emitter.castShadow = true;
+      group.add(emitter);
+    }
+  }
+  for (const p of board.pushers ?? []) addMark(p.pos, '⇧', '#ffd9a0', p.facing, 0.02);
+  for (const p of board.crushers ?? []) addMark(p.pos, '▼', '#e8e8f0', undefined, 0.02);
+  for (const p of board.flamers ?? []) addMark(p.pos, '♨', '#ff9a4a', undefined, 0.02);
+
+  return {
+    group,
+    dispose() {
+      for (const o of owned) o.dispose();
+      for (const t of textures.values()) t.dispose();
+      tiles.dispose();
+    },
+  };
+}
+
+interface GhostSlot {
+  rig: RobotRig;
+  badge: THREE.Sprite;
+  key: string;
+}
+
+export async function createHexScene(
+  canvas: HTMLCanvasElement,
+  first: HexSceneInput,
+): Promise<HexScene> {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance',
+  });
+  // An eviction (too many live contexts) is silent otherwise; our own
+  // forceContextLoss() on unmount is flagged so it is not mistaken for one.
+  let teardown = false;
+  canvas.addEventListener('webglcontextlost', (event) => {
+    if (!teardown) event.preventDefault();
+    logFlowEvent('webgl-context-lost', { deliberate: teardown, board: 'hex' });
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  // The robot stand-ins are metal and render black with nothing to reflect.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomScene = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomScene, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
+  roomScene.dispose?.();
+
+  scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x26331c, 0.75));
+  const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.bias = -0.0015;
+  key.shadow.normalBias = 0.02;
+  scene.add(key, key.target);
+
+  const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: DANGER_COLOR,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beam = new THREE.Mesh(beamGeom, beamMat);
+  beam.visible = false;
+  scene.add(beam);
+
+  const fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+  const effects = new EffectField(fxGroup);
+
+  const chassis = await loadChassis();
+
+  let board = first.board;
+  let bounds: BoardBounds = boardBounds(board);
+  let meshes = buildHexBoard(board);
+  scene.add(meshes.group);
+
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
+  /** Eased viewpoint, and the ground offset the player has panned by. */
+  const view: View = { ...getView() };
+  const pan = { x: 0, z: 0 };
+  const subject = new THREE.Vector3();
+  let distance = 12;
+  let cameraPlaced = false;
+
+  const rigs = new Map<PlayerId, RobotRig>();
+  let ghostSlots: GhostSlot[] = [];
+  let ghostSeat = -1;
+  let ghostTrail: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial> | null = null;
+  let ghostTrailKey = '';
+  let current = first;
+  let lastEvent: HexEvent | null | undefined;
+  let settled = false;
+  const tmp = new THREE.Vector3();
+  const tmpTo = new THREE.Vector3();
+
+  const still = () => REDUCED_MOTION?.matches ?? false;
+  const ground = (h: Hex, out = tmp) => {
+    const c = hexToWorld(h);
+    return out.set(c.x, 0, c.z);
+  };
+
+  function aimLights(): void {
+    const span = Math.max(bounds.width, bounds.depth);
+    const { x: cx, z: cz } = bounds.centre;
+    key.target.position.set(cx, 0, cz);
+    key.position.set(cx - span * 0.6, span * 1.15, cz + span * 0.5);
+    const half = span * 0.75;
+    const cam = key.shadow.camera;
+    cam.left = -half;
+    cam.right = half;
+    cam.top = half;
+    cam.bottom = -half;
+    cam.near = 0.5;
+    cam.far = span * 3;
+    cam.updateProjectionMatrix();
+  }
+  aimLights();
+
+  function rebuildBoard(next: HexBoardDef): void {
+    effects.reset();
+    scene.remove(meshes.group);
+    meshes.dispose();
+    board = next;
+    bounds = boardBounds(board);
+    meshes = buildHexBoard(board);
+    scene.add(meshes.group);
+    pan.x = pan.z = 0;
+    cameraPlaced = false;
+    aimLights();
+  }
+
+  // ---------------------------------------------------------------- camera
+  /** Distance at which the whole board just fits, for the eased view. */
+  function wholeBoardDistance(): number {
+    const { halfW, halfH } = boardHalfExtents(bounds.width, bounds.depth, view.yaw, view.tilt);
+    const vHalf = THREE.MathUtils.degToRad(FOV) / 2;
+    const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
+    return Math.max((halfH + RIM) / Math.tan(vHalf), halfW / Math.tan(hHalf)) * PADDING;
+  }
+
+  /** Ease the camera toward the player's view. Returns true while moving. */
+  function stepCamera(dt: number): boolean {
+    const want = getView();
+    const k = cameraPlaced ? 1 - Math.exp(-dt / VIEW_TAU) : 1;
+    // Yaw wraps: take the short way round.
+    let dYaw = (((want.yaw - view.yaw) % 360) + 540) % 360 - 180;
+    if (Math.abs(dYaw) < 1e-3) dYaw = 0;
+    view.yaw += dYaw * k;
+    view.tilt += (want.tilt - view.tilt) * k;
+    view.zoom += (want.zoom - view.zoom) * k;
+    const wantDistance = composeDistance(wholeBoardDistance(), view.zoom);
+    distance += (wantDistance - distance) * k;
+    cameraPlaced = true;
+
+    subject.set(bounds.centre.x + pan.x, 0, bounds.centre.z + pan.z);
+    const off = cameraOffset(view.yaw, view.tilt, distance);
+    camera.position.set(subject.x + off.x, off.y, subject.z + off.z);
+    camera.lookAt(subject);
+    return (
+      Math.abs(dYaw) > 0.02 ||
+      Math.abs(want.tilt - view.tilt) > 0.02 ||
+      Math.abs(want.zoom - view.zoom) > 0.002 ||
+      Math.abs(wantDistance - distance) > 0.005
+    );
+  }
+
+  // ---------------------------------------------------------------- racers
+  function place(rig: RobotRig, pos: Hex, facing: Facing): void {
+    const c = hexToWorld(pos);
+    rig.setWorldTarget(c.x, c.z, facingYaw(facing));
+  }
+
+  function rigFor(player: PlayerId, seat: number, pos: Hex, facing: Facing): RobotRig {
+    let rig = rigs.get(player);
+    if (!rig) {
+      rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat);
+      rigs.set(player, rig);
+      scene.add(rig.object);
+      place(rig, pos, facing);
+      rig.snap();
+    }
+    return rig;
+  }
+
+  const racerOf = (player: PlayerId | undefined) =>
+    current.visual.racers.find((r) => r.player === player);
+
+  /** Which way a racer left the board from `at`: its heading, else backwards, else any gap. */
+  function edgeDirection(at: Hex, facing: Facing | undefined): Facing | null {
+    const off = (f: Facing) => !inBounds(board, step(at, f));
+    if (facing !== undefined) {
+      if (off(facing)) return facing;
+      if (off(opposite(facing))) return opposite(facing);
+    }
+    return FACINGS.find(off) ?? null;
+  }
+
+  function updateBeam(e: HexEvent | null | undefined): void {
+    if (!e || e.type !== 'laser-fired' || e.path.length === 0) {
+      beam.visible = false;
+      return;
+    }
+    const v = facingVector(e.facing);
+    const from = ground(e.origin).setY(BEAM_HEIGHT);
+    let color: THREE.ColorRepresentation = DANGER_COLOR;
+    if (e.source === 'racer') {
+      const seat = Math.max(0, current.visual.racers.findIndex((r) => r.player === e.shooter));
+      color = SEAT_COLORS[seat % SEAT_COLORS.length];
+      // Start at the muzzle, not the middle of the shooter.
+      from.x += v.x * 0.3;
+      from.z += v.z * 0.3;
+    }
+    const to = ground(e.path[e.path.length - 1], tmpTo).setY(BEAM_HEIGHT);
+    if (!e.hit) {
+      // Nothing stopped it: carry on to the far side of the last hex.
+      to.x += v.x * 0.45;
+      to.z += v.z * 0.45;
+    }
+    const length = from.distanceTo(to);
+    if (length < 0.01) {
+      beam.visible = false;
+      return;
+    }
+    beam.position.copy(from).lerp(to, 0.5);
+    beam.scale.set(length, 1, 1);
+    beam.quaternion.setFromUnitVectors(BEAM_AXIS, to.clone().sub(from).normalize());
+    beamMat.color.set(color);
+    beam.visible = true;
+    if (e.hit) effects.impact(to);
+  }
+
+  /** One new event → its visible consequence. All fixed-length, all cosmetic. */
+  function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
+    updateBeam(e);
+    if (!e) return;
+    switch (e.type) {
+      case 'damage': {
+        rigs.get(e.player)?.hit();
+        const hurt = racerOf(e.player);
+        if (hurt && e.source) effects.hazardPulse(ground(hurt.pos), e.source);
+        break;
+      }
+      case 'repair': {
+        const fixed = racerOf(e.player);
+        if (fixed) effects.repair(ground(fixed.pos));
+        break;
+      }
+      case 'racer-blocked': {
+        const v = facingVector(e.dir);
+        effects.bump(ground(e.at), v);
+        rigs.get(e.player)?.recoilWorld(v, isStill);
+        break;
+      }
+      case 'pusher-fired':
+        effects.bump(ground(e.at), facingVector(e.dir));
+        break;
+      case 'crusher-crushed':
+        effects.slam(ground(e.at));
+        effects.impact(ground(e.at));
+        break;
+      case 'racer-teleported':
+        rigs.get(e.player)?.snap();
+        effects.repair(ground(e.from));
+        effects.land(ground(e.to, tmpTo));
+        effects.teleport(ground(e.from), tmpTo);
+        break;
+      case 'repulsed':
+        effects.bump(ground(e.from), null);
+        break;
+      case 'racer-fell': {
+        const rig = rigs.get(e.player);
+        if (!rig) break;
+        const dir = e.cause === 'edge' ? edgeDirection(e.at, racerOf(e.player)?.facing) : null;
+        rig.fallWorld(e.cause, dir === null ? null : facingVector(dir), isStill);
+        break;
+      }
+      case 'racer-destroyed':
+        rigs.get(e.player)?.explode();
+        effects.blast(ground(e.at));
+        break;
+      case 'racer-respawned': {
+        const c = hexToWorld(e.pos);
+        rigs.get(e.player)?.respawnAtWorld(c.x, c.z, facingYaw(e.facing), isStill);
+        effects.land(ground(e.pos));
+        break;
+      }
+      case 'checkpoint-claimed': {
+        const at = racerOf(e.player);
+        if (at) effects.checkpointPop(ground(at.pos), null);
+        break;
+      }
+      case 'game-won': {
+        const winner = racerOf(e.player);
+        if (winner) effects.winBurst(ground(winner.pos));
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- ghosts
+  function dropGhost(g: GhostSlot): void {
+    scene.remove(g.rig.object, g.badge);
+    g.rig.dispose();
+    g.badge.material.map?.dispose();
+    g.badge.material.dispose();
+  }
+  function dropTrail(): void {
+    if (!ghostTrail) return;
+    scene.remove(ghostTrail);
+    ghostTrail.geometry.dispose();
+    ghostTrail.material.dispose();
+    ghostTrail = null;
+  }
+
+  function updateGhosts(next: HexSceneInput, isStill: boolean): void {
+    const marks = next.ghosts?.marks ?? [];
+    const seat = next.ghosts?.seat ?? -1;
+    if (seat !== ghostSeat) {
+      for (const g of ghostSlots) dropGhost(g);
+      ghostSlots = [];
+      ghostSeat = seat;
+    }
+    while (ghostSlots.length > marks.length) dropGhost(ghostSlots.pop()!);
+    marks.forEach((mark, i) => {
+      let g = ghostSlots[i];
+      if (!g) {
+        const rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat, true);
+        place(rig, mark.pos, mark.facing);
+        rig.snap();
+        const badge = new THREE.Sprite(
+          new THREE.SpriteMaterial({ depthTest: false, depthWrite: false, transparent: true }),
+        );
+        badge.renderOrder = 10;
+        scene.add(rig.object, badge);
+        g = { rig, badge, key: '' };
+        ghostSlots.push(g);
+      }
+      place(g.rig, mark.pos, mark.facing);
+      g.rig.setVisible(mark.alive);
+      g.rig.setStill(isStill);
+      const badgeKey = `${mark.alive ? '' : 'x'}${mark.label}`;
+      if (g.key !== badgeKey) {
+        g.key = badgeKey;
+        const { texture, aspect } = badgeTexture(mark.label, mark.alive);
+        g.badge.material.map?.dispose();
+        g.badge.material.map = texture;
+        g.badge.material.needsUpdate = true;
+        g.badge.scale.set(GHOST_BADGE_SIZE * aspect, GHOST_BADGE_SIZE, 1);
+      }
+      const c = hexToWorld(mark.pos);
+      g.badge.position.set(c.x, mark.alive ? 0.95 : 0.25, c.z);
+    });
+
+    const trail = next.ghosts?.trail ?? [];
+    const trailKey = `${seat}:${trail.map(hexKey).join(';')}`;
+    if (trailKey === ghostTrailKey) return;
+    ghostTrailKey = trailKey;
+    dropTrail();
+    if (trail.length < 2) return;
+    ghostTrail = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(trail.map((h) => ground(h, new THREE.Vector3()).setY(0.08))),
+      new THREE.LineDashedMaterial({
+        color: SEAT_COLORS[seat % SEAT_COLORS.length],
+        dashSize: 0.16,
+        gapSize: 0.12,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      }),
+    );
+    ghostTrail.computeLineDistances();
+    scene.add(ghostTrail);
+  }
+
+  // ----------------------------------------------------------- render loop
+  let raf = 0;
+  let last = 0;
+  let disposed = false;
+
+  function frame(now: number): void {
+    raf = 0;
+    if (disposed) return;
+    const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
+    last = now;
+    let moving = stepCamera(dt);
+    for (const rig of rigs.values()) moving = rig.step(dt) || moving;
+    for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
+    moving = effects.step(dt, camera.quaternion) || moving;
+    renderer.render(scene, camera);
+    settled = !moving;
+    if (moving) raf = requestAnimationFrame(frame);
+    else last = 0;
+  }
+
+  function requestFrame(): void {
+    settled = false;
+    if (!raf && !disposed) raf = requestAnimationFrame(frame);
+  }
+
+  function resize(): void {
+    const w = canvas.clientWidth || 1;
+    const h = canvas.clientHeight || 1;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    requestFrame();
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+
+  const controls = attachViewControls(canvas, {
+    orbit(dYaw, dTilt) {
+      const v = getView();
+      setView({ yaw: v.yaw + dYaw, tilt: v.tilt + dTilt });
+    },
+    zoom(factor) {
+      setView({ zoom: getView().zoom * factor });
+    },
+    pan(dx, dy) {
+      // World units per viewport-height of drag, at the subject's distance.
+      const scale = 2 * distance * Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
+      const off = panOffset(view.yaw, dx, dy, scale);
+      pan.x = THREE.MathUtils.clamp(pan.x + off.x, -bounds.width / 2, bounds.width / 2);
+      pan.z = THREE.MathUtils.clamp(pan.z + off.z, -bounds.depth / 2, bounds.depth / 2);
+      requestFrame();
+    },
+    reset() {
+      pan.x = pan.z = 0;
+      resetView();
+      requestFrame();
+    },
+  });
+  const unsubscribe = subscribe(requestFrame);
+
+  function update(next: HexSceneInput): void {
+    current = next;
+    if (next.board !== board) rebuildBoard(next.board);
+    const isStill = still();
+
+    next.visual.racers.forEach((r, seat) => {
+      const rig = rigFor(r.player, seat, r.pos, r.facing);
+      place(rig, r.pos, r.facing);
+      rig.setVisible(r.visible);
+      rig.setPoweredDown(r.poweredDown === true);
+      rig.setStill(isStill);
+    });
+    updateGhosts(next, isStill);
+
+    const e = next.currentEvent;
+    if (e !== lastEvent) {
+      lastEvent = e;
+      effects.still = isStill;
+      // The visual state is always the truth: finish whatever was playing
+      // before starting the next thing, so a scrub can never strand a rig.
+      for (const rig of rigs.values()) rig.finishAnim();
+      dispatch(e, isStill);
+    }
+    requestFrame();
+  }
+
+  resize();
+  update(first);
+
+  return {
+    update,
+    settled: () => settled,
+    probe: () =>
+      [...rigs.entries()].map(([player, rig]) => ({
+        player,
+        x: rig.object.position.x,
+        z: rig.object.position.z,
+        height: rig.object.position.y,
+        visible: rig.object.visible,
+      })),
+    stats: () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+    }),
+    dispose() {
+      disposed = true;
+      if (raf) cancelAnimationFrame(raf);
+      controls.dispose();
+      unsubscribe();
+      observer.disconnect();
+      for (const rig of rigs.values()) rig.dispose();
+      for (const g of ghostSlots) dropGhost(g);
+      dropTrail();
+      effects.dispose();
+      meshes.dispose();
+      beamGeom.dispose();
+      beamMat.dispose();
+      envRT.dispose();
+      renderer.dispose();
+      // Hand the context back: browsers cap live contexts, and the board
+      // remounts on every screen change.
+      teardown = true;
+      renderer.forceContextLoss?.();
+    },
+  };
+}

@@ -156,6 +156,35 @@ Phone-readable start card: `docs/couch-how-to.md`.
    from their hand in every empty register (the official rule) and the
    turn runs. The TV plays it, then goes back to the board.
 
+## Hedgerow Hustle preview (the hex game)
+
+A second game living beside Drone Derby: the same rules moved to a hex grid,
+on its way to a woodland-race reskin with asymmetric racers. Open
+`#/hex` (or the **Hedgerow Hustle (preview)** card in the lobby). It needs no
+backend and no sign-in.
+
+What is there today — a first playable, not a finished game:
+
+- Pass & play for 2–6 on one device, on the plain starter course "First
+  Meadow" (3 flags, a few pits and walls, two mending spots).
+- Six facings. Turn cards are **Soft** (60°) and **Hard** (120°) Left/Right
+  plus About-Face; the deck is still 84 cards on the classic priority ladder.
+- 3D board by default (drag to orbit, wheel to zoom, right-drag to pan, ↺ to
+  reset), with a flat 2D board as the fallback — same `?render=dom` /
+  `?render=3d` switch and 3D/2D toggle as Drone Derby.
+- Numbered ghosts while programming, six-way facing choice after a respawn,
+  "Rest next turn" (power-down), "Fill the rest for me".
+- The racers are the Drone Derby robots standing in; tiles are flat colours.
+
+Not there yet: racer powers, online and couch play, the real courses and a
+hex editor, woodland art, names and sound. The rules engine already handles
+every board element (`src/hex/engine/`, own test suite); First Meadow just
+doesn't use them.
+
+Headless check (no window): `npx vite --port 5199 --strictPort`, then
+`python scripts/e2e/hex_e2e.py` — plays a few turns and a scripted win on
+both boards; screenshots land in `screengrab/hex/`.
+
 ## Test-everything checklist
 
 ### Screens
@@ -188,6 +217,7 @@ Phone-readable start card: `docs/couch-how-to.md`.
 - [ ] Sound toggle (🔊/🔇 in lobby header + replay controls): OFF by
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
+- [ ] Hedgerow Hustle preview (`#/hex`): start → program → replay → win, in 3D and 2D
 - [ ] Hot-seat: full game start → programming → replay loop
 - [ ] Online: create → join via invite code from a second browser/phone
 - [ ] Rejoin: close the tab mid-game, reopen the game link, state intact
