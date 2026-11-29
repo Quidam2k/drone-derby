@@ -16,6 +16,9 @@ describe('parseHash', () => {
     expect(parseHash('#/gallery')).toEqual({ name: 'gallery' });
     expect(parseHash('#/rules')).toEqual({ name: 'rules' });
     expect(parseHash('#/hex')).toEqual({ name: 'hex' });
+    expect(parseHash('#/hex/editor')).toEqual({ name: 'hexEditor' });
+    expect(parseHash('#/hex/editor/b7')).toEqual({ name: 'hexEditor', boardId: 'b7' });
+    expect(parseHash('#/hex/other')).toEqual({ name: 'hex' });
   });
 
   it('falls back to home for empty or unknown hashes', () => {

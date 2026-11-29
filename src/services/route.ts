@@ -10,6 +10,8 @@
 //   #/gallery     published-board gallery
 //   #/rules       how-to-play (works without a backend)
 //   #/hex         Hedgerow Hustle preview, pass & play (works without a backend)
+//   #/hex/editor  Hedgerow Hustle course editor (local draft; works without a backend)
+//   #/hex/editor/<id>  the course editor on a cloud-saved hex board (H5b-2)
 
 import { useSyncExternalStore } from 'react';
 
@@ -22,10 +24,14 @@ export type Route =
   | { name: 'tv'; code: string }
   | { name: 'gallery' }
   | { name: 'rules' }
-  | { name: 'hex' };
+  | { name: 'hex' }
+  | { name: 'hexEditor'; boardId?: string };
 
 export function parseHash(hash: string): Route {
   const [head, arg, extra] = hash.replace(/^#\/?/, '').split('/');
+  if (head === 'hex' && arg === 'editor') {
+    return extra ? { name: 'hexEditor', boardId: extra } : { name: 'hexEditor' };
+  }
   if (head === 'hotseat') return { name: 'hotseat' };
   if (head === 'editor') return arg ? { name: 'editor', boardId: arg } : { name: 'editor' };
   if (head === 'game' && arg) return { name: 'game', gameId: arg };

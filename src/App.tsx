@@ -13,6 +13,7 @@ import { GalleryScreen } from './components/online/GalleryScreen';
 import { RulesScreen } from './components/rules/RulesScreen';
 import { TvScreen } from './components/tv/TvScreen';
 import { HexHotSeat } from './hex/components/HexHotSeat';
+import { HexEditorScreen } from './hex/components/editor/HexEditorScreen';
 
 /** Catches render-time errors (e.g. a malformed game id in the hash). */
 class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -127,8 +128,15 @@ function Screen() {
   // Rules are static — no backend, no sign-in, safe from any entry point.
   if (route.name === 'rules') return <RulesScreen />;
 
-  // Hedgerow Hustle (the hex game) is hot-seat only for now: no backend, so it
-  // sits above the bail-out below and works offline.
+  // Hedgerow Hustle hot-seat and its course editor need no backend, so they
+  // sit above the bail-out below and work offline.
+  if (route.name === 'hexEditor') {
+    return (
+      <RouteBoundary>
+        <HexEditorScreen />
+      </RouteBoundary>
+    );
+  }
   if (route.name === 'hex') {
     return (
       <RouteBoundary>

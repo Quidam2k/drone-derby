@@ -25,7 +25,8 @@ import {
 } from './hexLayout';
 
 /** SVG units per world unit; only the viewBox ratio matters on screen. */
-const PX = 40;
+export const SVG_PX = 40;
+const PX = SVG_PX;
 
 const at = (h: Hex) => {
   const c = hexToWorld(h);
@@ -72,8 +73,24 @@ function Token({
   );
 }
 
-export function HexBoardSvg({ board, visual, currentEvent, ghosts }: HexBoardProps) {
-  const b = boardBounds(board);
+/**
+ * `holes` (editor only): hexes off the board but inside the editor's frame,
+ * drawn as dashed outlines with `data-kind="hole"` so they can be painted
+ * back. They count towards the view box, so the board never shifts as hexes
+ * are removed.
+ */
+export function HexBoardSvg({
+  board,
+  visual,
+  currentEvent,
+  ghosts,
+  holes,
+}: HexBoardProps & { holes?: Hex[] }) {
+  const b = boardBounds(
+    holes && holes.length > 0
+      ? { ...board, cells: { ...board.cells, ...Object.fromEntries(holes.map((h) => [`${h.q},${h.r}`, { kind: 'floor' as const }])) } }
+      : board,
+  );
   const pad = 0.15;
   const viewBox = [
     (b.minX - pad) * PX,
@@ -92,6 +109,11 @@ export function HexBoardSvg({ board, visual, currentEvent, ghosts }: HexBoardPro
 
   return (
     <svg className="hex-board-svg" viewBox={viewBox} style={style} data-testid="hex-board-svg">
+      {holes?.map((h) => (
+        <g key={`hole-${h.q},${h.r}`} data-q={h.q} data-r={h.r} data-kind="hole">
+          <polygon points={points(h)} fill="transparent" stroke="#5a5f70" strokeWidth={1} strokeDasharray="4 3" />
+        </g>
+      ))}
       {Object.entries(board.cells).map(([key, tile]) => {
         const pos = parseKey(key);
         const look = tileLook(tile, pos);

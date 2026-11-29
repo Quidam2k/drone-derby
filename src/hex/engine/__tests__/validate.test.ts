@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { HexBoardDef, HexTileDef } from '../types';
 import { setTile } from '../board';
+import { FACINGS, hexKey, step } from '../hex';
 import { FIRST_MEADOW, HEX_BOARDS } from '../boards';
-import { validateBoard } from '../validate';
+import { validateBoard, walkable } from '../validate';
 import { axialBoard } from './helpers';
 
 const DASH = '–'; // the en dash validate.ts uses in "0–5" / "1–5"
@@ -296,5 +297,85 @@ describe('validateBoard: spawns and portals', () => {
     setTile(b, { q: 2, r: 2 }, { kind: 'portal', color: 'orange' });
     setTile(b, { q: 3, r: 2 }, { kind: 'portal', color: 'orange' });
     expect(errorsOf(b)).toEqual([]);
+  });
+});
+
+describe('walkable', () => {
+  it('reaches every cell of an open board', () => {
+    const b = axialBoard(4, 4);
+    expect(walkable(b, { q: 0, r: 0 }).size).toBe(16);
+  });
+
+  it('stops at pits, trap-doors and walls, and never leaves the board', () => {
+    const b = axialBoard(5, 5);
+    const centre = { q: 2, r: 2 };
+    // Ring the centre: four pits, one trap-door, one wall.
+    FACINGS.slice(0, 4).forEach((f) => setTile(b, step(centre, f), { kind: 'pit' }));
+    setTile(b, step(centre, 4), { kind: 'trapdoor', registers: [1] });
+    b.walls.push({ ...centre, side: 5 });
+    expect([...walkable(b, centre)]).toEqual([hexKey(centre)]);
+    expect(walkable(b, { q: 0, r: 0 }).has(hexKey(centre))).toBe(false);
+  });
+
+  it('honours one-way walls in their blocking direction only', () => {
+    const b = axialBoard(2, 1); // (0,0) and (1,0): (1,0) is facing 2 of (0,0)
+    b.walls.push({ q: 0, r: 0, side: 2, oneWay: 'out' });
+    expect(walkable(b, { q: 0, r: 0 }).has('1,0')).toBe(false);
+    expect(walkable(b, { q: 1, r: 0 }).has('0,0')).toBe(true);
+  });
+});
+
+describe('validateBoard: play warnings', () => {
+  it('warns about a flag a spawn cannot walk to, once per spawn', () => {
+    const b = playable();
+    const flag = { q: 4, r: 1 };
+    for (const f of FACINGS) setTile(b, step(flag, f), { kind: 'pit' });
+    const { errors, warnings } = validateBoard(b);
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([
+      "flag 1 can't be reached on foot from spawn 1",
+      "flag 1 can't be reached on foot from spawn 2",
+    ]);
+  });
+
+  it('warns about a flag overlay walled off from one spawn only', () => {
+    const b = playable();
+    setTile(b, { q: 0, r: 0 }, { kind: 'conveyor', dir: 0, express: false });
+    b.flags = [{ pos: { q: 0, r: 0 }, n: 2 }];
+    // Wall every edge of the overlay cell that leads onto the board.
+    for (const f of FACINGS) b.walls.push({ q: 0, r: 0, side: f });
+    const warnings = validateBoard(b).warnings;
+    expect(warnings).toContain("flag 2 can't be reached on foot from spawn 1");
+    expect(warnings).toContain("flag 2 can't be reached on foot from spawn 2");
+    expect(warnings.some((w) => w.startsWith('flag 1'))).toBe(false);
+  });
+
+  it('warns about each device not standing on floor', () => {
+    const b = playable();
+    setTile(b, { q: 0, r: 1 }, { kind: 'conveyor', dir: 2, express: false });
+    setTile(b, { q: 0, r: 2 }, { kind: 'oil' });
+    setTile(b, { q: 0, r: 3 }, { kind: 'gear', cw: true });
+    setTile(b, { q: 0, r: 4 }, { kind: 'wrench' });
+    b.lasers = [{ pos: { q: 0, r: 1 }, facing: 2, strength: 1 }];
+    b.pushers = [{ pos: { q: 0, r: 2 }, facing: 2, registers: [1] }];
+    b.crushers = [{ pos: { q: 0, r: 3 }, registers: [2] }];
+    b.flamers = [{ pos: { q: 0, r: 4 }, registers: [3] }, { pos: { q: 5, r: 5 }, registers: [3] }];
+    expect(validateBoard(b)).toEqual({
+      errors: [],
+      warnings: [
+        'laser (0,1) stands on conveyor, not floor',
+        'pusher (0,2) stands on oil, not floor',
+        'crusher (0,3) stands on gear, not floor',
+        'flamer (0,4) stands on wrench, not floor',
+      ],
+    });
+  });
+
+  it('skips play warnings while the board has errors', () => {
+    const b = playable();
+    for (const f of FACINGS) setTile(b, step({ q: 4, r: 1 }, f), { kind: 'pit' });
+    setTile(b, { q: 3, r: 5 }, { kind: 'floor' }); // drop spawn 2: an error
+    expect(validateBoard(b).errors.length).toBeGreaterThan(0);
+    expect(validateBoard(b).warnings).toEqual([]);
   });
 });

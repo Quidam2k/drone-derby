@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex, HexBoardDef } from '../types';
-import { allHexes, flagAt, inBounds, lineOfFire, slabHex, spawnPos, tileAt, wallBlocked } from '../board';
+import { allHexes, flagAt, inBounds, lineOfFire, slabHex, spawnPos, tileAt } from '../board';
 import { ANT_TRAILS, FIRST_MEADOW, HEX_BOARDS, HEX_COURSE_INFO, MILLPOND } from '../boards';
 import { handSize } from '../deck';
-import { FACINGS, hexKey, neighbors, parseKey, sameHex, step } from '../hex';
+import { hexKey, neighbors, parseKey, sameHex, step } from '../hex';
 import { createGame } from '../setup';
-import { validateBoard } from '../validate';
+import { validateBoard, walkable } from '../validate';
 
 const ids = (n: number) => ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, n);
 
@@ -261,23 +261,6 @@ describe('MILLPOND', () => {
 });
 
 /** Hexes a racer can walk to from `from`: walls block, pits are never entered. */
-function walkable(board: HexBoardDef, from: Hex): Set<string> {
-  const seen = new Set([hexKey(from)]);
-  const queue = [from];
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    for (const f of FACINGS) {
-      const next = step(cur, f);
-      const t = tileAt(board, next);
-      if (!t || t.kind === 'pit' || t.kind === 'trapdoor' || seen.has(hexKey(next))) continue;
-      if (wallBlocked(board, cur, f)) continue;
-      seen.add(hexKey(next));
-      queue.push(next);
-    }
-  }
-  return seen;
-}
-
 describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('starter course %s', (_name, board) => {
   it('validates clean', () => {
     expect(validateBoard(board)).toEqual({ errors: [], warnings: [] });

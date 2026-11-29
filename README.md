@@ -191,6 +191,14 @@ What is there today — a first playable, not a finished game:
   | Millpond | hard | everything that moves or hurts you: a stream whose current carries you south-east into a pond, a whirlpool (spins you, 1 damage a register), two pushers on the one-hex bank north of the pond, two Magic Missile emitters crossing on flag 3, and a purple portal pair that skips the first stream crossing |
 
   All three are 12 × 10 with the same six start hexes and three flags.
+- **Build your own course** at `#/hex/editor` (the *Build a course* link on
+  the pass & play setup). Paint any of the 16 tile kinds, drag to paint,
+  right-click to erase, `[` `]` turn the facing; walls go on whichever side
+  of a hex you click nearest; lasers, pushers, crushers, flamers and flags on
+  a tile toggle per hex; *Remove hex* cuts holes in the slab. The panel on the
+  right lists what stops the course being playable (and warns about a flag a
+  spawn can't walk to). The draft saves itself on this device. **Test play**
+  opens pass & play with the draft picked as *Editor draft*.
 - Six facings. Turn cards are **Soft** (60°) and **Hard** (120°) Left/Right
   plus About-Face; the deck is still 84 cards on the classic priority ladder.
 - 3D board by default (drag to orbit, wheel to zoom, right-drag to pan, ↺ to
@@ -278,6 +286,7 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
 - [ ] Hedgerow Hustle preview (`#/hex`): pick a course (First Meadow, Ant Trails, Millpond) → pick racers → program → replay → win, in 3D and 2D
+- [ ] Hedgerow Hustle course editor (`#/hex/editor`): paint 2 spawns and a flag → panel goes green; wall a hex side (lands on the side you clicked nearest); drag a belt, Ctrl+Z takes back the whole drag; Remove hex leaves a dashed hole, paint on it to bring it back; reload — the draft is still there; Test play → *Editor draft* is selected → play a turn (`scripts/e2e/hex_editor_e2e.py`)
 - [ ] Ant Trails: end a register on an ant column and get carried along the arrows; a gear turns you 60°
 - [ ] Millpond: the stream carries you into the pond, the whirlpool spins and hurts, a pusher shoves you off the bank, the purple portals swap you, both Magic Missiles hit a racer standing on flag 3
 - [ ] Hedgerow Hustle online: New online game → Hedgerow Hustle → create;

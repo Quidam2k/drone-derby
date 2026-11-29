@@ -1,9 +1,10 @@
-// Pure board validation — the essentials: a board is playable iff `errors`
-// is empty. The hex editor (H5) will grow this; the rule stays the same.
+// Pure board validation: a board is playable iff `errors` is empty.
+// Warnings flag courses that play badly (unreachable flags, devices off
+// floor) but never block test play or saving.
 
 import type { Hex, HexBoardDef, HexTileDef } from './types';
-import { NO_FLAG_KINDS, inBounds, tileAt } from './board';
-import { parseKey, hexKey } from './hex';
+import { NO_FLAG_KINDS, allHexes, flagAt, inBounds, spawnPos, tileAt, wallBlocked } from './board';
+import { FACINGS, parseKey, hexKey, step } from './hex';
 
 export const MIN_SPAWNS = 2;
 export const MAX_SPAWNS = 6;
@@ -84,6 +85,54 @@ function numberingErrors(label: string, numbers: number[]): string[] {
   return errors;
 }
 
+/**
+ * Every hex reachable from `from` on foot: one step at a time, never into a
+ * pit or trap-door, never through a wall. Belts, gears, portals and the like
+ * are ignored, so this is a conservative "can a racer get there at all".
+ */
+export function walkable(board: HexBoardDef, from: Hex): Set<string> {
+  const seen = new Set([hexKey(from)]);
+  const queue = [from];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const f of FACINGS) {
+      const next = step(cur, f);
+      const t = tileAt(board, next);
+      if (!t || t.kind === 'pit' || t.kind === 'trapdoor' || seen.has(hexKey(next))) continue;
+      if (wallBlocked(board, cur, f)) continue;
+      seen.add(hexKey(next));
+      queue.push(next);
+    }
+  }
+  return seen;
+}
+
+function playWarnings(board: HexBoardDef, spawnCount: number): string[] {
+  const warnings: string[] = [];
+  const flags = allHexes(board).filter((h) => flagAt(board, h) !== null);
+  for (let n = 1; n <= spawnCount; n++) {
+    const spawn = spawnPos(board, n);
+    if (!spawn) continue;
+    const reach = walkable(board, spawn);
+    for (const flag of flags) {
+      if (!reach.has(hexKey(flag))) {
+        warnings.push(`flag ${flagAt(board, flag)} can't be reached on foot from spawn ${n}`);
+      }
+    }
+  }
+  const devices: [string, Hex][] = [
+    ...(board.lasers ?? []).map((d) => ['laser', d.pos] as [string, Hex]),
+    ...(board.pushers ?? []).map((d) => ['pusher', d.pos] as [string, Hex]),
+    ...(board.crushers ?? []).map((d) => ['crusher', d.pos] as [string, Hex]),
+    ...(board.flamers ?? []).map((d) => ['flamer', d.pos] as [string, Hex]),
+  ];
+  for (const [label, pos] of devices) {
+    const kind = tileAt(board, pos)?.kind;
+    if (kind && kind !== 'floor') warnings.push(`${label} (${hexKey(pos)}) stands on ${kind}, not floor`);
+  }
+  return warnings;
+}
+
 export function validateBoard(board: HexBoardDef): BoardValidation {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -161,5 +210,8 @@ export function validateBoard(board: HexBoardDef): BoardValidation {
     if (count !== 2) errors.push(`${color} portals must come in a pair (found ${count})`);
   }
 
+  // Play warnings only on an otherwise valid board: they read positions the
+  // error checks above have already vouched for.
+  if (errors.length === 0) warnings.push(...playWarnings(board, spawns.length));
   return { errors, warnings };
 }

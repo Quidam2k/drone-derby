@@ -1726,6 +1726,43 @@ button.quiet {
   color: var(--wall);
 }
 
+/* Hex course editor */
+/* Vars sit on the screen, not the board, so the outer .board-viewport and the
+   SVG's own width formula read the same budget: palette (180px) + validation
+   panel (280px) + gaps + page padding beside the board. */
+.hex-editor-screen {
+  --fit-w: 34rem;
+  --fit-h: 13rem;
+}
+.hex-editor-board {
+  width: fit-content;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+/* Only the cell/hole polygons take the pointer; hit testing is
+   document.elementFromPoint, so labels, walls and fixtures must be see-through. */
+.hex-editor-board .hex-board-svg * {
+  pointer-events: none;
+}
+.hex-editor-board .hex-board-svg g[data-kind] > polygon {
+  pointer-events: all;
+}
+.hex-editor-board .hex-board-svg g[data-kind] > polygon:hover {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.facing-arrow {
+  display: inline-block;
+  line-height: 1;
+}
+@media (max-width: 700px) {
+  .hex-editor-screen {
+    --fit-w: 2rem;
+    --fit-h: 20rem;
+  }
+}
+
 /* ---- phase 7: mobile layout (game screens; editor stays desktop) --------- */
 
 @media (max-width: 700px) {
@@ -2226,6 +2263,9 @@ html.tv-mode {
 .hex-course-level.easy { color: #8fd694; }
 .hex-course-level.medium { color: #f2c14e; }
 .hex-course-level.hard { color: #f2765a; }
+.hex-course-level.custom { color: var(--accent); }
+/* Hot-seat setup: "Build a course" pins to the opposite corner from the back link. */
+.hex-setup-links .back-link + .back-link { left: auto; right: 1rem; }
 
 /* Hedgerow Hustle on the couch (H4b): the racer pick on a phone is one card
    per row, perk and flaw at a readable size. Wider screens keep the grid. */

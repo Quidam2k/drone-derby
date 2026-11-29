@@ -6,7 +6,7 @@
 // square board gives its tiles, so the robot models and every effect radius
 // carry over unscaled. +x is east, +z is south, facing 0 points north (−z).
 
-import { FACING_VECTORS, parseKey } from '../engine';
+import { FACINGS, FACING_VECTORS, parseKey } from '../engine';
 import type { Facing, Hex, HexBoardDef } from '../engine';
 
 /** Centre-to-corner radius of a hex whose neighbours sit 1 apart. */
@@ -39,6 +39,27 @@ export function facingYaw(f: Facing): number {
 /** Degrees clockwise from north, for the SVG board. */
 export function facingDegrees(f: Facing): number {
   return f * 60;
+}
+
+/**
+ * The facing whose direction is closest to the ground vector `from` -> `to`:
+ * which side of a hex a pointer is nearest (the editor's wall tool). A zero
+ * vector gives facing 0.
+ */
+export function nearestFacing(from: Ground, to: Ground): Facing {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  let best: Facing = 0;
+  let bestDot = -Infinity;
+  for (const f of FACINGS) {
+    const v = facingVector(f);
+    const dot = v.x * dx + v.z * dz;
+    if (dot > bestDot + 1e-9) {
+      best = f;
+      bestDot = dot;
+    }
+  }
+  return best;
 }
 
 /** Midpoint of the edge of `h` on `side` — where a wall stands. */
