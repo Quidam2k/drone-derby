@@ -114,7 +114,8 @@ export function tileLook(tile: HexTileDef, pos: Hex): TileLook {
     case 'conveyor':
       return {
         color: tile.express ? '#9a6f3c' : '#86684a',
-        mark: tile.express ? '▲▲' : '▲',
+        // An arrow, not a triangle: a ▲ turned 120° looks the same as one unturned.
+        mark: tile.express ? '⇈' : '↑',
         dir: tile.dir,
       };
     case 'oil':
@@ -122,7 +123,7 @@ export function tileLook(tile: HexTileDef, pos: Hex): TileLook {
     case 'water':
       return tile.current === undefined
         ? { color: '#3f7fc4' }
-        : { color: '#3f7fc4', mark: '▲', markColor: '#bfe0ff', dir: tile.current };
+        : { color: '#3f7fc4', mark: '↑', markColor: '#bfe0ff', dir: tile.current };
     case 'whirlpool':
       return { color: '#2c5f9e', mark: tile.cw ? '⟳' : '⟲', markColor: '#bfe0ff' };
     case 'gear':

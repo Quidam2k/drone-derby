@@ -28,19 +28,23 @@ function shuffledFree(seats: Seat[]): RacerId[] {
 
 export function HexSetup({
   board,
+  coursePicker,
   onStart,
 }: {
   board: HexBoardDef;
+  /** The course choice, shown above the seats; the parent owns which board. */
+  coursePicker?: ReactNode;
   onStart: (names: string[], species: RacerId[]) => void;
 }) {
-  const [seats, setSeats] = useState<Seat[]>([
+  const [allSeats, setSeats] = useState<Seat[]>([
     { name: '', racer: null },
     { name: '', racer: null },
   ]);
   // Whose pick the roster below is for.
   const [picking, setPicking] = useState(0);
-  // One seat per spawn on the board.
+  // One seat per spawn on the board: a course with fewer spawns trims the rest.
   const maxSeats = Object.values(board.cells).filter((t) => t.kind === 'spawn').length;
+  const seats = allSeats.slice(0, Math.max(MIN_PLAYERS, maxSeats));
   const trimmed = seats.map((s) => s.name.trim());
   const namesOk = trimmed.every((n) => n.length > 0) && new Set(trimmed).size === trimmed.length;
   const allPicked = seats.every((s) => s.racer !== null);
@@ -70,6 +74,7 @@ export function HexSetup({
         and ten racers with a perk and a flaw each. Pass &amp; play on{' '}
         <strong>{board.name}</strong>.
       </p>
+      {coursePicker}
 
       <div className="setup-players">
         {seats.map((seat, i) => {

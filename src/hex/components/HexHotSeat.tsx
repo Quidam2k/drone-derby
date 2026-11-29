@@ -1,9 +1,11 @@
 // Hedgerow Hustle, pass & play on one device, at #/hex. Works with no backend
 // at all — App mounts it before the "no Convex" bail-out.
 
+import { useState } from 'react';
 import { HandoffScreen } from '../../components/programming/HandoffScreen';
-import { FIRST_MEADOW } from '../engine';
+import { DEFAULT_HEX_COURSE, HEX_COURSES } from '../../online/gameKinds';
 import { useHexGameStore } from '../store/hexGameStore';
+import { HexCoursePicker } from './HexCoursePicker';
 import { HexProgrammingView } from './HexProgrammingView';
 import { HexReplayPlayer } from './HexReplayPlayer';
 import { HexGameOver, HexSetup } from './HexScreens';
@@ -11,6 +13,9 @@ import { HexGameOver, HexSetup } from './HexScreens';
 export function HexHotSeat() {
   const store = useHexGameStore();
   const { screen, game, currentSeat, lastTurn, turnError } = store;
+  /** The course the next race starts on (a HEX_COURSES key). */
+  const [course, setCourse] = useState(DEFAULT_HEX_COURSE);
+  const board = HEX_COURSES[course];
 
   if (turnError) {
     return (
@@ -36,7 +41,11 @@ export function HexHotSeat() {
         <a className="back-link" href="#/">
           ‹ Drone Derby
         </a>
-        <HexSetup board={FIRST_MEADOW} onStart={(names, species) => store.startGame(names, species)} />
+        <HexSetup
+          board={board}
+          coursePicker={<HexCoursePicker value={course} onChange={setCourse} />}
+          onStart={(names, species) => store.startGame(names, species, board)}
+        />
       </>
     );
   }

@@ -145,6 +145,19 @@ describe('hex ops', () => {
     expect(hex.validateBoard(course).errors).toEqual([]);
   });
 
+  it('all three starter courses are creatable by key, each a valid six-seat board', () => {
+    expect(Object.keys(HEX_COURSES)).toEqual(['first-meadow', 'ant-trails', 'millpond']);
+    expect(HEX_COURSES['ant-trails']).toBe(hex.ANT_TRAILS);
+    expect(HEX_COURSES['millpond']).toBe(hex.MILLPOND);
+    for (const [key, board] of Object.entries(HEX_COURSES)) {
+      expect(hex.validateBoard(board).errors, key).toEqual([]);
+      expect(H.maxSeats(board), key).toBe(6);
+      expect(H.boardName(H.resolveBoard(board)), key).toBe(board.name);
+      const state = H.createState(board, NAMES, 3);
+      expect(H.actors(state), key).toHaveLength(NAMES.length);
+    }
+  });
+
   it('maxSeats counts spawns, capped at six', () => {
     expect(H.maxSeats(course)).toBe(6);
     const two = hex.emptySlab('two', 4, 4);

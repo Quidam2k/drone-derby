@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Hex } from '../types';
-import { allHexes, flagAt, inBounds, slabHex, spawnPos, tileAt } from '../board';
-import { FIRST_MEADOW, HEX_BOARDS } from '../boards';
+import type { Hex, HexBoardDef } from '../types';
+import { allHexes, flagAt, inBounds, lineOfFire, slabHex, spawnPos, tileAt, wallBlocked } from '../board';
+import { ANT_TRAILS, FIRST_MEADOW, HEX_BOARDS, HEX_COURSE_INFO, MILLPOND } from '../boards';
 import { handSize } from '../deck';
-import { hexKey, sameHex } from '../hex';
+import { FACINGS, hexKey, neighbors, parseKey, sameHex, step } from '../hex';
 import { createGame } from '../setup';
+import { validateBoard } from '../validate';
 
 const ids = (n: number) => ['a', 'b', 'c', 'd', 'e', 'f'].slice(0, n);
 
@@ -138,5 +139,180 @@ describe('createGame on FIRST_MEADOW', () => {
     const one = createGame(FIRST_MEADOW, ids(3), 7);
     expect(createGame(FIRST_MEADOW, ids(3), 7)).toEqual(one);
     expect(createGame(FIRST_MEADOW, ids(3), 8).hands).not.toEqual(one.hands);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// H5a: the element courses, and the promises every starter course keeps.
+
+const count = (board: HexBoardDef, kind: string) =>
+  Object.values(board.cells).filter((t) => t.kind === kind).length;
+
+describe('ANT_TRAILS', () => {
+  it('is the second course, a 12 x 10 slab with the same six spawns as First Meadow', () => {
+    expect(HEX_BOARDS[1]).toBe(ANT_TRAILS);
+    expect(ANT_TRAILS.name).toBe('Ant Trails');
+    expect(Object.keys(ANT_TRAILS.cells)).toHaveLength(120);
+    for (let n = 1; n <= 6; n++) {
+      expect(spawnPos(ANT_TRAILS, n)).toEqual(spawnPos(FIRST_MEADOW, n));
+    }
+  });
+
+  it('has flags 1-3 in the pinned places', () => {
+    expect(flagAt(ANT_TRAILS, slabHex(2, 2))).toBe(1);
+    expect(flagAt(ANT_TRAILS, slabHex(10, 3))).toBe(2);
+    expect(flagAt(ANT_TRAILS, slabHex(4, 7))).toBe(3);
+    expect(count(ANT_TRAILS, 'checkpoint')).toBe(3);
+  });
+
+  it('shows belts and gears: three ant columns (one express) and two gears', () => {
+    const belts = Object.values(ANT_TRAILS.cells).flatMap((t) => (t.kind === 'conveyor' ? [t] : []));
+    expect(belts).toHaveLength(14);
+    expect(belts.filter((b) => b.express)).toHaveLength(4);
+    expect(new Set(belts.map((b) => b.dir))).toEqual(new Set([0, 2, 3]));
+    expect(count(ANT_TRAILS, 'gear')).toBe(2);
+    expect(count(ANT_TRAILS, 'pit')).toBe(2);
+    expect(count(ANT_TRAILS, 'wrench')).toBe(2);
+  });
+
+  it('the long trail is one straight line: each belt carries onto the next, then the gear', () => {
+    let pos = slabHex(1, 3);
+    for (let i = 0; i < 7; i++) {
+      expect(tileAt(ANT_TRAILS, pos), `step ${i}`).toEqual({ kind: 'conveyor', dir: 2, express: false });
+      pos = step(pos, 2);
+    }
+    expect(tileAt(ANT_TRAILS, pos)).toEqual({ kind: 'gear', cw: false });
+  });
+
+  it('the express column runs south onto a gear', () => {
+    let pos = slabHex(6, 0);
+    for (let i = 0; i < 4; i++) {
+      expect(tileAt(ANT_TRAILS, pos)).toEqual({ kind: 'conveyor', dir: 3, express: true });
+      pos = step(pos, 3);
+    }
+    expect(tileAt(ANT_TRAILS, pos)).toEqual({ kind: 'gear', cw: true });
+  });
+
+  it('no belt carries a racer off the board or into a pit', () => {
+    for (const [key, t] of Object.entries(ANT_TRAILS.cells)) {
+      if (t.kind !== 'conveyor') continue;
+      const to = tileAt(ANT_TRAILS, step(parseKey(key), t.dir));
+      expect(to, key).toBeDefined();
+      expect(to!.kind, key).not.toBe('pit');
+    }
+  });
+});
+
+describe('MILLPOND', () => {
+  it('is the third course, a 12 x 10 slab with the same six spawns as First Meadow', () => {
+    expect(HEX_BOARDS[2]).toBe(MILLPOND);
+    expect(MILLPOND.name).toBe('Millpond');
+    expect(Object.keys(MILLPOND.cells)).toHaveLength(120);
+    for (let n = 1; n <= 6; n++) {
+      expect(spawnPos(MILLPOND, n)).toEqual(spawnPos(FIRST_MEADOW, n));
+    }
+  });
+
+  it('has flags 1-3 in the pinned places', () => {
+    expect(flagAt(MILLPOND, slabHex(3, 1))).toBe(1);
+    expect(flagAt(MILLPOND, slabHex(10, 2))).toBe(2);
+    expect(flagAt(MILLPOND, slabHex(10, 7))).toBe(3);
+    expect(count(MILLPOND, 'checkpoint')).toBe(3);
+  });
+
+  it('shows water with a current, a whirlpool, pushers, board lasers and a portal pair', () => {
+    const water = Object.values(MILLPOND.cells).flatMap((t) => (t.kind === 'water' ? [t] : []));
+    expect(water.filter((w) => w.current === 2)).toHaveLength(7);
+    expect(water.filter((w) => w.current === undefined)).toHaveLength(6);
+    expect(count(MILLPOND, 'whirlpool')).toBe(1);
+    expect(MILLPOND.pushers).toHaveLength(2);
+    expect(MILLPOND.lasers).toHaveLength(2);
+    expect(count(MILLPOND, 'portal')).toBe(2);
+    expect(count(MILLPOND, 'pit')).toBe(4);
+    expect(count(MILLPOND, 'wrench')).toBe(2);
+  });
+
+  it('the stream is one straight line that empties into still water, never off the board', () => {
+    let pos = slabHex(0, 2);
+    for (let i = 0; i < 7; i++) {
+      expect(tileAt(MILLPOND, pos), `step ${i}`).toEqual({ kind: 'water', current: 2 });
+      pos = step(pos, 2);
+    }
+    expect(tileAt(MILLPOND, pos)).toEqual({ kind: 'water' });
+    // the whirlpool is ringed by the pond
+    for (const n of neighbors(slabHex(8, 5))) expect(tileAt(MILLPOND, n)?.kind).toBe('water');
+  });
+
+  it('both pushers shove off the bank into the pond, not into a pit', () => {
+    for (const p of MILLPOND.pushers!) {
+      expect(tileAt(MILLPOND, p.pos)?.kind).toBe('floor');
+      expect(tileAt(MILLPOND, step(p.pos, p.facing))?.kind).toBe('water');
+    }
+  });
+
+  it('both Magic Missile beams cross flag 3 and neither reaches a spawn', () => {
+    const flag3 = slabHex(10, 7);
+    for (const l of MILLPOND.lasers!) {
+      const cells = [l.pos, ...lineOfFire(MILLPOND, l.pos, l.facing, () => false).path];
+      expect(cells.some((c) => sameHex(c, flag3)), hexKey(l.pos)).toBe(true);
+      for (const c of cells) expect(tileAt(MILLPOND, c)?.kind, hexKey(c)).not.toBe('spawn');
+    }
+  });
+});
+
+/** Hexes a racer can walk to from `from`: walls block, pits are never entered. */
+function walkable(board: HexBoardDef, from: Hex): Set<string> {
+  const seen = new Set([hexKey(from)]);
+  const queue = [from];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const f of FACINGS) {
+      const next = step(cur, f);
+      const t = tileAt(board, next);
+      if (!t || t.kind === 'pit' || t.kind === 'trapdoor' || seen.has(hexKey(next))) continue;
+      if (wallBlocked(board, cur, f)) continue;
+      seen.add(hexKey(next));
+      queue.push(next);
+    }
+  }
+  return seen;
+}
+
+describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('starter course %s', (_name, board) => {
+  it('validates clean', () => {
+    expect(validateBoard(board)).toEqual({ errors: [], warnings: [] });
+  });
+
+  it('has a picker entry with a level', () => {
+    expect(['easy', 'medium', 'hard']).toContain(HEX_COURSE_INFO[board.name]?.level);
+    expect(HEX_COURSE_INFO[board.name].blurb.length).toBeGreaterThan(0);
+  });
+
+  it.each([2, 3, 4, 5, 6])('createGame seats %i players on their spawns', (n) => {
+    const game = createGame(board, ids(n), 9);
+    expect(game.racers.map((r) => r.pos)).toEqual(ids(n).map((_, i) => spawnPos(board, i + 1)));
+  });
+
+  it('every flag can be walked to from every spawn, and from every other flag', () => {
+    const flags = allHexes(board).filter((h) => flagAt(board, h) !== null);
+    expect(flags.length).toBeGreaterThan(0);
+    const starts = [1, 2, 3, 4, 5, 6].map((n) => spawnPos(board, n)!).concat(flags);
+    for (const start of starts) {
+      const reach = walkable(board, start);
+      for (const flag of flags) {
+        expect(reach.has(hexKey(flag)), `${hexKey(start)} -> flag ${flagAt(board, flag)}`).toBe(true);
+      }
+    }
+  });
+
+  it('every laser emitter and pusher stands on plain floor', () => {
+    const devices = [...(board.lasers ?? []), ...(board.pushers ?? [])].map((d) => hexKey(d.pos));
+    for (const key of devices) expect(board.cells[key].kind, key).toBe('floor');
+  });
+});
+
+describe('HEX_BOARDS', () => {
+  it('is First Meadow, Ant Trails, Millpond', () => {
+    expect(HEX_BOARDS.map((b) => b.name)).toEqual(['First Meadow', 'Ant Trails', 'Millpond']);
   });
 });

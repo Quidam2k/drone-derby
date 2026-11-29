@@ -2198,6 +2198,35 @@ html.tv-mode {
 .hex-lobby-board .hex-board-svg { width: 100% !important; height: auto; }
 .player-racer { color: var(--text-dim); font-weight: 400; }
 
+/* Hedgerow Hustle course picker (H5a): radio cards with a live thumbnail. */
+.hex-course-picker { display: flex; flex-wrap: wrap; gap: 0.6rem; max-width: 100%; }
+.setup-screen .hex-course-picker { justify-content: center; }
+.hex-course-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius);
+  flex: 0 0 auto;
+}
+.hex-course-option[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.hex-course-thumb { display: block; width: 7.5rem; pointer-events: none; }
+.hex-course-thumb .hex-board-svg { width: 100% !important; height: auto; }
+.hex-course-level {
+  font-size: 0.7rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+.hex-course-level.easy { color: #8fd694; }
+.hex-course-level.medium { color: #f2c14e; }
+.hex-course-level.hard { color: #f2765a; }
+
 /* Hedgerow Hustle on the couch (H4b): the racer pick on a phone is one card
    per row, perk and flaw at a readable size. Wider screens keep the grid. */
 @media (max-width: 480px) {

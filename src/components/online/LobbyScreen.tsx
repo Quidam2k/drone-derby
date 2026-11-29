@@ -19,6 +19,8 @@ import { errorMessage, SignInGate, useSavedName } from './common';
 import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker } from './TurnTimer';
 import { DEFAULT_HEX_COURSE, HEX_COURSES, type GameKind } from '../../online/gameKinds';
+import { HEX_COURSE_INFO } from '../../hex/engine';
+import { HexCoursePicker } from '../../hex/components/HexCoursePicker';
 
 const GAME_KINDS: { kind: GameKind; label: string }[] = [
   { kind: 'classic', label: 'Drone Derby' },
@@ -84,6 +86,8 @@ function LobbyInner() {
   /** Which game the "New online game" card creates. */
   const [gameKind, setGameKind] = useState<GameKind>('classic');
   const [board, setBoard] = useState(DEFAULT_BOARD);
+  /** Hedgerow Hustle course (a HEX_COURSES key). */
+  const [hexCourse, setHexCourse] = useState(DEFAULT_HEX_COURSE);
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
   /** Combined course (rows of part-board keys); null = the single board picked above. */
@@ -116,10 +120,10 @@ function LobbyInner() {
     setBusy(true);
     setError(null);
     createGame({
-      // Hedgerow Hustle has one course so far; boards, combined courses and
-      // movable flags are Drone Derby's.
+      // Hedgerow Hustle picks one of its starter courses; saved boards,
+      // combined courses and movable flags are Drone Derby's.
       ...(gameKind === 'hex'
-        ? { name, gameKind: 'hex' as const, hexCourse: DEFAULT_HEX_COURSE }
+        ? { name, gameKind: 'hex' as const, hexCourse }
         : {
             ...(course
               ? { name, gridParts: course }
@@ -184,11 +188,14 @@ function LobbyInner() {
             data-testid="lobby-name"
           />
           {gameKind === 'hex' ? (
-            <p className="lobby-card-note" data-testid="hex-course-note">
-              A woodland race on a hex course. Course:{' '}
-              <strong>{HEX_COURSES[DEFAULT_HEX_COURSE].name}</strong> · 2–6 players · everyone picks
-              a racer in the game lobby.
-            </p>
+            <>
+              <HexCoursePicker value={hexCourse} onChange={setHexCourse} />
+              <p className="lobby-card-note" data-testid="hex-create-note">
+                A woodland race on <strong>{HEX_COURSES[hexCourse].name}</strong> ·{' '}
+                {HEX_COURSE_INFO[HEX_COURSES[hexCourse].name]?.blurb} 2–6 players · everyone picks
+                a racer in the game lobby.
+              </p>
+            </>
           ) : (
             <>
               <BoardPicker

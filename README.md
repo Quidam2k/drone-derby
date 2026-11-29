@@ -181,8 +181,16 @@ on its way to a woodland-race reskin with asymmetric racers. Two ways in:
 
 What is there today — a first playable, not a finished game:
 
-- 2–6 players, pass & play or online, on the plain starter course "First
-  Meadow" (3 flags, a few pits and walls, two mending spots).
+- 2–6 players, pass & play or online, on **three starter courses** — pick one
+  from the thumbnails at setup (pass & play) or on the *New online game* card:
+
+  | Course | Level | What it teaches |
+  |---|---|---|
+  | First Meadow | easy | moving and turning: open grass, 4 pits, a few walls, two mending spots |
+  | Ant Trails | medium | belts and gears: a long ant column running south-east between the start and flag 1, an express column south across the top, a short one north on the east side, and a gear where each long trail lets go |
+  | Millpond | hard | everything that moves or hurts you: a stream whose current carries you south-east into a pond, a whirlpool (spins you, 1 damage a register), two pushers on the one-hex bank north of the pond, two Magic Missile emitters crossing on flag 3, and a purple portal pair that skips the first stream crossing |
+
+  All three are 12 × 10 with the same six start hexes and three flags.
 - Six facings. Turn cards are **Soft** (60°) and **Hard** (120°) Left/Right
   plus About-Face; the deck is still 84 cards on the classic priority ladder.
 - 3D board by default (drag to orbit, wheel to zoom, right-drag to pan, ↺ to
@@ -212,9 +220,10 @@ What is there today — a first playable, not a finished game:
 - In 3D the racers are still the Drone Derby robots standing in (the 2D
   tokens carry the racer's initials); tiles are flat colours.
 
-Not there yet: trinkets, taunts and the highlight reel online, the real
-courses and a hex editor, woodland art, names and sound. The rules engine already handles every board element
-(`src/hex/engine/`, own test suite); First Meadow just doesn't use them.
+Not there yet: trinkets, taunts and the highlight reel online, a hex editor
+and custom courses, woodland art, names and sound. The rules engine handles
+more board elements than the three courses show (crushers, flamers, oil,
+trapdoors, teleporters, repulsors — `src/hex/engine/`, own test suite).
 
 How online works: the server (`convex/games.ts`) runs both games through one
 adapter per game (`src/online/gameKinds.ts`), so lobby, invites, the turn
@@ -223,10 +232,12 @@ is Drone Derby.
 
 Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
 
-- `python scripts/e2e/hex_e2e.py` — pass & play: a few turns and a scripted
-  win on both boards; screenshots in `screengrab/hex/`.
+- `python scripts/e2e/hex_e2e.py [--course ant-trails|millpond]` — pass &
+  play: pick the course, a few turns and a scripted win on both boards;
+  screenshots in `screengrab/hex/`.
 - `python scripts/e2e/hex_online_e2e.py` — online, against the DEV Convex
-  deployment (`npx convex dev --once` first): three phones, racer picks (a
+  deployment (`npx convex dev --once` first): Ant Trails picked on the create
+  card, three phones, racer picks (a
   taken racer refused by the server, an unpicked player dealt one), two
   turns, then a turn run by the timer; screenshots in `screengrab/hex-online/`.
 - `python scripts/e2e/couch_e2e.py --game hex --base http://localhost:5199/`
@@ -266,7 +277,9 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
 - [ ] Sound toggle (🔊/🔇 in lobby header + replay controls): OFF by
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
-- [ ] Hedgerow Hustle preview (`#/hex`): pick racers → program → replay → win, in 3D and 2D
+- [ ] Hedgerow Hustle preview (`#/hex`): pick a course (First Meadow, Ant Trails, Millpond) → pick racers → program → replay → win, in 3D and 2D
+- [ ] Ant Trails: end a register on an ant column and get carried along the arrows; a gear turns you 60°
+- [ ] Millpond: the stream carries you into the pond, the whirlpool spins and hurts, a pusher shoves you off the bank, the purple portals swap you, both Magic Missiles hit a racer standing on flag 3
 - [ ] Hedgerow Hustle online: New online game → Hedgerow Hustle → create;
       join from a second phone; each phone picks a racer (the other's is
       greyed out); leave one player unpicked and start — they get a random

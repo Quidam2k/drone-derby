@@ -5,7 +5,8 @@ Run against a dev server wired to the DEV Convex deployment (never prod):
     <venv python with playwright> scripts/e2e/hex_online_e2e.py [--base URL]
 
 What it proves:
-  - the lobby's game switch creates a Hedgerow Hustle game and lands in its lobby
+  - the lobby's game switch offers the course picker; a non-default course
+    (Ant Trails) is picked, and the created game is on that course
   - each phone picks its own racer; a racer someone holds is greyed out for the
     others, and the SERVER refuses it too (asked directly, past the UI)
   - a player who never picks is dealt a random free racer when the host starts
@@ -123,7 +124,12 @@ def main() -> int:
         guest(host)
         host.get_by_test_id("lobby-name").fill(NAMES[0])
         host.get_by_test_id("game-kind-hex").click()
-        expect(host.get_by_test_id("hex-course-note")).to_contain_text("First Meadow")
+        for key in ("first-meadow", "ant-trails", "millpond"):
+            expect(host.get_by_test_id(f"hex-course-{key}")).to_be_visible()
+        expect(host.get_by_test_id("hex-course-first-meadow")).to_have_attribute("aria-checked", "true")
+        host.get_by_test_id("hex-course-ant-trails").click()
+        expect(host.get_by_test_id("hex-course-ant-trails")).to_have_attribute("aria-checked", "true")
+        expect(host.get_by_test_id("hex-create-note")).to_contain_text("Ant Trails")
         if host.locator(".board-picker, [data-testid^=board-option-]").count():
             fail("the classic board picker is still showing with Hedgerow Hustle selected")
         host.screenshot(path=f"{args.out}/create-card.png")
@@ -131,7 +137,10 @@ def main() -> int:
         code = host.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
         game_id = host.evaluate("() => location.hash.split('/').pop()")
         expect(host.get_by_test_id("racer-roster")).to_be_visible()
-        log(f"hex game created, code {code}")
+        created = call(host, api, "query", "games:game", {"gameId": game_id})["value"]
+        if created["board"]["name"] != "Ant Trails":
+            fail(f"picked Ant Trails, the game was created on {created['board']['name']!r}")
+        log(f"hex game created on Ant Trails, code {code}")
 
         host.get_by_test_id("racer-pick-hare").click()
         expect(host.get_by_test_id("lobby-racer-0")).to_have_text("Hare", timeout=15000)
