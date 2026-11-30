@@ -26,7 +26,7 @@ export function GalleryScreen() {
 }
 
 function GalleryInner() {
-  const boards = useQuery(api.boards.gallery);
+  const boards = useQuery(api.boards.gallery, {});
   const createGame = useMutation(api.games.createGame);
   const loadDraft = useEditorStore((s) => s.loadDraft);
   const [name, setName] = useSavedName();

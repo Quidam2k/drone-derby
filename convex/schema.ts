@@ -40,11 +40,16 @@ export default defineSchema({
     turnDeadline: v.optional(v.number()),
   }).index('by_inviteCode', ['inviteCode']),
 
-  /** Player-made boards (level editor). `board` is an engine BoardDef. */
+  /**
+   * Player-made boards (level editors). `board` is an engine BoardDef, or a
+   * HexBoardDef when `gameKind` is 'hex' (a Hedgerow Hustle course).
+   */
   boards: defineTable({
     name: v.string(),
     createdBy: v.id('users'),
     board: v.any(),
+    /** Absent = classic Drone Derby: every board from before the hex fork. */
+    gameKind: v.optional(v.literal('hex')),
     updatedAt: v.number(),
     /** Set when published to the gallery; absent = private. */
     publishedAt: v.optional(v.number()),

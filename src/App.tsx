@@ -132,8 +132,8 @@ function Screen() {
   // sit above the bail-out below and work offline.
   if (route.name === 'hexEditor') {
     return (
-      <RouteBoundary>
-        <HexEditorScreen />
+      <RouteBoundary key={route.boardId ?? ''}>
+        <HexEditorScreen boardId={route.boardId} />
       </RouteBoundary>
     );
   }

@@ -2,25 +2,48 @@
 // at all — App mounts it before the "no Convex" bail-out.
 
 import { useEffect, useState } from 'react';
+import { useQuery } from 'convex/react';
+import { api } from '../../../convex/_generated/api';
+import { convex } from '../../services/convex';
 import { HandoffScreen } from '../../components/programming/HandoffScreen';
 import { DEFAULT_HEX_COURSE, HEX_COURSES } from '../../online/gameKinds';
 import { useHexGameStore } from '../store/hexGameStore';
 import { clearTestPlay, testPlayRequested, useHexEditorStore } from '../store/hexEditorStore';
-import { HexCoursePicker } from './HexCoursePicker';
+import { HexCoursePicker, type ExtraCourse } from './HexCoursePicker';
+import { savedCourseOptions } from './savedCourses';
 import { HexProgrammingView } from './HexProgrammingView';
 import { HexReplayPlayer } from './HexReplayPlayer';
 import { HexGameOver, HexSetup } from './HexScreens';
+
+/**
+ * The signed-in player's saved courses, reported up as picker entries. Its
+ * own component so the Convex hook only mounts when a backend exists; with
+ * none, hot-seat never asks.
+ */
+function MySavedCourses({ onChange }: { onChange: (courses: ExtraCourse[]) => void }) {
+  const boards = useQuery(api.boards.myBoards, { gameKind: 'hex' });
+  useEffect(() => onChange(savedCourseOptions(boards)), [boards, onChange]);
+  return null;
+}
 
 export function HexHotSeat() {
   const store = useHexGameStore();
   const { screen, game, currentSeat, lastTurn, turnError } = store;
   /** The editor draft, offered as a course only while it has no errors. */
   const draft = useHexEditorStore((s) => (s.validation.errors.length === 0 ? s.board : null));
-  /** The course the next race starts on: a HEX_COURSES key, or 'draft'. */
+  const [saved, setSaved] = useState<ExtraCourse[]>([]);
+  /** The course the next race starts on: a HEX_COURSES key, 'draft' or 'custom:<boardId>'. */
   const [course, setCourse] = useState(() => (testPlayRequested() ? 'draft' : DEFAULT_HEX_COURSE));
   useEffect(clearTestPlay, []);
-  const board = course === 'draft' && draft ? draft : (HEX_COURSES[course] ?? HEX_COURSES[DEFAULT_HEX_COURSE]);
-  const pickedCourse = course === 'draft' && !draft ? DEFAULT_HEX_COURSE : course;
+  const savedBoard = saved.find((c) => c.key === course)?.board;
+  const board =
+    course === 'draft' && draft
+      ? draft
+      : (savedBoard ?? HEX_COURSES[course] ?? HEX_COURSES[DEFAULT_HEX_COURSE]);
+  const pickedCourse =
+    (course === 'draft' && draft) || savedBoard || Object.prototype.hasOwnProperty.call(HEX_COURSES, course)
+      ? course
+      : DEFAULT_HEX_COURSE;
 
   if (turnError) {
     return (
@@ -43,6 +66,7 @@ export function HexHotSeat() {
   if (screen === 'setup' || !game || (screen === 'replay' && !lastTurn)) {
     return (
       <>
+        {convex && <MySavedCourses onChange={setSaved} />}
         <div className="hex-setup-links">
           <a className="back-link" href="#/">
             ‹ Drone Derby
@@ -57,7 +81,7 @@ export function HexHotSeat() {
             <HexCoursePicker
               value={pickedCourse}
               onChange={setCourse}
-              extra={draft ? [{ key: 'draft', board: draft, badge: 'draft' }] : []}
+              extra={[...(draft ? [{ key: 'draft', board: draft, badge: 'draft' }] : []), ...saved]}
             />
           }
           onStart={(names, species) => store.startGame(names, species, board)}

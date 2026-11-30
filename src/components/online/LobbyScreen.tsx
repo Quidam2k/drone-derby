@@ -21,6 +21,7 @@ import { TimerPicker } from './TurnTimer';
 import { DEFAULT_HEX_COURSE, HEX_COURSES, type GameKind } from '../../online/gameKinds';
 import { HEX_COURSE_INFO } from '../../hex/engine';
 import { HexCoursePicker } from '../../hex/components/HexCoursePicker';
+import { customCourseId, savedCourseOptions } from '../../hex/components/savedCourses';
 
 const GAME_KINDS: { kind: GameKind; label: string }[] = [
   { kind: 'classic', label: 'Drone Derby' },
@@ -79,14 +80,15 @@ function PlayerBadges({ g }: { g: GameSummary }) {
 
 function LobbyInner() {
   const games = useQuery(api.games.myGames);
-  const boards = useQuery(api.boards.myBoards);
+  const boards = useQuery(api.boards.myBoards, {});
+  const hexBoards = useQuery(api.boards.myBoards, { gameKind: 'hex' });
   const createGame = useMutation(api.games.createGame);
   const { signOut } = useAuthActions();
   const [name, setName] = useSavedName();
   /** Which game the "New online game" card creates. */
   const [gameKind, setGameKind] = useState<GameKind>('classic');
   const [board, setBoard] = useState(DEFAULT_BOARD);
-  /** Hedgerow Hustle course (a HEX_COURSES key). */
+  /** Hedgerow Hustle course: a HEX_COURSES key, or `custom:<boardId>` for a saved one. */
   const [hexCourse, setHexCourse] = useState(DEFAULT_HEX_COURSE);
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
@@ -109,6 +111,14 @@ function LobbyInner() {
       badge: b.publishedAt ? 'published' : undefined,
     })),
   ];
+  // Saved hex courses only: the editor's local draft must be saved first.
+  const savedHexCourses = useMemo(() => savedCourseOptions(hexBoards), [hexBoards]);
+  const savedHex = savedHexCourses.find((c) => c.key === hexCourse)?.board;
+  /** The picked course, falling back to the default while a saved one is loading or gone. */
+  const pickedHex =
+    savedHex || Object.prototype.hasOwnProperty.call(HEX_COURSES, hexCourse) ? hexCourse : DEFAULT_HEX_COURSE;
+  const hexCourseBoard = savedHex ?? HEX_COURSES[pickedHex];
+  const hexBoardId = savedHex ? customCourseId(hexCourse) : null;
   const courseBoard = useMemo(() => (course ? tryBuildCourse(course) : null), [course]);
   const selectedBoard = courseBoard
     ? 'board' in courseBoard
@@ -120,10 +130,12 @@ function LobbyInner() {
     setBusy(true);
     setError(null);
     createGame({
-      // Hedgerow Hustle picks one of its starter courses; saved boards,
-      // combined courses and movable flags are Drone Derby's.
+      // Hedgerow Hustle picks a starter course or a saved one; combined
+      // courses and movable flags are Drone Derby's.
       ...(gameKind === 'hex'
-        ? { name, gameKind: 'hex' as const, hexCourse }
+        ? hexBoardId
+          ? { name, gameKind: 'hex' as const, boardId: hexBoardId as Id<'boards'> }
+          : { name, gameKind: 'hex' as const, hexCourse: pickedHex }
         : {
             ...(course
               ? { name, gridParts: course }
@@ -189,11 +201,15 @@ function LobbyInner() {
           />
           {gameKind === 'hex' ? (
             <>
-              <HexCoursePicker value={hexCourse} onChange={setHexCourse} />
+              <HexCoursePicker
+                value={pickedHex}
+                onChange={setHexCourse}
+                extra={savedHexCourses}
+              />
               <p className="lobby-card-note" data-testid="hex-create-note">
-                A woodland race on <strong>{HEX_COURSES[hexCourse].name}</strong> ·{' '}
-                {HEX_COURSE_INFO[HEX_COURSES[hexCourse].name]?.blurb} 2–6 players · everyone picks
-                a racer in the game lobby.
+                A woodland race on <strong>{hexCourseBoard.name}</strong> ·{' '}
+                {savedHex ? 'your own course.' : HEX_COURSE_INFO[hexCourseBoard.name]?.blurb} 2–6
+                players · everyone picks a racer in the game lobby.
               </p>
             </>
           ) : (

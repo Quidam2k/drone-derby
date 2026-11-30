@@ -1,54 +1,65 @@
 // Custom board persistence (level editor "Save online") and the public
-// gallery. Boards are gated server-side by the same pure validateBoard the
-// editor uses live — only playable boards get saved or published. Editing
-// stays creator-only; published boards are readable (and playable) by
-// everyone via gallery/createGame.
+// gallery. Boards are gated server-side by the same pure validators the
+// editors use live, through checkSavedBoard — only playable boards get saved
+// or published. Editing stays creator-only; published boards are readable
+// (and playable) by everyone via gallery/createGame.
+//
+// Classic boards and Hedgerow Hustle courses share this table; a row's
+// `gameKind` ('hex', absent = classic) says which. Every read takes the kind
+// it wants (absent = classic) and only ever returns rows of that kind, so the
+// classic editor, gallery and lobby never see a hex course, and the reverse.
 
 import { v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import { requireUserId } from './helpers';
-import { validateBoard } from '../src/engine';
 import type { BoardDef } from '../src/engine';
+import type { HexBoardDef } from '../src/hex/engine';
+import { BOARD_NAME_MAX_LENGTH, boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
+import type { BoardKind } from '../src/online/boardKinds';
 
 const MAX_BOARDS_PER_USER = 50;
-const NAME_MAX_LENGTH = 40;
+
+const gameKindArg = v.optional(v.literal('hex'));
+const kindArg = (gameKind: 'hex' | undefined): BoardKind => (gameKind === 'hex' ? 'hex' : 'classic');
 
 /** Insert a new board, or update one of the caller's own when boardId given. */
 export const save = mutation({
   args: {
     boardId: v.optional(v.id('boards')),
     board: v.any(),
+    /** Which editor is saving; absent = classic. An update must match the row. */
+    gameKind: gameKindArg,
     /** Fork attribution, honored on insert only — a fork is always a new row. */
     forkedFrom: v.optional(v.object({ name: v.string(), authorName: v.string() })),
   },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
+    const kind = kindArg(args.gameKind);
 
-    const board = args.board as BoardDef;
-    const name = typeof board.name === 'string' ? board.name.trim() : '';
-    if (name.length === 0 || name.length > NAME_MAX_LENGTH) {
-      throw new Error(`Board name must be 1–${NAME_MAX_LENGTH} characters`);
-    }
+    const refusal = checkSavedBoard(kind, args.board);
+    if (refusal) throw new Error(refusal);
+    const board = args.board as { name: string };
+    const name = board.name.trim();
     board.name = name;
-
-    // Custom flag overlays only exist on a game's own board snapshot; saved
-    // boards print their flags as checkpoint tiles (the editor can't edit overlays).
-    if (board.flags !== undefined) throw new Error('Saved boards cannot carry custom flags');
-    const { errors } = validateBoard(board);
-    if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
 
     if (args.boardId) {
       const existing = await ctx.db.get(args.boardId);
-      if (!existing || existing.createdBy !== userId) throw new Error('Board not found');
+      // A hex save never overwrites a classic row, nor the reverse.
+      if (!existing || existing.createdBy !== userId || boardKindOf(existing) !== kind) {
+        throw new Error('Board not found');
+      }
       await ctx.db.patch(args.boardId, { name, board, updatedAt: Date.now() });
       return { boardId: args.boardId };
     }
 
-    const mine = await ctx.db
-      .query('boards')
-      .withIndex('by_creator', (q) => q.eq('createdBy', userId))
-      .collect();
+    // Per kind: each editor only lists (and so can only free) its own kind.
+    const mine = (
+      await ctx.db
+        .query('boards')
+        .withIndex('by_creator', (q) => q.eq('createdBy', userId))
+        .collect()
+    ).filter((b) => boardKindOf(b) === kind);
     if (mine.length >= MAX_BOARDS_PER_USER) {
       throw new Error(`Board limit reached (${MAX_BOARDS_PER_USER}) — delete an old one first`);
     }
@@ -59,6 +70,7 @@ export const save = mutation({
       board,
       updatedAt: Date.now(),
       forkedFrom: args.forkedFrom,
+      ...(kind === 'hex' ? { gameKind: 'hex' as const } : {}),
     });
     return { boardId };
   },
@@ -73,12 +85,12 @@ export const publish = mutation({
     if (!doc || doc.createdBy !== userId) throw new Error('Board not found');
 
     const authorName = args.authorName.trim();
-    if (authorName.length === 0 || authorName.length > NAME_MAX_LENGTH) {
-      throw new Error(`Author name must be 1–${NAME_MAX_LENGTH} characters`);
+    if (authorName.length === 0 || authorName.length > BOARD_NAME_MAX_LENGTH) {
+      throw new Error(`Author name must be 1–${BOARD_NAME_MAX_LENGTH} characters`);
     }
 
-    const { errors } = validateBoard(doc.board as BoardDef);
-    if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
+    const refusal = checkSavedBoard(boardKindOf(doc), doc.board);
+    if (refusal) throw new Error(refusal);
 
     await ctx.db.patch(args.boardId, { publishedAt: Date.now(), authorName });
   },
@@ -104,41 +116,48 @@ export const remove = mutation({
   },
 });
 
-/** The caller's boards (with defs for picker thumbnails), newest-edited first. */
+/**
+ * The caller's boards of one kind (with defs for picker thumbnails),
+ * newest-edited first. Classic rows carry width/height; hex rows don't.
+ */
 export const myBoards = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { gameKind: gameKindArg },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return [];
-    const boards = await ctx.db
-      .query('boards')
-      .withIndex('by_creator', (q) => q.eq('createdBy', userId))
-      .collect();
+    const kind = kindArg(args.gameKind);
+    const boards = (
+      await ctx.db
+        .query('boards')
+        .withIndex('by_creator', (q) => q.eq('createdBy', userId))
+        .collect()
+    ).filter((b) => boardKindOf(b) === kind);
     return boards
       .map((b) => {
-        const def = b.board as BoardDef;
-        return {
+        const common = {
           boardId: b._id,
           name: b.name,
-          width: def.width,
-          height: def.height,
           updatedAt: b.updatedAt,
           publishedAt: b.publishedAt ?? null,
-          board: def,
         };
+        if (kind === 'hex') return { ...common, board: b.board as HexBoardDef };
+        const def = b.board as BoardDef;
+        return { ...common, width: def.width, height: def.height, board: def };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
   },
 });
 
-/** Full BoardDef of one of the caller's own boards; null if missing/foreign. */
+/** Full def of one of the caller's own boards of this kind; null if missing/foreign/other kind. */
 export const get = query({
-  args: { boardId: v.id('boards') },
+  args: { boardId: v.id('boards'), gameKind: gameKindArg },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
     const board = await ctx.db.get(args.boardId);
-    if (!board || board.createdBy !== userId) return null;
+    if (!board || board.createdBy !== userId || boardKindOf(board) !== kindArg(args.gameKind)) {
+      return null;
+    }
     return {
       boardId: board._id,
       name: board.name,
@@ -148,16 +167,18 @@ export const get = query({
   },
 });
 
-/** Published boards for the gallery, newest-first. Signed-in only. */
+/** Published boards of one kind for the gallery, newest-first. Signed-in only. */
 export const gallery = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { gameKind: gameKindArg },
+  handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return [];
     const published = await ctx.db
       .query('boards')
       .withIndex('by_publishedAt', (q) => q.gt('publishedAt', 0))
       .order('desc')
+      // Before take(), so published hex courses never crowd classic boards out.
+      .filter((q) => q.eq(q.field('gameKind'), args.gameKind))
       .take(50);
     return published.map((b) => ({
       boardId: b._id,

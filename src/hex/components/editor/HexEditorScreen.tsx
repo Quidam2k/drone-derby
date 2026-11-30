@@ -1,11 +1,16 @@
 // Hedgerow Hustle course editor (#/hex/editor): toolbar on top, palette |
-// board | validation. The twin of the classic EditorScreen, minus the cloud
-// save: the draft lives in localStorage and "Test play" hands it to hot-seat.
+// board | validation. The twin of the classic EditorScreen: the draft lives
+// in localStorage and "Test play" hands it to hot-seat; with a backend,
+// "Save online" stores it in the `boards` table and #/hex/editor/<boardId>
+// reopens it (sign-in required, since boards are creator-only).
 
 import { useEffect, useRef, useState } from 'react';
 import type { HexBoardDef } from '../../engine';
 import { validateBoard } from '../../engine';
+import { convex } from '../../../services/convex';
 import { navigate } from '../../../services/route';
+import { SignInGate } from '../../../components/online/common';
+import { forgetHexBoardHydrated, HexCloudLoader, HexSaveOnlineButton } from './HexCloud';
 import { useHexGameStore } from '../../store/hexGameStore';
 import { MAX_SLAB, MIN_SLAB, requestTestPlay, useHexEditorStore } from '../../store/hexEditorStore';
 import { hexEditorKeyCommand } from './hexEditorHotkeys';
@@ -37,7 +42,7 @@ function Stepper({
   );
 }
 
-function HexEditorToolbar() {
+function HexEditorToolbar({ boardId }: { boardId?: string }) {
   const board = useHexEditorStore((s) => s.board);
   const validation = useHexEditorStore((s) => s.validation);
   const canUndo = useHexEditorStore((s) => s.historyIndex > 0);
@@ -158,6 +163,8 @@ function HexEditorToolbar() {
         />
       </span>
 
+      {convex && <HexSaveOnlineButton boardId={boardId} />}
+
       <button
         className="primary"
         onClick={testPlay}
@@ -206,7 +213,11 @@ function HexValidationPanel() {
   );
 }
 
-export function HexEditorScreen() {
+export function HexEditorScreen({ boardId }: { boardId?: string }) {
+  useEffect(() => {
+    if (boardId === undefined) forgetHexBoardHydrated();
+  }, [boardId]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const cmd = hexEditorKeyCommand({
@@ -229,9 +240,11 @@ export function HexEditorScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  return (
+  const cloud = convex !== null && boardId !== undefined;
+  const body = (
     <div className="screen editor-screen hex-editor-screen">
-      <HexEditorToolbar />
+      <HexEditorToolbar boardId={cloud ? boardId : undefined} />
+      {cloud && <HexCloudLoader boardId={boardId} />}
       <div className="editor-layout">
         <HexToolPalette />
         <HexEditorBoard />
@@ -239,4 +252,5 @@ export function HexEditorScreen() {
       </div>
     </div>
   );
+  return cloud ? <SignInGate>{body}</SignInGate> : body;
 }

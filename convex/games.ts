@@ -35,6 +35,7 @@ import {
   opsFor,
 } from '../src/online/gameKinds';
 import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
+import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -374,10 +375,13 @@ export const createGame = mutation({
     if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
       throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
     }
-    if (hexGame && (args.boardId || args.builtin || args.gridParts || args.flagPlacements)) {
-      // Saved boards, combined courses and movable flags are classic-only
-      // until the hex editor exists.
+    if (hexGame && (args.builtin || args.gridParts || args.flagPlacements)) {
+      // Built-in classic boards, combined courses and movable flags are
+      // Drone Derby's; a hex game plays a starter course or a saved one.
       throw new Error('Hedgerow Hustle plays on its own courses for now');
+    }
+    if (hexGame && args.boardId && args.hexCourse) {
+      throw new Error('Pick one of: a starter course or a saved course');
     }
     if (!hexGame && args.hexCourse) throw new Error('That course is a Hedgerow Hustle course');
 
@@ -387,7 +391,20 @@ export const createGame = mutation({
     // A hex game always stores its course; it is a HexBoardDef, kept apart
     // from the classic `board` so the classic paths below never see it.
     let hexBoard: unknown;
-    if (hexGame) {
+    if (hexGame && args.boardId) {
+      // A saved course: the caller's own, or anyone's published one.
+      const doc = await ctx.db.get(args.boardId);
+      if (
+        !doc ||
+        boardKindOf(doc) !== 'hex' ||
+        (doc.createdBy !== userId && doc.publishedAt === undefined)
+      ) {
+        throw new Error('Course not found');
+      }
+      const refusal = checkSavedBoard('hex', doc.board);
+      if (refusal) throw new Error(refusal);
+      hexBoard = doc.board;
+    } else if (hexGame) {
       const key = args.hexCourse ?? DEFAULT_HEX_COURSE;
       if (!Object.prototype.hasOwnProperty.call(HEX_COURSES, key)) {
         throw new Error(`Unknown course "${key}"`);
@@ -402,6 +419,7 @@ export const createGame = mutation({
       if (!doc || (doc.createdBy !== userId && doc.publishedAt === undefined)) {
         throw new Error('Board not found');
       }
+      if (boardKindOf(doc) === 'hex') throw new Error('That board is a Hedgerow Hustle course');
       board = doc.board as BoardDef;
       const { errors } = validateBoard(board);
       if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
@@ -469,6 +487,7 @@ export const createGame = mutation({
       {
         boardName,
         ...(hexGame ? { gameKind: 'hex' } : {}),
+        ...(hexGame && args.boardId ? { savedCourse: true } : {}),
         ...(args.builtin ? { builtin: args.builtin } : {}),
         ...(args.gridParts ? { gridParts: args.gridParts.map((r) => r.join('+')).join('/') } : {}),
         ...(args.flagPlacements ? { customFlags: args.flagPlacements.length } : {}),

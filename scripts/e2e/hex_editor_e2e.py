@@ -11,6 +11,12 @@ undo step), removes a hex and paints it back, and watches the validation panel
 go green. Test play must land on the hot-seat setup with the "Editor draft"
 card selected; a two-player race on it plays one full turn.
 
+--online (H5b-2) also needs dev Convex (`npx convex dev --once`, never prod): it
+saves a course online, reloads #/hex/editor/<id>, re-saves to the same id, checks
+the classic editor and myBoards never see it, picks it in hot-seat, creates an
+online game on it, and asks the server directly to refuse a classic game on it,
+a saved+starter course at once, and another player's use of the private course.
+
 HEADLESS ONLY - never opens a window. Screenshots land in screengrab/hex-editor/.
 Exits non-zero on the first failed step.
 """
@@ -18,6 +24,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import time
 
@@ -217,15 +224,179 @@ def run(browser, base: str, out: str) -> None:
     ctx.close()
 
 
+SAVED = {
+    "name": "E2E Saved Glade",
+    "cells": {"0,0": {"kind": "spawn", "n": 1}, "1,0": {"kind": "spawn", "n": 2},
+              "2,0": {"kind": "floor"}, "3,0": {"kind": "checkpoint", "n": 1}, "2,1": {"kind": "floor"}},
+    "walls": [],
+}
+
+
+def convex_url() -> str:
+    with open(".env.local", encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"\s*VITE_CONVEX_URL\s*=\s*(\S+)", line)
+            if m:
+                return m.group(1).strip("\"'")
+    fail("no VITE_CONVEX_URL in .env.local - run `npx convex dev --once` first")
+    return ""
+
+
+def call(page, url: str, kind: str, path: str, args: dict) -> dict:
+    """Ask the backend directly as this page's signed-in player (no UI in the way)."""
+    return page.evaluate(
+        """async ([url, kind, path, args]) => {
+          const key = Object.keys(localStorage).find((k) => k.startsWith('__convexAuthJWT'));
+          const res = await fetch(`${url}/api/${kind}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem(key)}` },
+            body: JSON.stringify({ path, args, format: 'json' }),
+          });
+          return await res.json();
+        }""",
+        [url, kind, path, args],
+    )
+
+
+def refused(res: dict, needle: str) -> bool:
+    return res.get("status") == "error" and needle in res.get("errorMessage", "")
+
+
+def run_online(browser, base: str, out: str, api: str) -> None:
+    """H5b-2: Save online, reopen at #/hex/editor/<id>, pick it in hot-seat and online."""
+    ctx = browser.new_context(viewport=VIEW)
+    page = ctx.new_page()
+    errors: list = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    page.goto(f"{base}?render=dom#/hex/editor")
+    page.evaluate("() => localStorage.clear()")
+    page.reload()
+    page.get_by_test_id("hex-import-file").set_input_files(
+        files=[{"name": "saved.hex.json", "mimeType": "application/json", "buffer": json.dumps(SAVED).encode()}])
+    page.get_by_test_id("validation-ok").wait_for(timeout=5000)
+
+    # First save signs in anonymously, mints an id and moves the URL.
+    page.get_by_test_id("hex-save-online").click()
+    page.wait_for_function("() => /^#\\/hex\\/editor\\/[a-z0-9]+$/.test(location.hash)", timeout=30000)
+    # (No "Saved" note to wait for: the new route remounts the editor, as in classic.)
+    board_id = page.evaluate("() => location.hash.split('/').pop()")
+    log(f"saved online as {board_id}")
+
+    # Reload with the local draft gone: the course comes back from the server.
+    page.evaluate(f"() => localStorage.removeItem('{DRAFT_KEY}')")
+    page.reload()
+    page.wait_for_function(
+        f"() => document.querySelector('[data-testid=board-name]')?.value === {json.dumps(SAVED['name'])}",
+        timeout=30000)
+    if len(draft(page)["cells"]) != len(SAVED["cells"]):
+        fail("the reloaded course does not match the saved one")
+    log("reload restored the course from the server")
+
+    # Edit and save again: same id, server copy updated.
+    renamed = SAVED["name"] + " II"
+    page.get_by_test_id("board-name").fill(renamed)
+    if page.get_by_test_id("hex-save-online").inner_text().strip() != "Save":
+        fail("a cloud course's button should read Save")
+    page.get_by_test_id("hex-save-online").click()
+    page.get_by_text("Saved ✓").wait_for(timeout=10000)
+    if page.evaluate("() => location.hash.split('/').pop()") != board_id:
+        fail("a second save moved to a new id")
+    got = call(page, api, "query", "boards:get", {"boardId": board_id, "gameKind": "hex"})["value"]
+    if not got or got["name"] != renamed:
+        fail(f"server copy after re-save: {got}")
+    mine_hex = call(page, api, "query", "boards:myBoards", {"gameKind": "hex"})["value"]
+    mine_classic = call(page, api, "query", "boards:myBoards", {})["value"]
+    if board_id not in [b["boardId"] for b in mine_hex] or board_id in [b["boardId"] for b in mine_classic]:
+        fail("the hex course is missing from myBoards(hex) or leaks into the classic list")
+    if call(page, api, "query", "boards:get", {"boardId": board_id})["value"] is not None:
+        fail("classic boards.get returned a hex course")
+    page.screenshot(path=os.path.join(out, "online-editor.png"))
+    log("re-save kept the id; kinds stay apart in myBoards/get")
+
+    # Off to the local draft, a different course in it, then back: the saved
+    # course must reload rather than show (and later save over it) the draft.
+    page.goto(f"{base}?render=dom#/hex/editor")
+    other_course = dict(SAVED, name="E2E Other Draft")
+    page.get_by_test_id("hex-import-file").set_input_files(
+        files=[{"name": "o.hex.json", "mimeType": "application/json", "buffer": json.dumps(other_course).encode()}])
+    page.wait_for_function("() => document.querySelector('[data-testid=board-name]')?.value === 'E2E Other Draft'")
+    page.go_back()
+    page.wait_for_function(
+        f"() => document.querySelector('[data-testid=board-name]')?.value === {json.dumps(renamed)}", timeout=30000)
+    log("back to the saved course reloads it over the other draft")
+
+    # The classic editor never opens it.
+    page.goto(f"{base}?render=dom#/editor/{board_id}")
+    page.get_by_text("wasn't found").wait_for(timeout=20000)
+    log("classic #/editor/<id> says not found")
+
+    # Hot-seat offers it as "mine".
+    page.goto(f"{base}?render=dom#/hex")
+    page.reload()
+    card = page.get_by_test_id(f"hex-course-custom:{board_id}")
+    card.wait_for(timeout=20000)
+    if "mine" not in card.inner_text():
+        fail("the saved course card has no 'mine' badge")
+    card.click()
+    if card.get_attribute("aria-checked") != "true":
+        fail("the saved course could not be picked in hot-seat")
+    log("hot-seat picker offers the saved course")
+
+    # Online: create a game on it from the lobby.
+    page.goto(f"{base}?render=dom#/")
+    page.get_by_test_id("lobby-name").fill("Ann")
+    page.get_by_test_id("game-kind-hex").click()
+    if page.get_by_test_id("hex-course-draft").count():
+        fail("the online create card offers the unsaved draft")
+    page.get_by_test_id(f"hex-course-custom:{board_id}").click()
+    page.get_by_test_id("hex-create-note").get_by_text(renamed).wait_for(timeout=5000)
+    page.get_by_test_id("create-game").click()
+    page.get_by_test_id("invite-code").wait_for(timeout=20000)
+    game_id = page.evaluate("() => location.hash.split('/').pop()")
+    game = call(page, api, "query", "games:game", {"gameId": game_id})["value"]
+    if game["board"]["name"] != renamed or game["gameKind"] != "hex":
+        fail(f"the online game is on {game['board']['name']!r} ({game['gameKind']})")
+    page.screenshot(path=os.path.join(out, "online-lobby.png"))
+    log("online game created on the saved course")
+
+    # The server keeps the kinds apart, asked directly.
+    classic = call(page, api, "mutation", "games:createGame", {"name": "Ann", "boardId": board_id})
+    if not refused(classic, "Hedgerow Hustle course"):
+        fail(f"classic createGame accepted a hex course: {classic}")
+    both = call(page, api, "mutation", "games:createGame",
+                {"name": "Ann", "gameKind": "hex", "boardId": board_id, "hexCourse": "ant-trails"})
+    if not refused(both, "Pick one"):
+        fail(f"createGame accepted a saved course AND a starter course: {both}")
+
+    # Someone else cannot play (or open) the private course.
+    other = browser.new_context(viewport=VIEW).new_page()
+    other.goto(f"{base}?render=dom#/")
+    other.get_by_test_id("guest-signin").click()
+    other.get_by_test_id("lobby-name").wait_for(timeout=20000)
+    theirs = call(other, api, "mutation", "games:createGame", {"name": "Bo", "gameKind": "hex", "boardId": board_id})
+    if not refused(theirs, "Course not found"):
+        fail(f"another player played a private hex course: {theirs}")
+    if call(other, api, "query", "boards:get", {"boardId": board_id, "gameKind": "hex"})["value"] is not None:
+        fail("another player could read a private hex course")
+    log("server refused: classic on a hex course, course+starter, someone else's private course")
+    if errors:
+        fail(f"page errors: {errors[:5]}")
+    ctx.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:5199/")
     ap.add_argument("--out", default="screengrab/hex-editor")
+    ap.add_argument("--online", action="store_true", help="also save online against DEV Convex (.env.local)")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--mute-audio"])
         run(browser, args.base, args.out)
+        if args.online:
+            run_online(browser, args.base, args.out, convex_url())
         browser.close()
     log("PASS")
     return 0
