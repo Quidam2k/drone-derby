@@ -1025,6 +1025,56 @@ button.quiet {
   flex-direction: column;
   gap: 0.6rem;
 }
+/* "New online game" takes the whole row (#16238): settings and the Create
+   button on the left, the board picker filling the rest, which scrolls on
+   its own instead of stretching the page. Phones stack it: settings, board,
+   then Create. */
+.lobby-create {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-areas:
+    'head board'
+    'ctrl board'
+    'go   board';
+  grid-template-rows: auto auto 1fr;
+  gap: 0.6rem 1.25rem;
+}
+.lobby-create-head {
+  grid-area: head;
+}
+.lobby-create-ctrl,
+.lobby-create-board,
+.lobby-create-go {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.lobby-create-ctrl {
+  grid-area: ctrl;
+}
+.lobby-create-board {
+  grid-area: board;
+}
+.lobby-create-go {
+  grid-area: go;
+}
+.lobby-create-board .board-picker {
+  max-height: min(62vh, 640px);
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+@media (max-width: 700px) {
+  .lobby-create {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'head' 'ctrl' 'board' 'go';
+    grid-template-rows: none;
+  }
+  .lobby-create-board .board-picker {
+    max-height: none;
+  }
+}
 .lobby-card h3 {
   margin: 0;
   font-size: 1rem;

@@ -184,81 +184,89 @@ function LobbyInner() {
       </header>
 
       <div className="lobby-actions">
-        <div className="lobby-card">
-          <h3>New online game</h3>
-          <div className="game-kind-switch" role="group" aria-label="Which game">
-            {GAME_KINDS.map((k) => (
-              <button
-                key={k.kind}
-                type="button"
-                className={gameKind === k.kind ? 'selected' : ''}
-                aria-pressed={gameKind === k.kind}
-                onClick={() => setGameKind(k.kind)}
-                data-testid={`game-kind-${k.kind}`}
-              >
-                {k.label}
-              </button>
-            ))}
+        {/* Full row, two columns (#16238): settings beside the board picker,
+            not one 7-screen column of thumbnails with three empty ones beside it. */}
+        <div className="lobby-card lobby-create">
+          <h3 className="lobby-create-head">New online game</h3>
+          <div className="lobby-create-ctrl">
+            <div className="game-kind-switch" role="group" aria-label="Which game">
+              {GAME_KINDS.map((k) => (
+                <button
+                  key={k.kind}
+                  type="button"
+                  className={gameKind === k.kind ? 'selected' : ''}
+                  aria-pressed={gameKind === k.kind}
+                  onClick={() => setGameKind(k.kind)}
+                  data-testid={`game-kind-${k.kind}`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <input
+              value={name}
+              placeholder="Your name (blank = Player 1)"
+              maxLength={16}
+              onChange={(e) => setName(e.target.value)}
+              data-testid="lobby-name"
+            />
           </div>
-          <input
-            value={name}
-            placeholder="Your name (blank = Player 1)"
-            maxLength={16}
-            onChange={(e) => setName(e.target.value)}
-            data-testid="lobby-name"
-          />
-          {gameKind === 'hex' ? (
-            <>
-              <HexCoursePicker
-                value={pickedHex}
-                onChange={setHexCourse}
-                extra={savedHexCourses}
-              />
-              <p className="lobby-card-note" data-testid="hex-create-note">
-                A woodland race on <strong>{hexCourseBoard.name}</strong> ·{' '}
-                {savedHex ? 'your own course.' : HEX_COURSE_INFO[hexCourseBoard.name]?.blurb} 2–6
-                players · everyone picks a racer in the game lobby.
+          <div className="lobby-create-board">
+            {gameKind === 'hex' ? (
+              <>
+                <HexCoursePicker
+                  value={pickedHex}
+                  onChange={setHexCourse}
+                  extra={savedHexCourses}
+                />
+                <p className="lobby-card-note" data-testid="hex-create-note">
+                  A woodland race on <strong>{hexCourseBoard.name}</strong> ·{' '}
+                  {savedHex ? 'your own course.' : HEX_COURSE_INFO[hexCourseBoard.name]?.blurb} 2–6
+                  players · everyone picks a racer in the game lobby.
+                </p>
+              </>
+            ) : (
+              <>
+                <BoardPicker
+                  options={boardOptions}
+                  value={course ? '' : board}
+                  onChange={(v) => {
+                    setBoard(v);
+                    setCourse(null); // picking a single board leaves "combine" mode
+                    setFlags(null); // custom flags are per-board
+                  }}
+                />
+                <CourseBuilder
+                  rows={course}
+                  onChange={(rows) => {
+                    setCourse(rows);
+                    setFlags(null);
+                  }}
+                />
+                {selectedBoard && (
+                  <FlagPlacer board={selectedBoard} placements={flags} onChange={setFlags} />
+                )}
+              </>
+            )}
+          </div>
+          <div className="lobby-create-go">
+            <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
+            <button
+              className="primary"
+              disabled={createReason !== null}
+              title={createReason ?? undefined}
+              aria-describedby={createReason ? 'create-reason' : undefined}
+              onClick={create}
+              data-testid="create-game"
+            >
+              Create game
+            </button>
+            {createReason && (
+              <p className="setup-hint" id="create-reason" data-testid="create-reason">
+                {createReason}
               </p>
-            </>
-          ) : (
-            <>
-              <BoardPicker
-                options={boardOptions}
-                value={course ? '' : board}
-                onChange={(v) => {
-                  setBoard(v);
-                  setCourse(null); // picking a single board leaves "combine" mode
-                  setFlags(null); // custom flags are per-board
-                }}
-              />
-              <CourseBuilder
-                rows={course}
-                onChange={(rows) => {
-                  setCourse(rows);
-                  setFlags(null);
-                }}
-              />
-              {selectedBoard && (
-                <FlagPlacer board={selectedBoard} placements={flags} onChange={setFlags} />
-              )}
-            </>
-          )}
-          <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
-          <button
-            className="primary"
-            disabled={createReason !== null}
-            title={createReason ?? undefined}
-            aria-describedby={createReason ? 'create-reason' : undefined}
-            onClick={create}
-            data-testid="create-game"
-          >
-            Create game
-          </button>
-          {createReason && (
-            <p className="setup-hint" id="create-reason" data-testid="create-reason">
-              {createReason}
-            </p>
-          )}
+            )}
+          </div>
         </div>
 
         <div className="lobby-card">
