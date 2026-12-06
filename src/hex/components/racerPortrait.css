@@ -1,0 +1,49 @@
+/* Hedgerow Hustle racer portraits (ask #7496). Imported by RacerPortrait.tsx,
+   so only the hex screens that show a portrait carry it. */
+
+.racer-portrait {
+  --size: 3.4rem;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  border: 3px solid rgba(232, 222, 196, 0.55);
+  background: radial-gradient(circle at 50% 38%, #9cc47a 0%, #5f8f4c 58%, #3b5e2f 100%);
+  box-shadow: inset 0 -6px 12px rgba(20, 32, 14, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.racer-portrait img {
+  width: 138%;
+  height: 138%;
+  object-fit: contain;
+  transform: translateY(4%);
+  pointer-events: none;
+}
+.racer-portrait-sm { --size: 1.9rem; border-width: 2px; }
+.racer-portrait-lg { --size: 7.5rem; border-width: 4px; }
+
+/* Pick cards: the portrait on the left, name / perk / flaw beside it. */
+.racer-card:has(> .racer-portrait) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.65rem;
+  align-items: center;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.racer-card > .racer-portrait { grid-row: 1 / span 3; }
+.racer-card:has(> .racer-portrait) > :not(.racer-portrait) { grid-column: 2; }
+.racer-card:not(.taken):hover { transform: translateY(-2px); }
+.racer-card.selected > .racer-portrait { border-color: var(--accent); }
+
+/* Player strip and game over: a small roundel before the name. */
+.player-name .racer-portrait,
+.gameover-stat-row .racer-portrait { margin-right: 0.15rem; }
+.player-name { display: flex; align-items: center; gap: 0.35rem; }
+
+.gameover-winner-portrait {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.4rem;
+}

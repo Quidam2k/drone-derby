@@ -9,6 +9,7 @@ import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../eng
 import type { HexVisual } from './hexVisualState';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../../components/ReasonButton';
+import { RacerPortrait } from './RacerPortrait';
 
 const MIN_PLAYERS = 2;
 
@@ -198,6 +199,7 @@ export function RacerRoster({
             onClick={() => onPick(r.id)}
             data-testid={`racer-pick-${r.id}`}
           >
+            <RacerPortrait species={r.id} seat={owner} />
             <span className="racer-card-name">
               {owner !== -1 && (
                 <span className="player-swatch" style={{ background: `var(--player-${owner})` }} />
@@ -240,6 +242,7 @@ export function HexPlayerStrip({
           >
             <div className="player-name">
               <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+              <RacerPortrait species={r.species} seat={seat} size="sm" />
               {r.player}
               {def && <span className="player-racer"> · {def.name}</span>}
               {r.eliminated && <span className="player-out"> — out</span>}
@@ -288,6 +291,15 @@ export function HexGameOver({
   const winnerDef = racerDef(winner?.species);
   return (
     <div className="screen center-screen gameover-screen">
+      {winner?.species && (
+        <div className="gameover-winner-portrait">
+          <RacerPortrait
+            species={winner.species}
+            seat={game.racers.indexOf(winner)}
+            size="lg"
+          />
+        </div>
+      )}
       <h1 data-testid="hex-winner">
         {game.winner
           ? `🏆 ${game.winner}${winnerDef ? ` the ${winnerDef.name}` : ''} wins!`
@@ -300,6 +312,7 @@ export function HexGameOver({
           return (
             <div key={r.player} className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}`}>
               <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+              <RacerPortrait species={r.species} seat={seat} size="sm" />
               <span className="gameover-stat-name">
                 {r.player}
                 {def ? ` · ${def.name}` : ''}
