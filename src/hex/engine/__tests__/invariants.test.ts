@@ -210,7 +210,9 @@ describe('hex engine invariants with damage and locked registers', () => {
   });
 });
 
-describe('hex engine invariants (fuzz)', () => {
+// CPU-bound and deterministic: it passes alone in ~2 s, but under the full
+// suite's parallel load the 150-game case brushed the 5 s default (#16238).
+describe('hex engine invariants (fuzz)', { timeout: 30_000 }, () => {
   it('holds across 150 random 3-player games on First Meadow', () => {
     const tally = fuzz(FIRST_MEADOW, ['alice', 'bob', 'carol'], 150, 40);
     // The fuzz must actually reach the interesting machinery, or it proves nothing.
