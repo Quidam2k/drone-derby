@@ -125,6 +125,14 @@ function LobbyInner() {
       ? courseBoard.board
       : undefined
     : boardOptions.find((o) => o.value === board)?.board;
+  // Why "Create game" is greyed out, said on screen (#16235); null = it isn't.
+  const createReason = busy
+    ? 'Creating your game…'
+    : gameKind === 'classic' && course !== null && !selectedBoard
+      ? 'That combination of boards does not fit together. Change the combined course or pick a single board.'
+      : gameKind === 'classic' && flags?.length === 0
+        ? 'Place at least one flag, or reset to the board’s own flags.'
+        : null;
 
   const create = () => {
     setBusy(true);
@@ -194,7 +202,7 @@ function LobbyInner() {
           </div>
           <input
             value={name}
-            placeholder="Your name"
+            placeholder="Your name (blank = Player 1)"
             maxLength={16}
             onChange={(e) => setName(e.target.value)}
             data-testid="lobby-name"
@@ -238,16 +246,19 @@ function LobbyInner() {
           <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
           <button
             className="primary"
-            disabled={
-              busy ||
-              name.trim().length === 0 ||
-              (gameKind === 'classic' && (flags?.length === 0 || (course !== null && !selectedBoard)))
-            }
+            disabled={createReason !== null}
+            title={createReason ?? undefined}
+            aria-describedby={createReason ? 'create-reason' : undefined}
             onClick={create}
             data-testid="create-game"
           >
             Create game
           </button>
+          {createReason && (
+            <p className="setup-hint" id="create-reason" data-testid="create-reason">
+              {createReason}
+            </p>
+          )}
         </div>
 
         <div className="lobby-card">

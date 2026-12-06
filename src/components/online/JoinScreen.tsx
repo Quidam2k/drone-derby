@@ -8,6 +8,7 @@ import { api } from '../../../convex/_generated/api';
 import { markCouchGame } from '../../services/couchGames';
 import { navigate } from '../../services/route';
 import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
+import { defaultPlayerName } from '../../online/playerNames';
 
 /** `couch`: arrived through the TV's QR, so this phone is a controller for this game. */
 export function JoinScreen({ code, couch = false }: { code: string; couch?: boolean }) {
@@ -85,23 +86,25 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
         <>
           <input
             value={name}
-            placeholder="Your name"
+            placeholder={`Your name (blank = ${defaultPlayerName(info.playerNames.length)})`}
             maxLength={16}
             autoFocus
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && name.trim() && !busy) join();
+              if (e.key === 'Enter' && !busy) join();
             }}
             data-testid="join-name"
           />
           <button
             className="primary big"
-            disabled={busy || name.trim().length === 0}
+            disabled={busy}
+            title={busy ? 'Joining…' : undefined}
             onClick={join}
             data-testid="join-game"
           >
             Join game
           </button>
+          {busy && <p className="setup-hint">Joining…</p>}
           {error && <p className="error-note">{error}</p>}
           {info.gameKind === 'hex' ? (
             <p className="setup-hint">Hedgerow Hustle — you pick your racer after joining.</p>

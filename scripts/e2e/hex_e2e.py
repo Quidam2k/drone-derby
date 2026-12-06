@@ -148,7 +148,8 @@ def rig_win(page) -> None:
 COURSE_NAMES = {"first-meadow": "First Meadow", "ant-trails": "Ant Trails", "millpond": "Millpond"}
 
 
-def run(browser, base: str, renderer: str, players: int, turns: int, out: str, course: str) -> None:
+def run(browser, base: str, renderer: str, players: int, turns: int, out: str, course: str,
+        blank_names: bool = False) -> None:
     tag = renderer if course == "first-meadow" else f"{course}-{renderer}"
     ctx = browser.new_context(viewport=VIEW)
     page = ctx.new_page()
@@ -167,7 +168,10 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str, c
     for i in range(players):
         if i >= 2:
             page.get_by_test_id("add-player").click()
-        page.get_by_test_id(f"name-{i}").fill(f"P{i + 1}")
+        # --blank-names: leave every box empty; each seat plays as "Player N" (#16232).
+        if not blank_names:
+            page.get_by_test_id(f"name-{i}").fill(f"P{i + 1}")
+    first = "Player 1" if blank_names else "P1"
     # Racer pick: seat 0 takes the Hare; nobody else may; the rest are dealt at random.
     if not page.get_by_test_id("start-game").is_disabled():
         fail(f"[{renderer}] the race can start before anyone picked a racer")
@@ -186,7 +190,7 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str, c
     species = [r.get("species") for r in saved(page)["game"]["racers"]]
     if species[0] != "hare" or None in species or len(set(species)) != players:
         fail(f"[{renderer}] racers in the saved game are {species}; want the Hare first, all different")
-    hand0 = len(saved(page)["game"]["hands"]["P1"])
+    hand0 = len(saved(page)["game"]["hands"][first])
     if hand0 != 8:
         fail(f"[{renderer}] the Hare holds {hand0} cards, want 8")
     log(f"[{renderer}] game started on {board_name}, {players} players: {', '.join(species)}")
@@ -220,8 +224,8 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str, c
     page.screenshot(path=os.path.join(out, f"{tag}-win-replay.png"))
     page.get_by_test_id("replay-continue").click()
     winner = page.get_by_test_id("hex-winner").inner_text(timeout=15000)
-    if "P1 the Hare wins" not in winner:
-        fail(f"[{renderer}] expected P1 to win, game-over screen says: {winner!r}")
+    if f"{first} the Hare wins" not in winner:
+        fail(f"[{renderer}] expected {first} to win, game-over screen says: {winner!r}")
     page.screenshot(path=os.path.join(out, f"{tag}-gameover.png"))
     log(f"[{renderer}] {winner}")
     if errors:
@@ -236,6 +240,7 @@ def main() -> int:
     ap.add_argument("--turns", type=int, default=2)
     ap.add_argument("--renderers", default="dom,3d")
     ap.add_argument("--out", default="screengrab/hex")
+    ap.add_argument("--blank-names", action="store_true", help="type no names; seats play as Player N")
     ap.add_argument("--course", default="first-meadow", choices=sorted(COURSE_NAMES))
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -246,7 +251,7 @@ def main() -> int:
             args=["--mute-audio", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
         )
         for renderer in [r for r in args.renderers.split(",") if r]:
-            run(browser, args.base, renderer, args.players, args.turns, args.out, args.course)
+            run(browser, args.base, renderer, args.players, args.turns, args.out, args.course, args.blank_names)
         browser.close()
     log("PASS")
     return 0

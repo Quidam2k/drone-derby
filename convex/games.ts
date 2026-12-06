@@ -36,6 +36,7 @@ import {
 } from '../src/online/gameKinds';
 import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
 import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
+import { freeDefaultName } from '../src/online/playerNames';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -160,11 +161,16 @@ function waitingOnNames(
     .map((p) => p.name);
 }
 
-function cleanName(raw: string): string {
+/**
+ * A typed name, trimmed; a blank one plays as its seat's "Player N" (the
+ * next free one if somebody typed that), so an empty name box never blocks
+ * creating or joining. The result is stored on the player row, so it stays
+ * the same for the whole game.
+ */
+function cleanName(raw: string, seat: number, taken: readonly string[] = []): string {
   const name = raw.trim();
-  if (name.length === 0 || name.length > 16) {
-    throw new Error('Name must be 1–16 characters');
-  }
+  if (name.length === 0) return freeDefaultName(seat, taken);
+  if (name.length > 16) throw new Error('Name must be 1–16 characters');
   return name;
 }
 
@@ -370,7 +376,7 @@ export const createGame = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
-    const name = cleanName(args.name);
+    const name = cleanName(args.name, 0);
     const hexGame = args.gameKind === 'hex';
     if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
       throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
@@ -520,7 +526,11 @@ export const joinGame = mutation({
       throw new Error(`That game is full — ${game.boardName} fits ${seats} players`);
     }
 
-    const name = cleanName(args.name);
+    const name = cleanName(
+      args.name,
+      players.length,
+      players.map((p) => p.name),
+    );
     if (players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
       throw new Error(`The name "${name}" is taken in this game`);
     }

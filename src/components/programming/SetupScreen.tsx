@@ -4,6 +4,7 @@ import { applyFlagPlacements, BUILTIN_BOARDS } from '../../engine';
 import { BoardPicker, type BoardOption } from '../board/BoardThumb';
 import { CourseBuilder, tryBuildCourse, type CourseRows } from '../board/CourseBuilder';
 import { FlagPlacer } from '../board/FlagPlacer';
+import { defaultPlayerName } from '../../online/playerNames';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 6; // #7127; the board's dock count caps it below
@@ -40,9 +41,18 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
     : MAX_PLAYERS;
   const tooMany = names.length > seats;
 
-  const trimmed = names.map((n) => n.trim());
-  const valid =
-    trimmed.every((n) => n.length > 0) && new Set(trimmed).size === trimmed.length;
+  // A blank box plays as the "Player N" its placeholder shows.
+  const trimmed = names.map((n, i) => n.trim() || defaultPlayerName(i));
+  const valid = new Set(trimmed).size === trimmed.length;
+  const startReason = !valid
+    ? 'Two players have the same name. Give each player a different one.'
+    : !baseBoard
+      ? 'That combination of boards does not fit together. Change the combined course or pick a single board.'
+      : flags?.length === 0
+        ? 'Place at least one flag, or reset to the board’s own flags.'
+        : tooMany
+          ? `This board seats ${seats}. Pick a board with more docks (Hot Zone, The Gauntlet…) or remove a player.`
+          : null;
 
   return (
     <div className="screen center-screen setup-screen">
@@ -60,7 +70,7 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
             <span className="player-swatch" style={{ background: `var(--player-${i})` }} />
             <input
               value={name}
-              placeholder={`Player ${i + 1}`}
+              placeholder={defaultPlayerName(i)}
               maxLength={16}
               onChange={(e) =>
                 setNames(names.map((n, j) => (j === i ? e.target.value : n)))
@@ -106,20 +116,18 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
 
       <button
         className="primary big"
-        disabled={!valid || !baseBoard || flags?.length === 0 || tooMany}
+        disabled={startReason !== null}
+        title={startReason ?? undefined}
+        aria-describedby={startReason ? 'setup-start-reason' : undefined}
         onClick={() => baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard)}
         data-testid="start-game"
       >
         Start game
       </button>
-      {tooMany && (
-        <p className="setup-hint" data-testid="too-many-players">
-          This board seats {seats}. Pick a board with more docks (Hot Zone, The Gauntlet…) or
-          remove a player.
+      {startReason && (
+        <p className="setup-hint" id="setup-start-reason" data-testid="start-reason">
+          {startReason}
         </p>
-      )}
-      {!valid && trimmed.some((n) => n.length > 0) && (
-        <p className="setup-hint">Everyone needs a unique, non-empty name.</p>
       )}
     </div>
   );

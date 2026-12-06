@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import type { GameState, HexBoardDef, RacerId } from '../engine';
 import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../engine';
 import type { HexVisual } from './hexVisualState';
+import { defaultPlayerName } from '../../online/playerNames';
 
 const MIN_PLAYERS = 2;
 
@@ -45,9 +46,15 @@ export function HexSetup({
   // One seat per spawn on the board: a course with fewer spawns trims the rest.
   const maxSeats = Object.values(board.cells).filter((t) => t.kind === 'spawn').length;
   const seats = allSeats.slice(0, Math.max(MIN_PLAYERS, maxSeats));
-  const trimmed = seats.map((s) => s.name.trim());
-  const namesOk = trimmed.every((n) => n.length > 0) && new Set(trimmed).size === trimmed.length;
+  // A blank box plays as the "Player N" its placeholder shows.
+  const trimmed = seats.map((s, i) => s.name.trim() || defaultPlayerName(i));
+  const namesOk = new Set(trimmed).size === trimmed.length;
   const allPicked = seats.every((s) => s.racer !== null);
+  const startReason = !namesOk
+    ? 'Two players have the same name. Give each player a different one.'
+    : !allPicked
+      ? 'Everyone needs a racer. Pick one for each player, or tap “Surprise me”.'
+      : null;
   const active = Math.min(picking, seats.length - 1);
 
   const patch = (i: number, p: Partial<Seat>) =>
@@ -84,7 +91,7 @@ export function HexSetup({
               <span className="player-swatch" style={{ background: `var(--player-${i})` }} />
               <input
                 value={seat.name}
-                placeholder={`Player ${i + 1}`}
+                placeholder={defaultPlayerName(i)}
                 maxLength={16}
                 onChange={(e) => patch(i, { name: e.target.value })}
                 data-testid={`name-${i}`}
@@ -138,23 +145,29 @@ export function HexSetup({
       />
 
       <div className="hex-setup-actions">
-        <button disabled={allPicked} onClick={surprise} data-testid="surprise-me">
+        <button
+          disabled={allPicked}
+          title={allPicked ? 'Everyone already has a racer.' : undefined}
+          onClick={surprise}
+          data-testid="surprise-me"
+        >
           Surprise me
         </button>
         <button
           className="primary big"
-          disabled={!namesOk || !allPicked}
+          disabled={startReason !== null}
+          title={startReason ?? undefined}
+          aria-describedby={startReason ? 'hex-start-reason' : undefined}
           onClick={() => onStart(trimmed, seats.map((s) => s.racer!))}
           data-testid="start-game"
         >
           Start race
         </button>
       </div>
-      {!namesOk && trimmed.some((n) => n.length > 0) && (
-        <p className="setup-hint">Everyone needs a unique, non-empty name.</p>
-      )}
-      {namesOk && !allPicked && (
-        <p className="setup-hint">Everyone needs a racer — or tap “Surprise me”.</p>
+      {startReason && (
+        <p className="setup-hint" id="hex-start-reason" data-testid="start-reason">
+          {startReason}
+        </p>
       )}
     </div>
   );
