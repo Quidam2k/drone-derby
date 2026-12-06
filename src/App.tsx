@@ -14,6 +14,7 @@ import { RulesScreen } from './components/rules/RulesScreen';
 import { TvScreen } from './components/tv/TvScreen';
 import { HexHotSeat } from './hex/components/HexHotSeat';
 import { HexEditorScreen } from './hex/components/editor/HexEditorScreen';
+import { ReasonButton } from './components/ReasonButton';
 
 /** Catches render-time errors (e.g. a malformed game id in the hash). */
 class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -101,9 +102,14 @@ function BugButton() {
               <button type="button" onClick={() => setOpen(false)}>
                 Cancel
               </button>
-              <button type="button" className="primary" disabled={!text.trim()} onClick={submit}>
+              <ReasonButton
+                type="button"
+                className="primary"
+                disabledReason={text.trim() ? null : 'Write a note first.'}
+                onClick={submit}
+              >
                 Send note
-              </button>
+              </ReasonButton>
             </div>
           </div>
         </div>

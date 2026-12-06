@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { useConvexAuth } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
+import { ReasonButton } from '../ReasonButton';
 
 const NAME_KEY = 'droneDerby.name';
 
@@ -52,9 +53,9 @@ export function SignInGate({ children }: { children: ReactNode }) {
     <div className="screen center-screen">
       <h1 className="title brand">Drone Derby</h1>
       <p className="subtitle">Program your robot. Survive the factory. Beat your friends.</p>
-      <button
+      <ReasonButton
         className="primary big"
-        disabled={busy}
+        disabledReason={busy ? 'Signing in…' : null}
         data-testid="guest-signin"
         onClick={() => {
           setBusy(true);
@@ -66,7 +67,7 @@ export function SignInGate({ children }: { children: ReactNode }) {
         }}
       >
         Play as guest
-      </button>
+      </ReasonButton>
       <p className="setup-hint">
         Guest games live on this device. Email &amp; Google sign-in are coming soon.
       </p>

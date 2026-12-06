@@ -98,6 +98,21 @@ Run `npm run typecheck` and `npm test` before committing.
   registers = 84 total (one shared deck, board-game rule), every turn; all
   card ids globally unique.
 
+## UI rules (baseline, #16235 — tested, keep them true)
+
+- **A greyed-out button always says why.** Every button that can be disabled
+  is a `ReasonButton` (`src/components/ReasonButton.tsx`) with
+  `disabledReason={string | null}`: it sets the hover title AND renders the
+  reason as visible text under or beside the button, because phones can't
+  hover. Pass `reasonShown` only when the reason is already on screen right
+  there (🔒 on a locked register, a taken racer's colour, the editor's "Fix
+  before playing" list). `src/components/disabledReasons.test.ts` fails on any
+  raw `<button disabled=…>` in `src/**/*.tsx`, and on an empty reason.
+- **A blank name never blocks a game.** A name box's grey `Player N`
+  placeholder is what the seat plays as (`src/online/playerNames.ts`, used by
+  both hot-seat setups and Convex `createGame`/`joinGame`), so the defaults
+  work with zero typing.
+
 ## Inbox (#6448)
 
 Asks and FYIs filed for this project land in `inbox/` at the project root, one markdown file each. **At the start of every session, list `inbox/*.md` and read any file there.** Act on it, then move the file to `inbox/done/`; never delete one.

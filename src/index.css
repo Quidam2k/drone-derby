@@ -1075,6 +1075,15 @@ button.quiet {
     max-height: none;
   }
 }
+/* Why a ReasonButton is greyed out, in words (#16235): phones can't hover. */
+.disabled-reason {
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--muted, #8b93a7);
+}
+.editor-toolbar .disabled-reason {
+  align-self: center;
+}
 .lobby-card h3 {
   margin: 0;
   font-size: 1rem;

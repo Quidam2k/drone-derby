@@ -13,6 +13,7 @@ import { HighlightReel } from './HighlightReel';
 import { pickBeats } from './reelMath';
 import { tauntWindows, visibleTaunts } from './taunts';
 import { initialVisual, visualAt } from './visualState';
+import { ReasonButton } from '../ReasonButton';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -213,9 +214,13 @@ export function ReplayPlayer({
             ★ Highlights
           </button>
         )}
-        <button className="primary continue-btn" disabled={!atEnd} onClick={onDone}>
+        <ReasonButton
+          className="primary continue-btn"
+          disabledReason={atEnd ? null : 'The replay is still playing. Skip to the end to continue.'}
+          onClick={onDone}
+        >
           Continue
-        </button>
+        </ReasonButton>
       </div>
     </div>
   );

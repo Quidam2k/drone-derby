@@ -16,6 +16,7 @@ import { MAX_SLAB, MIN_SLAB, requestTestPlay, useHexEditorStore } from '../../st
 import { hexEditorKeyCommand } from './hexEditorHotkeys';
 import { HexToolPalette } from './HexToolPalette';
 import { HexEditorBoard } from './HexEditorBoard';
+import { ReasonButton } from '../../../components/ReasonButton';
 
 function Stepper({
   label,
@@ -29,15 +30,21 @@ function Stepper({
   return (
     <span className="size-stepper">
       {label}
-      <button onClick={() => onChange(value - 1)} disabled={value <= MIN_SLAB}>
+      <ReasonButton
+        onClick={() => onChange(value - 1)}
+        disabledReason={value <= MIN_SLAB ? `${MIN_SLAB} is the smallest` : null}
+      >
         −
-      </button>
+      </ReasonButton>
       <span className="size-value" data-testid={`size-${label}`}>
         {value}
       </span>
-      <button onClick={() => onChange(value + 1)} disabled={value >= MAX_SLAB}>
+      <ReasonButton
+        onClick={() => onChange(value + 1)}
+        disabledReason={value >= MAX_SLAB ? `${MAX_SLAB} is the largest` : null}
+      >
         +
-      </button>
+      </ReasonButton>
     </span>
   );
 }
@@ -138,12 +145,22 @@ function HexEditorToolbar({ boardId }: { boardId?: string }) {
       </button>
 
       <span className="toolbar-group">
-        <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" data-testid="hex-undo">
+        <ReasonButton
+          onClick={undo}
+          disabledReason={canUndo ? null : 'Nothing to undo'}
+          title="Undo (Ctrl+Z)"
+          data-testid="hex-undo"
+        >
           ↶
-        </button>
-        <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)" data-testid="hex-redo">
+        </ReasonButton>
+        <ReasonButton
+          onClick={redo}
+          disabledReason={canRedo ? null : 'Nothing to redo'}
+          title="Redo (Ctrl+Y)"
+          data-testid="hex-redo"
+        >
           ↷
-        </button>
+        </ReasonButton>
       </span>
 
       <span className="toolbar-group">
@@ -165,15 +182,16 @@ function HexEditorToolbar({ boardId }: { boardId?: string }) {
 
       {convex && <HexSaveOnlineButton boardId={boardId} />}
 
-      <button
+      <ReasonButton
         className="primary"
         onClick={testPlay}
-        disabled={hasErrors}
-        title={hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : 'Race this course hot-seat'}
+        disabledReason={hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : null}
+        reasonShown /* listed under "Fix before playing" */
+        title="Race this course hot-seat"
         data-testid="hex-test-play"
       >
         ▶ Test play
-      </button>
+      </ReasonButton>
 
       {importError && <span className="error-note">{importError}</span>}
     </div>

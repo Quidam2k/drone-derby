@@ -26,6 +26,7 @@ import { HistoryBrowser } from './HistoryBrowser';
 import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
+import { ReasonButton } from '../ReasonButton';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -259,9 +260,11 @@ function GameLobby({ g }: { g: GameView }) {
       <ControllerToggle gameId={g.gameId} />
 
       {g.isHost ? (
-        <button
+        <ReasonButton
           className="primary big"
-          disabled={g.players.length < 2}
+          disabledReason={
+            g.players.length < 2 ? 'Needs a second player. Share the invite code.' : null
+          }
           data-testid="start-online-game"
           onClick={() => {
             setError(null);
@@ -271,7 +274,7 @@ function GameLobby({ g }: { g: GameView }) {
           }}
         >
           {g.players.length < 2 ? 'Waiting for players…' : 'Start game'}
-        </button>
+        </ReasonButton>
       ) : (
         <p className="setup-hint">Waiting for {g.players.find((p) => p.isHost)?.name} to start…</p>
       )}
@@ -329,14 +332,14 @@ export function NudgeButton({ g }: { g: GameView }) {
 
   return (
     <span className="nudge-box">
-      <button
+      <ReasonButton
         className="quiet"
-        disabled={coolingDown}
-        title={
+        disabledReason={
           coolingDown
             ? `One nudge per 12h — next at ${new Date(g.nudgeAvailableAt).toLocaleString()}`
-            : 'Send a push notification to the players you are waiting on'
+            : null
         }
+        title="Send a push notification to the players you are waiting on"
         data-testid="nudge-button"
         onClick={() => {
           setNote(null);
@@ -346,7 +349,7 @@ export function NudgeButton({ g }: { g: GameView }) {
         }}
       >
         👉 Nudge {coolingDown ? '(sent)' : ''}
-      </button>
+      </ReasonButton>
       {note && <span className="nudge-note">{note}</span>}
     </span>
   );

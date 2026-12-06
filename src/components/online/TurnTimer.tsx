@@ -55,11 +55,9 @@ export function timerLabel(ms: number): string {
 export function TimerPicker({
   value,
   onChange,
-  disabled,
 }: {
   value: number | null;
   onChange: (ms: number | null) => void;
-  disabled?: boolean;
 }) {
   return (
     <div className="timer-picker" data-testid="timer-picker">
@@ -69,7 +67,6 @@ export function TimerPicker({
           key={o.label}
           type="button"
           className={value === o.ms ? 'selected' : ''}
-          disabled={disabled}
           onClick={() => onChange(o.ms)}
           data-testid={`timer-${o.ms ?? 'off'}`}
         >

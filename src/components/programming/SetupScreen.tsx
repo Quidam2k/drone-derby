@@ -5,6 +5,7 @@ import { BoardPicker, type BoardOption } from '../board/BoardThumb';
 import { CourseBuilder, tryBuildCourse, type CourseRows } from '../board/CourseBuilder';
 import { FlagPlacer } from '../board/FlagPlacer';
 import { defaultPlayerName } from '../../online/playerNames';
+import { ReasonButton } from '../ReasonButton';
 
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 6; // #7127; the board's dock count caps it below
@@ -114,21 +115,14 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
       />
       {baseBoard && <FlagPlacer board={baseBoard} placements={flags} onChange={setFlags} />}
 
-      <button
+      <ReasonButton
         className="primary big"
-        disabled={startReason !== null}
-        title={startReason ?? undefined}
-        aria-describedby={startReason ? 'setup-start-reason' : undefined}
+        disabledReason={startReason}
         onClick={() => baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard)}
         data-testid="start-game"
       >
         Start game
-      </button>
-      {startReason && (
-        <p className="setup-hint" id="setup-start-reason" data-testid="start-reason">
-          {startReason}
-        </p>
-      )}
+      </ReasonButton>
     </div>
   );
 }

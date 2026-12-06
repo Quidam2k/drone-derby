@@ -22,6 +22,7 @@ import { DEFAULT_HEX_COURSE, HEX_COURSES, type GameKind } from '../../online/gam
 import { HEX_COURSE_INFO } from '../../hex/engine';
 import { HexCoursePicker } from '../../hex/components/HexCoursePicker';
 import { customCourseId, savedCourseOptions } from '../../hex/components/savedCourses';
+import { ReasonButton } from '../ReasonButton';
 
 const GAME_KINDS: { kind: GameKind; label: string }[] = [
   { kind: 'classic', label: 'Drone Derby' },
@@ -251,21 +252,14 @@ function LobbyInner() {
           </div>
           <div className="lobby-create-go">
             <TimerPicker value={turnTimerMs} onChange={setTurnTimerMs} />
-            <button
+            <ReasonButton
               className="primary"
-              disabled={createReason !== null}
-              title={createReason ?? undefined}
-              aria-describedby={createReason ? 'create-reason' : undefined}
+              disabledReason={createReason}
               onClick={create}
               data-testid="create-game"
             >
               Create game
-            </button>
-            {createReason && (
-              <p className="setup-hint" id="create-reason" data-testid="create-reason">
-                {createReason}
-              </p>
-            )}
+            </ReasonButton>
           </div>
         </div>
 
@@ -281,13 +275,13 @@ function LobbyInner() {
               if (e.key === 'Enter' && code.trim()) navigate(`#/join/${code.trim().toLowerCase()}`);
             }}
           />
-          <button
-            disabled={code.trim().length === 0}
+          <ReasonButton
+            disabledReason={code.trim() ? null : 'Type the invite code first.'}
             onClick={() => navigate(`#/join/${code.trim().toLowerCase()}`)}
             data-testid="join-code-go"
           >
             Join
-          </button>
+          </ReasonButton>
         </div>
 
         <div className="lobby-card">
@@ -303,13 +297,13 @@ function LobbyInner() {
               if (e.key === 'Enter' && tvCode.trim()) navigate(`#/tv/${tvCode.trim().toLowerCase()}`);
             }}
           />
-          <button
-            disabled={tvCode.trim().length === 0}
+          <ReasonButton
+            disabledReason={tvCode.trim() ? null : 'Type the invite code first.'}
             onClick={() => navigate(`#/tv/${tvCode.trim().toLowerCase()}`)}
             data-testid="tv-code-go"
           >
             📺 Watch
-          </button>
+          </ReasonButton>
         </div>
 
         <div className="lobby-card">

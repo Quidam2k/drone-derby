@@ -15,6 +15,7 @@ import {
 import { HexBoard3D } from './HexBoard3D';
 import { HexBoardSvg } from './HexBoardSvg';
 import type { HexBoardProps } from './hexBoardShared';
+import { ReasonButton } from '../../components/ReasonButton';
 
 const OVERRIDE = typeof window === 'undefined' ? null : parseRenderOverride(window.location.href);
 
@@ -67,18 +68,18 @@ export function HexBoardView(props: HexBoardProps) {
           {CHOICES.map((c) => {
             const blocked = c.renderer === '3d' && reason !== null;
             return (
-              <button
+              <ReasonButton
                 key={c.renderer}
                 type="button"
                 className={renderer === c.renderer ? 'selected' : ''}
                 aria-pressed={renderer === c.renderer}
-                disabled={blocked}
-                title={blocked ? reason : c.title}
+                disabledReason={blocked ? reason : null}
+                title={c.title}
                 data-testid={`renderer-${c.renderer}`}
                 onClick={() => setView({ renderer: c.renderer })}
               >
                 {c.label}
-              </button>
+              </ReasonButton>
             );
           })}
         </div>

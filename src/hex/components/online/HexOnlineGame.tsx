@@ -30,6 +30,7 @@ import { HexProgrammingView } from '../HexProgrammingView';
 import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip, RacerRoster } from '../HexScreens';
 import { initialVisual } from '../hexVisualState';
+import { ReasonButton } from '../../../components/ReasonButton';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -262,9 +263,11 @@ function HexGameLobby({ g }: { g: GameView }) {
 
       {g.isHost ? (
         <>
-          <button
+          <ReasonButton
             className="primary big"
-            disabled={g.players.length < 2}
+            disabledReason={
+              g.players.length < 2 ? 'Needs a second player. Share the invite code.' : null
+            }
             data-testid="start-online-game"
             onClick={() => {
               setError(null);
@@ -272,7 +275,7 @@ function HexGameLobby({ g }: { g: GameView }) {
             }}
           >
             {g.players.length < 2 ? 'Waiting for players…' : 'Start race'}
-          </button>
+          </ReasonButton>
           {g.players.length >= 2 && unpicked > 0 && (
             <p className="setup-hint" data-testid="unpicked-note">
               {unpicked === 1 ? '1 player has' : `${unpicked} players have`} no racer yet — they

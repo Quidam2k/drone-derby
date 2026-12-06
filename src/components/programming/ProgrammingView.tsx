@@ -14,6 +14,7 @@ import { PlayerStrip } from '../board/PlayerStrip';
 import { CARD_GLYPH, CARD_LABEL } from '../cards';
 import { initialVisual } from '../replay/visualState';
 import { ghostMarks } from '../board/ghosts';
+import { ReasonButton } from '../ReasonButton';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -256,16 +257,17 @@ export function ProgrammingView({
           const isLocked = locked(i + 1);
           const held = isLocked ? robot.lockedRegisters[i] : slot;
           return (
-            <button
+            <ReasonButton
               key={i}
               className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
               onClick={() => placeIn(i)}
-              disabled={isLocked}
+              disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
+              reasonShown
               data-testid={`register-${i + 1}`}
             >
               <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
               {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
-            </button>
+            </ReasonButton>
           );
         })}
       </div>
@@ -274,15 +276,16 @@ export function ProgrammingView({
         {hand.map((card) => {
           const placed = placedIds.has(card.id);
           return (
-            <button
+            <ReasonButton
               key={card.id}
               className={`hand-card${selected?.id === card.id ? ' selected' : ''}${placed ? ' placed' : ''}`}
-              disabled={placed}
+              disabledReason={placed ? 'Already in a register' : null}
+              reasonShown
               onClick={() => setSelected(selected?.id === card.id ? null : card)}
               data-testid={`card-${card.id}`}
             >
               <CardFace card={card} />
-            </button>
+            </ReasonButton>
           );
         })}
       </div>
@@ -314,9 +317,14 @@ export function ProgrammingView({
               ? 'All registers set'
               : 'Select a card from your hand'}
         </span>
-        <button className="primary" disabled={!ready} onClick={submit} data-testid="submit-program">
+        <ReasonButton
+          className="primary"
+          disabledReason={ready ? null : 'Fill all five registers first.'}
+          onClick={submit}
+          data-testid="submit-program"
+        >
           Submit program
-        </button>
+        </ReasonButton>
       </div>
     </div>
   );

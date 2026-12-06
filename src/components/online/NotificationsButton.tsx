@@ -11,6 +11,7 @@ import {
   unsubscribeFromPush,
 } from '../../services/push';
 import { errorMessage } from './common';
+import { ReasonButton } from '../ReasonButton';
 
 export function NotificationsButton() {
   const vapidKey = useQuery(api.notifications.vapidPublicKey);
@@ -64,15 +65,15 @@ export function NotificationsButton() {
 
   return (
     <span className="notifications-toggle">
-      <button
+      <ReasonButton
         className="quiet"
-        disabled={busy}
+        disabledReason={busy ? 'Updating notifications…' : null}
         onClick={() => void toggle()}
         data-testid="notifications-toggle"
         title={enabled ? 'Turn off turn notifications on this device' : 'Get notified when it’s your move'}
       >
         {enabled ? '🔔 Notifications on' : '🔕 Enable notifications'}
-      </button>
+      </ReasonButton>
       {error && <span className="error-note">{error}</span>}
     </span>
   );

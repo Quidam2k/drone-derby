@@ -13,6 +13,7 @@ import type { HexBoardDef } from '../../engine';
 import { navigate } from '../../../services/route';
 import { errorMessage } from '../../../components/online/common';
 import { useHexEditorStore } from '../../store/hexEditorStore';
+import { ReasonButton } from '../../../components/ReasonButton';
 
 /**
  * The cloud course already hydrated into the local draft, so the boards.get
@@ -123,18 +124,17 @@ export function HexSaveOnlineButton({ boardId }: { boardId?: string }) {
 
   return (
     <>
-      <button
+      <ReasonButton
         onClick={() => void onSave()}
-        disabled={hasErrors || busy}
-        title={
-          hasErrors
-            ? `Fix validation errors first: ${validation.errors[0]}`
-            : 'Save this course to your account for online games'
+        disabledReason={
+          hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : busy ? 'Saving…' : null
         }
+        reasonShown={hasErrors /* listed under "Fix before playing" */}
+        title="Save this course to your account for online games"
         data-testid="hex-save-online"
       >
         {busy ? 'Saving…' : boardId ? 'Save' : 'Save online'}
-      </button>
+      </ReasonButton>
       {note && (
         <span className={note.ok ? 'save-note' : 'error-note'} data-testid="hex-save-note">
           {note.text}

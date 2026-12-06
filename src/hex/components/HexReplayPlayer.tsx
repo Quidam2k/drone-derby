@@ -9,6 +9,7 @@ import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
 import { caption, eventDuration, eventSound } from './hexEventPresentation';
 import { initialVisual, visualAt } from './hexVisualState';
+import { ReasonButton } from '../../components/ReasonButton';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -144,9 +145,14 @@ export function HexReplayPlayer({ prevState, events, onDone, autoContinue }: Hex
         >
           {muted ? '🔇' : '🔊'}
         </button>
-        <button className="primary continue-btn" disabled={!atEnd} onClick={onDone} data-testid="replay-continue">
+        <ReasonButton
+          className="primary continue-btn"
+          disabledReason={atEnd ? null : 'The replay is still playing. Skip to the end to continue.'}
+          onClick={onDone}
+          data-testid="replay-continue"
+        >
           Continue
-        </button>
+        </ReasonButton>
       </div>
     </div>
   );

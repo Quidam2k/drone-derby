@@ -9,6 +9,7 @@ import { markCouchGame } from '../../services/couchGames';
 import { navigate } from '../../services/route';
 import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
 import { defaultPlayerName } from '../../online/playerNames';
+import { ReasonButton } from '../ReasonButton';
 
 /** `couch`: arrived through the TV's QR, so this phone is a controller for this game. */
 export function JoinScreen({ code, couch = false }: { code: string; couch?: boolean }) {
@@ -95,16 +96,14 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
             }}
             data-testid="join-name"
           />
-          <button
+          <ReasonButton
             className="primary big"
-            disabled={busy}
-            title={busy ? 'Joining…' : undefined}
+            disabledReason={busy ? 'Joining…' : null}
             onClick={join}
             data-testid="join-game"
           >
             Join game
-          </button>
-          {busy && <p className="setup-hint">Joining…</p>}
+          </ReasonButton>
           {error && <p className="error-note">{error}</p>}
           {info.gameKind === 'hex' ? (
             <p className="setup-hint">Hedgerow Hustle — you pick your racer after joining.</p>

@@ -8,6 +8,7 @@ import type { GameState, HexBoardDef, RacerId } from '../engine';
 import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../engine';
 import type { HexVisual } from './hexVisualState';
 import { defaultPlayerName } from '../../online/playerNames';
+import { ReasonButton } from '../../components/ReasonButton';
 
 const MIN_PLAYERS = 2;
 
@@ -145,30 +146,22 @@ export function HexSetup({
       />
 
       <div className="hex-setup-actions">
-        <button
-          disabled={allPicked}
-          title={allPicked ? 'Everyone already has a racer.' : undefined}
+        <ReasonButton
+          disabledReason={allPicked ? 'Everyone already has a racer.' : null}
           onClick={surprise}
           data-testid="surprise-me"
         >
           Surprise me
-        </button>
-        <button
+        </ReasonButton>
+        <ReasonButton
           className="primary big"
-          disabled={startReason !== null}
-          title={startReason ?? undefined}
-          aria-describedby={startReason ? 'hex-start-reason' : undefined}
+          disabledReason={startReason}
           onClick={() => onStart(trimmed, seats.map((s) => s.racer!))}
           data-testid="start-game"
         >
           Start race
-        </button>
+        </ReasonButton>
       </div>
-      {startReason && (
-        <p className="setup-hint" id="hex-start-reason" data-testid="start-reason">
-          {startReason}
-        </p>
-      )}
     </div>
   );
 }
@@ -183,14 +176,12 @@ export function RacerRoster({
   ownerOf,
   activeSeat,
   onPick,
-  disabled,
 }: {
   /** Seat holding this racer, or -1 when it is free. */
   ownerOf: (id: RacerId) => number;
   /** The seat this roster is picking for. */
   activeSeat: number;
   onPick: (id: RacerId) => void;
-  disabled?: boolean;
 }) {
   return (
     <div className="racer-roster" data-testid="racer-roster">
@@ -199,10 +190,11 @@ export function RacerRoster({
         const mine = owner === activeSeat;
         const taken = owner !== -1 && !mine;
         return (
-          <button
+          <ReasonButton
             key={r.id}
             className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}`}
-            disabled={taken || disabled}
+            disabledReason={taken ? 'Another player has this racer' : null}
+            reasonShown
             onClick={() => onPick(r.id)}
             data-testid={`racer-pick-${r.id}`}
           >
@@ -214,7 +206,7 @@ export function RacerRoster({
             </span>
             <span className="racer-perk">▲ {r.perk}</span>
             <span className="racer-flaw">▼ {r.flaw}</span>
-          </button>
+          </ReasonButton>
         );
       })}
     </div>

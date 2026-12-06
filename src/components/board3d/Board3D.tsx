@@ -46,6 +46,7 @@ import {
 } from '../../services/viewSettings';
 import { tileFit, type Board } from '../board/Board';
 import type { BoardScene, BoardSceneInput } from './scene';
+import { ReasonButton } from '../ReasonButton';
 
 type BoardProps = Parameters<typeof Board>[0];
 
@@ -99,18 +100,18 @@ function ViewControls() {
           // following someone arbitrary.
           const noLocal = mode === 'robot' && !me;
           return (
-            <button
+            <ReasonButton
               key={mode}
               type="button"
               className={follow === mode ? 'selected' : ''}
               aria-pressed={follow === mode}
-              disabled={noLocal}
-              title={noLocal ? 'No local player on this screen (pass-and-play replay)' : title}
+              disabledReason={noLocal ? 'No local player on this screen (pass-and-play replay)' : null}
+              title={title}
               data-testid={`follow-${mode}`}
               onClick={() => setView({ follow: mode })}
             >
               {label}
-            </button>
+            </ReasonButton>
           );
         })}
       </div>

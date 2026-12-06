@@ -13,6 +13,7 @@ import { errorMessage, useSavedName } from '../online/common';
 import { AppendBoardModal } from './AppendBoardModal';
 import { TemplateBoardModal } from './TemplateBoardModal';
 import { markBoardHydrated } from './EditorScreen';
+import { ReasonButton } from '../ReasonButton';
 
 function Stepper({
   label,
@@ -26,15 +27,21 @@ function Stepper({
   return (
     <span className="size-stepper">
       {label}
-      <button onClick={() => onChange(value - 1)} disabled={value <= MIN_BOARD_SIZE}>
+      <ReasonButton
+        onClick={() => onChange(value - 1)}
+        disabledReason={value <= MIN_BOARD_SIZE ? `${MIN_BOARD_SIZE} is the smallest` : null}
+      >
         −
-      </button>
+      </ReasonButton>
       <span className="size-value" data-testid={`size-${label}`}>
         {value}
       </span>
-      <button onClick={() => onChange(value + 1)} disabled={value >= MAX_BOARD_SIZE}>
+      <ReasonButton
+        onClick={() => onChange(value + 1)}
+        disabledReason={value >= MAX_BOARD_SIZE ? `${MAX_BOARD_SIZE} is the largest` : null}
+      >
         +
-      </button>
+      </ReasonButton>
     </span>
   );
 }
@@ -114,18 +121,17 @@ function SaveOnlineButton({ boardId }: { boardId?: string }) {
 
   return (
     <>
-      <button
+      <ReasonButton
         onClick={() => void onSave()}
-        disabled={hasErrors || busy}
-        title={
-          hasErrors
-            ? `Fix validation errors first: ${validation.errors[0]}`
-            : 'Save this board to your account for online games'
+        disabledReason={
+          hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : busy ? 'Saving…' : null
         }
+        reasonShown={hasErrors /* listed under "Fix before playing" */}
+        title="Save this board to your account for online games"
         data-testid="save-online"
       >
         {busy ? 'Saving…' : boardId ? 'Save' : 'Save online'}
-      </button>
+      </ReasonButton>
       {note && (
         <span className={note.ok ? 'save-note' : 'error-note'} data-testid="save-note">
           {note.text}
@@ -178,9 +184,9 @@ function PublishButton({ boardId }: { boardId: string }) {
 
   return (
     <>
-      <button
+      <ReasonButton
         onClick={() => void toggle()}
-        disabled={busy}
+        disabledReason={busy ? 'Updating the gallery…' : null}
         title={
           published
             ? 'Remove this board from the public gallery'
@@ -189,7 +195,7 @@ function PublishButton({ boardId }: { boardId: string }) {
         data-testid="publish-toggle"
       >
         {busy ? 'Working…' : published ? 'Unpublish' : 'Publish'}
-      </button>
+      </ReasonButton>
       {note && (
         <span className={note.ok ? 'save-note' : 'error-note'} data-testid="publish-note">
           {note.text}
@@ -272,12 +278,22 @@ export function EditorToolbar({ boardId }: { boardId?: string }) {
       </button>
 
       <span className="toolbar-group">
-        <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" data-testid="undo">
+        <ReasonButton
+          onClick={undo}
+          disabledReason={canUndo ? null : 'Nothing to undo'}
+          title="Undo (Ctrl+Z)"
+          data-testid="undo"
+        >
           ↶
-        </button>
-        <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)" data-testid="redo">
+        </ReasonButton>
+        <ReasonButton
+          onClick={redo}
+          disabledReason={canRedo ? null : 'Nothing to redo'}
+          title="Redo (Ctrl+Y)"
+          data-testid="redo"
+        >
           ↷
-        </button>
+        </ReasonButton>
       </span>
 
       <span className="toolbar-group">
@@ -310,15 +326,16 @@ export function EditorToolbar({ boardId }: { boardId?: string }) {
       {convex && <SaveOnlineButton boardId={boardId} />}
       {convex && boardId && <PublishButton boardId={boardId} />}
 
-      <button
+      <ReasonButton
         className="primary"
         onClick={testDrive}
-        disabled={hasErrors}
-        title={hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : 'Play this board hot-seat with 2 pilots'}
+        disabledReason={hasErrors ? `Fix validation errors first: ${validation.errors[0]}` : null}
+        reasonShown /* listed under "Fix before playing" */
+        title="Play this board hot-seat with 2 pilots"
         data-testid="test-drive"
       >
         ▶ Test drive
-      </button>
+      </ReasonButton>
 
       {importError && <span className="error-note">{importError}</span>}
       {showAppend && <AppendBoardModal onClose={() => setShowAppend(false)} />}

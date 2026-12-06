@@ -30,7 +30,7 @@ describe('classic hot-seat setup', () => {
   it('blank names: Start game is enabled with no reason line', () => {
     const html = renderToStaticMarkup(<SetupScreen onStart={() => {}} />);
     expect(buttonTag(html, 'start-game')).not.toContain('disabled');
-    expect(html).not.toContain('data-testid="start-reason"');
+    expect(html).not.toContain('disabled-reason');
   });
 });
 
@@ -42,7 +42,7 @@ describe('Hedgerow Hustle hot-seat setup', () => {
     const start = buttonTag(html, 'start-game');
     expect(start).toContain('disabled');
     expect(start).toMatch(/title="Everyone needs a racer/);
-    expect(html).toMatch(/data-testid="start-reason"[^>]*>Everyone needs a racer/);
+    expect(html).toMatch(/class="disabled-reason"[^>]*>Everyone needs a racer/);
     // The names are not the blocker: nothing on screen asks for one.
     expect(html).not.toMatch(/same name|non-empty name/);
   });

@@ -21,6 +21,7 @@ import { HexPlayerStrip } from './HexScreens';
 import { ghostMarks } from './hexBoardShared';
 import { CARD_GLYPH, CARD_LABEL } from './hexCards';
 import { initialVisual } from './hexVisualState';
+import { ReasonButton } from '../../components/ReasonButton';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -236,16 +237,17 @@ export function HexProgrammingView({
           const isLocked = locked(i + 1);
           const held = isLocked ? racer.lockedRegisters[i] : slot;
           return (
-            <button
+            <ReasonButton
               key={i}
               className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
               onClick={() => placeIn(i)}
-              disabled={isLocked}
+              disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
+              reasonShown
               data-testid={`register-${i + 1}`}
             >
               <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
               {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
-            </button>
+            </ReasonButton>
           );
         })}
       </div>
@@ -254,24 +256,30 @@ export function HexProgrammingView({
         {hand.map((card) => {
           const placed = placedIds.has(card.id);
           return (
-            <button
+            <ReasonButton
               key={card.id}
               className={`hand-card${selected?.id === card.id ? ' selected' : ''}${placed ? ' placed' : ''}`}
-              disabled={placed}
+              disabledReason={placed ? 'Already in a register' : null}
+              reasonShown
               onClick={() => pick(card)}
               data-testid={`card-${card.id}`}
               data-card-type={card.type}
             >
               <CardFace card={card} />
-            </button>
+            </ReasonButton>
           );
         })}
       </div>
 
       <div className="programming-footer">
-        <button className="quiet" disabled={ready} onClick={fillRest} data-testid="fill-rest">
+        <ReasonButton
+          className="quiet"
+          disabledReason={ready ? 'Every register is already set.' : null}
+          onClick={fillRest}
+          data-testid="fill-rest"
+        >
           Fill the rest for me
-        </button>
+        </ReasonButton>
         <button
           className={`power-down-toggle${powerDown ? ' selected' : ''}`}
           onClick={() => {
@@ -290,9 +298,14 @@ export function HexProgrammingView({
               ? 'All registers set'
               : 'Select a card from your hand'}
         </span>
-        <button className="primary" disabled={!ready} onClick={submit} data-testid="submit-program">
+        <ReasonButton
+          className="primary"
+          disabledReason={ready ? null : 'Fill all five registers first.'}
+          onClick={submit}
+          data-testid="submit-program"
+        >
           Submit program
-        </button>
+        </ReasonButton>
       </div>
     </div>
   );

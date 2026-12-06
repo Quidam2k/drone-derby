@@ -11,6 +11,7 @@ import { navigate } from '../../services/route';
 import { useEditorStore } from '../../store/editorStore';
 import { BoardThumb } from '../board/BoardThumb';
 import { errorMessage, SignInGate, useSavedName } from './common';
+import { ReasonButton } from '../ReasonButton';
 
 /** Board names are capped at 40 chars (editor toolbar input). */
 function forkName(name: string): string {
@@ -57,7 +58,7 @@ function GalleryInner() {
 
       <input
         value={name}
-        placeholder="Your name"
+        placeholder="Your name (blank = Player 1)"
         maxLength={16}
         onChange={(e) => setName(e.target.value)}
         data-testid="gallery-name"
@@ -86,14 +87,14 @@ function GalleryInner() {
                   forked from {b.forkedFrom.name} by {b.forkedFrom.authorName}
                 </p>
               )}
-              <button
+              <ReasonButton
                 className="primary"
-                disabled={busyId !== null || name.trim().length === 0}
+                disabledReason={busyId !== null ? 'Creating a game…' : null}
                 onClick={() => create(b.boardId)}
                 data-testid={`gallery-create-${b.boardId}`}
               >
                 {busyId === b.boardId ? 'Creating…' : 'New game on this board'}
-              </button>
+              </ReasonButton>
               <button
                 title="Replaces your current editor draft (Ctrl+Z in the editor restores it). Saving online creates your own new board."
                 onClick={() => {

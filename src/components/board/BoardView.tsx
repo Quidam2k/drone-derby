@@ -34,6 +34,7 @@ import {
 import { Board3D } from '../board3d/Board3D';
 import { Board } from './Board';
 import { chooseRenderer, parseRenderOverride } from './rendererChoice';
+import { ReasonButton } from '../ReasonButton';
 
 type BoardProps = Parameters<typeof Board>[0];
 
@@ -99,18 +100,18 @@ function RendererToggle({ renderer }: { renderer: Renderer }) {
         {CHOICES.map((c) => {
           const blocked = c.renderer === '3d' && reason !== null;
           return (
-            <button
+            <ReasonButton
               key={c.renderer}
               type="button"
               className={renderer === c.renderer ? 'selected' : ''}
               aria-pressed={renderer === c.renderer}
-              disabled={blocked}
-              title={blocked ? reason : c.title}
+              disabledReason={blocked ? reason : null}
+              title={c.title}
               data-testid={`renderer-${c.renderer}`}
               onClick={() => setView({ renderer: c.renderer })}
             >
               {c.label}
-            </button>
+            </ReasonButton>
           );
         })}
       </div>
