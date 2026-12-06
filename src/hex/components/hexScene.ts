@@ -4,17 +4,20 @@
 // This module is the lazy boundary, the twin of board3d/scene.ts: HexBoard3D
 // reaches it through `await import('./hexScene')`, so `three` stays out of the
 // main chunk. It reuses the square board's rig, effect pool, gestures and view
-// math; the board itself is instanced flat-top hex prisms, with placeholder
-// colours and marks until the woodland tile kit exists.
+// math; the board itself is instanced flat-top hex prisms wearing the woodland
+// textures (scripts/blender/hex_textures.py) over their rule colours, sitting
+// in a slab of earth, and the racers are the ten Blender animals
+// (scripts/blender/critters.py) with their scarf in the seat colour.
 //
 // Render-on-demand: the rAF loop runs only while something is moving.
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
 import { KEY_REST } from '../../components/board3d/lightMath';
-import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
+import { loadChassis, mergeByMaterial, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
   boardHalfExtents,
   cameraOffset,
@@ -24,9 +27,20 @@ import {
 } from '../../components/board3d/viewMath';
 import { logFlowEvent } from '../../services/telemetry';
 import { getView, resetView, setView, subscribe } from '../../services/viewSettings';
-import { FACINGS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
-import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId } from '../engine';
-import { DANGER_COLOR, WALL_COLOR, tileLook, type HexBoardProps } from './hexBoardShared';
+import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
+import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
+import {
+  DANGER_COLOR,
+  EARTH_TEXTURE,
+  HEX_SURFACES,
+  WALL_COLOR,
+  hexTextureUrl,
+  racerModelUrl,
+  tileLook,
+  tileSurface,
+  type HexBoardProps,
+  type HexSurface,
+} from './hexBoardShared';
 import {
   HEX_SIZE,
   boardBounds,
@@ -58,6 +72,11 @@ const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 const VIEW_TAU = 0.12;
 const GHOST_BADGE_SIZE = 0.34;
+/** The soil slab under the hexes. Deep enough to show as the board's edge. */
+const EARTH_DEPTH = 0.32;
+const EARTH_COLOR = '#5a4330';
+/** critters.py models at portrait proportions; the board wants them bigger. */
+const RACER_SCALE = 1.45;
 const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
 
 const REDUCED_MOTION =
@@ -121,11 +140,73 @@ interface BoardMeshes {
   dispose(): void;
 }
 
+/** The woodland tile textures. A missing one leaves that surface flat-coloured. */
+interface BoardArt {
+  surfaces: Partial<Record<HexSurface, THREE.Texture>>;
+  earth: THREE.Texture | null;
+}
+
+async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
+  const loader = new THREE.TextureLoader();
+  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const load = (name: string) =>
+    loader
+      .loadAsync(hexTextureUrl(name))
+      .then((t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = anisotropy;
+        return t;
+      })
+      .catch((err) => {
+        console.warn(`[hex3d] texture ${name} failed to load`, err);
+        return null;
+      });
+  const [earth, ...maps] = await Promise.all([load(EARTH_TEXTURE), ...HEX_SURFACES.map(load)]);
+  const surfaces: BoardArt['surfaces'] = {};
+  HEX_SURFACES.forEach((s, i) => {
+    const t = maps[i];
+    if (t) surfaces[s] = t;
+  });
+  return { surfaces, earth };
+}
+
+/** The ten woodland racers. A model that fails to load is absent: that racer gets a robot. */
+async function loadRacerModels(): Promise<Map<RacerId, THREE.Group>> {
+  const loader = new GLTFLoader();
+  const models = new Map<RacerId, THREE.Group>();
+  await Promise.all(
+    RACER_IDS.map((id) =>
+      loader
+        .loadAsync(racerModelUrl(id))
+        .then((gltf) => {
+          const body = mergeByMaterial(gltf.scene);
+          body.scale.setScalar(RACER_SCALE);
+          models.set(id, body);
+        })
+        .catch((err) => console.warn(`[hex3d] racer ${id} failed to load`, err)),
+    ),
+  );
+  return models;
+}
+
+/** Tint the racer's scarf (Blender material `scarf`) to its seat colour. */
+function tintScarf(rig: RobotRig, seat: number): void {
+  rig.object.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const m = mesh.material as THREE.MeshStandardMaterial;
+    if (m.name === 'scarf') m.color.set(SEAT_COLORS[seat % SEAT_COLORS.length]);
+  });
+}
+
+/** A whole-number hash of a hex, for picking each tile's texture turn. */
+const hexTurn = (pos: Hex) => ((((pos.q * 7 + pos.r * 13) % 6) + 6) % 6) * (Math.PI / 3);
+
 /**
  * The static board: one instanced prism per cell, sunk dark prisms for pits,
  * a flat mark per special tile, flag poles, walls on edges, laser emitters.
  */
-function buildHexBoard(board: HexBoardDef): BoardMeshes {
+function buildHexBoard(board: HexBoardDef, art: BoardArt): BoardMeshes {
   const group = new THREE.Group();
   const owned: { dispose(): void }[] = [];
   const textures = new Map<string, THREE.CanvasTexture>();
@@ -139,12 +220,61 @@ function buildHexBoard(board: HexBoardDef): BoardMeshes {
   const prism = keep(
     new THREE.CylinderGeometry(HEX_SIZE * 0.97, HEX_SIZE * 0.97, TILE_HEIGHT, 6).rotateY(Math.PI / 6),
   );
-  const tileMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 }));
   const keys = Object.keys(board.cells);
-  const tiles = new THREE.InstancedMesh(prism, tileMat, keys.length);
-  tiles.receiveShadow = true;
   const m = new THREE.Matrix4();
   const color = new THREE.Color();
+
+  // One instanced mesh per surface texture. The rule colour rides in the
+  // instance colour and multiplies the near-white texture, so the art adds
+  // grain and never changes what a tile says.
+  const bySurface = new Map<HexSurface, string[]>();
+  for (const key of keys) {
+    const s = tileSurface(board.cells[key]);
+    const list = bySurface.get(s);
+    if (list) list.push(key);
+    else bySurface.set(s, [key]);
+  }
+  const instanced: THREE.InstancedMesh[] = [];
+  for (const [surface, list] of bySurface) {
+    const map = surface === 'none' ? null : (art.surfaces[surface] ?? null);
+    const mat = keep(new THREE.MeshStandardMaterial({ roughness: surface === 'water' ? 0.35 : 0.92, metalness: 0, map }));
+    const mesh = new THREE.InstancedMesh(prism, mat, list.length);
+    mesh.receiveShadow = true;
+    list.forEach((key, i) => {
+      const pos = parseKey(key);
+      const look = tileLook(board.cells[key], pos);
+      const c = hexToWorld(pos);
+      // Each hex turned by a multiple of 60 degrees: the same shape, a
+      // different face of the texture, so neighbours don't repeat.
+      m.makeRotationY(hexTurn(pos)).setPosition(c.x, look.sunk ? -0.55 : -TILE_HEIGHT / 2, c.z);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, color.set(look.color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+    instanced.push(mesh);
+  }
+
+  // The soil the hexes sit in: a gapless prism under every non-pit cell, so
+  // the seams between tiles and the board's edge read as earth.
+  const solid = keys.filter((k) => board.cells[k].kind !== 'pit');
+  if (solid.length) {
+    const earthGeom = keep(new THREE.CylinderGeometry(HEX_SIZE, HEX_SIZE * 1.04, EARTH_DEPTH, 6).rotateY(Math.PI / 6));
+    const earthMat = keep(
+      new THREE.MeshStandardMaterial({ color: EARTH_COLOR, roughness: 1, metalness: 0, map: art.earth }),
+    );
+    const earth = new THREE.InstancedMesh(earthGeom, earthMat, solid.length);
+    earth.receiveShadow = true;
+    solid.forEach((key, i) => {
+      const c = hexToWorld(parseKey(key));
+      m.makeTranslation(c.x, -TILE_HEIGHT - EARTH_DEPTH / 2 - 0.004, c.z);
+      earth.setMatrixAt(i, m);
+    });
+    earth.instanceMatrix.needsUpdate = true;
+    group.add(earth);
+    instanced.push(earth);
+  }
 
   const markGeom = keep(new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2));
   const addMark = (pos: Hex, text: string, tint: string, dir: Facing | undefined, lift = 0.012) => {
@@ -177,20 +307,13 @@ function buildHexBoard(board: HexBoardDef): BoardMeshes {
     group.add(pole, cloth);
   };
 
-  keys.forEach((key, i) => {
+  for (const key of keys) {
     const pos = parseKey(key);
     const tile = board.cells[key];
     const look = tileLook(tile, pos);
-    const c = hexToWorld(pos);
-    m.makeTranslation(c.x, look.sunk ? -0.55 : -TILE_HEIGHT / 2, c.z);
-    tiles.setMatrixAt(i, m);
-    tiles.setColorAt(i, color.set(look.color));
     if (look.mark) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir);
     if (tile.kind === 'checkpoint') addFlag(pos);
-  });
-  tiles.instanceMatrix.needsUpdate = true;
-  if (tiles.instanceColor) tiles.instanceColor.needsUpdate = true;
-  group.add(tiles);
+  }
 
   for (const f of board.flags ?? []) {
     addMark(f.pos, `⚑${f.n}`, '#ffe27a', undefined, 0.02);
@@ -240,7 +363,7 @@ function buildHexBoard(board: HexBoardDef): BoardMeshes {
     dispose() {
       for (const o of owned) o.dispose();
       for (const t of textures.values()) t.dispose();
-      tiles.dispose();
+      for (const mesh of instanced) mesh.dispose();
     },
   };
 }
@@ -307,11 +430,24 @@ export async function createHexScene(
   scene.add(fxGroup);
   const effects = new EffectField(fxGroup);
 
-  const chassis = await loadChassis();
+  const [chassis, racerModels, art] = await Promise.all([
+    loadChassis(),
+    loadRacerModels(),
+    loadBoardArt(renderer),
+  ]);
+
+  /** A racer's body: its animal, or the robot chassis if that model is missing. */
+  function makeRig(seat: number, ghost = false): RobotRig {
+    const species = current.visual.racers[seat]?.species;
+    const model = species ? racerModels.get(species) : undefined;
+    const rig = new RobotRig(model ?? chassis[seat % chassis.length] ?? null, seat, ghost);
+    if (model) tintScarf(rig, seat);
+    return rig;
+  }
 
   let board = first.board;
   let bounds: BoardBounds = boardBounds(board);
-  let meshes = buildHexBoard(board);
+  let meshes = buildHexBoard(board, art);
   scene.add(meshes.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
@@ -362,7 +498,7 @@ export async function createHexScene(
     meshes.dispose();
     board = next;
     bounds = boardBounds(board);
-    meshes = buildHexBoard(board);
+    meshes = buildHexBoard(board, art);
     scene.add(meshes.group);
     pan.x = pan.z = 0;
     cameraPlaced = false;
@@ -413,7 +549,7 @@ export async function createHexScene(
   function rigFor(player: PlayerId, seat: number, pos: Hex, facing: Facing): RobotRig {
     let rig = rigs.get(player);
     if (!rig) {
-      rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat);
+      rig = makeRig(seat);
       rigs.set(player, rig);
       scene.add(rig.object);
       place(rig, pos, facing);
@@ -569,7 +705,7 @@ export async function createHexScene(
     marks.forEach((mark, i) => {
       let g = ghostSlots[i];
       if (!g) {
-        const rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat, true);
+        const rig = makeRig(seat, true);
         place(rig, mark.pos, mark.facing);
         rig.snap();
         const badge = new THREE.Sprite(
@@ -732,6 +868,8 @@ export async function createHexScene(
       dropTrail();
       effects.dispose();
       meshes.dispose();
+      for (const t of Object.values(art.surfaces)) t.dispose();
+      art.earth?.dispose();
       beamGeom.dispose();
       beamMat.dispose();
       envRT.dispose();

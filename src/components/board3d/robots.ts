@@ -109,7 +109,7 @@ function emitMerged(target: THREE.Object3D, byMaterial: Map<THREE.Material, THRE
  * directly usable: -Z is where the robot is pointing, +Y is up, and a wheel
  * spins about local X.
  */
-function mergeByMaterial(root: THREE.Object3D): THREE.Group {
+export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   /** Keyed by owning `anim_*` node; `null` is the static chassis. */
   const buckets = new Map<THREE.Object3D | null, Map<THREE.Material, THREE.BufferGeometry[]>>();
   const pivot = new THREE.Vector3();

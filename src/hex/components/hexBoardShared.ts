@@ -67,6 +67,46 @@ export function racerInitial(species: RacerId | undefined): string | undefined {
 
 export const SEAT_COLORS = ['#f94144', '#f9c74f', '#43aa8b', '#9d6bf2', '#dfe3ea', '#3a86ff'];
 
+// ------------------------------------------------------------------- art
+// Made by `npm run art:racers` (scripts/blender/critters.py) and
+// `npm run art:hex-textures` (scripts/blender/hex_textures.py). Every one is
+// optional at runtime: a model that fails to load falls back to the robot
+// chassis, a texture that fails leaves the flat colour.
+
+/** The racer's 3D model on the hex board. */
+export const racerModelUrl = (species: RacerId) => `/models/racer-${species}.glb`;
+/** The racer's portrait for the pick cards, player strip and game over. */
+export const racerPortraitUrl = (species: RacerId) => `/racers/${species}.png`;
+
+/** Which detail texture a tile wears. The tile's rule colour tints it. */
+export type HexSurface = 'grass' | 'dirt' | 'water' | 'stone' | 'moss' | 'none';
+export const HEX_SURFACES = ['grass', 'dirt', 'water', 'stone', 'moss'] as const;
+/** The soil under the board, seen between and beside the hexes. */
+export const EARTH_TEXTURE = 'earth';
+export const hexTextureUrl = (name: string) => `/textures/hex/${name}.png`;
+
+export function tileSurface(tile: HexTileDef): HexSurface {
+  switch (tile.kind) {
+    case 'floor':
+    case 'checkpoint':
+    case 'wrench':
+      return 'grass';
+    case 'conveyor':
+    case 'spawn':
+    case 'trapdoor':
+      return 'dirt';
+    case 'water':
+    case 'whirlpool':
+      return 'water';
+    case 'gear':
+      return 'stone';
+    case 'pit':
+      return 'none';
+    default:
+      return 'moss';
+  }
+}
+
 const PORTAL_COLORS: Record<string, string> = {
   red: '#d9534f',
   blue: '#4f8fd9',
