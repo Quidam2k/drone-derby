@@ -42,6 +42,8 @@ interface TileProps {
   crushers?: { registers: number[] }[];
   /** Flamer jets in this cell (register schedule in the flame). */
   flamers?: { registers: number[] }[];
+  /** The darker of the two deck tones (board/deckZone.ts). */
+  altZone?: boolean;
   /** A flag standing on this square without replacing its tile (belt, gear, ...). */
   flag?: number;
   /** The register playing now (1-5), or null outside a replay: lights the pieces due on it. */
@@ -85,14 +87,14 @@ function tileContent(def: TileDef) {
   }
 }
 
-export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag, register = null }: TileProps) {
+export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag, register = null, altZone = false }: TileProps) {
   // The static twin of the pre-activation tell (#16452/#16453): a piece due
   // on the register now playing gets `phase-armed` — a glow ring that stays
   // under reduced motion; the quiver on top is CSS motion only.
   const armed = (rs: number[]) => (isArmed(rs, register) ? ' phase-armed' : '');
   const tileArmed = def.kind === 'trapdoor' ? armed(def.registers) : '';
   return (
-    <div className={`tile tile-${def.kind}${tileArmed}`} title={tileTitle(def)}>
+    <div className={`tile tile-${def.kind}${tileArmed}${altZone ? ' zone-alt' : ''}`} title={tileTitle(def)}>
       {tileContent(def)}
       {flag !== undefined && (
         <div className="flag-overlay" title={tileTitle({ kind: 'checkpoint', n: flag })} data-flag={flag}>

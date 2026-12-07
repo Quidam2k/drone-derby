@@ -16,8 +16,12 @@ import * as THREE from 'three';
 import type { BoardDef, Direction, Position, TileDef } from '../../engine';
 import { rotate } from '../../engine';
 import type { KitPiece, TileKit } from './tileKit';
+import { isAltDeckZone } from '../board/deckZone';
 
 /** index.css custom properties, as hex. Keep in sync with :root there. */
+/** Multiplier for the alternate deck blocks (see board/deckZone.ts). */
+const ALT_DECK_TINT = 0xb8c4d6;
+
 const C = {
   panel: 0x1f2230, //  --panel      floor
   conveyorFloor: 0x262c3d, //  .tile-conveyor
@@ -450,7 +454,11 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       });
     } else if (def.kind === 'conveyor') {
       beltDecks.add({ pos: centre(x, y, -0.015), yaw: DIR_YAW[def.dir] });
-    } else floorDecks.add({ pos: centre(x, y, -0.015) });
+    } else {
+      // Second floor tone (#16456): every other 4×4 block a cooler, darker
+      // steel. Instance colour multiplies the plate's own colour/texture.
+      floorDecks.add({ pos: centre(x, y, -0.015), color: isAltDeckZone(x, y) ? ALT_DECK_TINT : 0xffffff });
+    }
 
     switch (def.kind) {
       case 'conveyor': {
