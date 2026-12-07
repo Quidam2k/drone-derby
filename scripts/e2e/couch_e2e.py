@@ -152,11 +152,21 @@ def main() -> int:
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-programming-{k}.png")
             phones[0].screenshot(path=f"{args.out}/phone-turn{turn}.png")
             if hex_game and turn == 1:
-                # Controller phone: cards first, the course folded behind a tap.
-                phones[0].get_by_test_id("hand").wait_for(timeout=60000)
-                expect(phones[0].get_by_test_id("board-toggle")).to_have_text("Show board ▾")
-                if phones[0].locator(".game-layout").count():
-                    errors.append("hex controller phone shows the board unfolded")
+                # Controller phone: Program | Board switch (#16450). Cards first;
+                # Board shows the course (with tooltips) instead of the cards.
+                ph0 = phones[0]
+                ph0.get_by_test_id("hand").wait_for(timeout=60000)
+                expect(ph0.get_by_test_id("couch-view-program")).to_have_attribute("aria-pressed", "true")
+                if ph0.locator(".game-layout").count():
+                    errors.append("hex controller phone shows the board in Program view")
+                ph0.get_by_test_id("couch-view-board").click()
+                ph0.locator(".game-layout").wait_for(timeout=10000)
+                if ph0.get_by_test_id("hand").count():
+                    errors.append("hex controller phone shows the cards in Board view")
+                ph0.wait_for_timeout(3000)
+                ph0.screenshot(path=f"{args.out}/phone-board-view.png")
+                ph0.get_by_test_id("couch-view-program").click()
+                ph0.get_by_test_id("hand").wait_for(timeout=10000)
             for i, ph in enumerate(phones):
                 submit(ph, names[i])
             # TV replays the turn, then returns to the status board.

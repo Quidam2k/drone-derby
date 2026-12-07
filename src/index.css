@@ -556,9 +556,8 @@ select:focus {
   .flamer.phase-armed > *,
   .tile.phase-armed > svg,
   .hex-board-svg .phase-armed .phase-glyph {
+    /* `translate`, not `transform`: it composes with an SVG glyph's rotate attribute. */
     animation: phase-quiver 0.12s linear 4;
-    transform-box: fill-box;
-    transform-origin: center;
   }
 }
 @keyframes phase-quiver {
@@ -2334,8 +2333,30 @@ html.tv-mode {
   align-items: center;
   gap: 0.25rem 0.75rem;
 }
-.board-toggle {
+/* Controller mode's phone switch: Program | Board (#16450). */
+.couch-view-switch {
   margin-left: auto;
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.couch-view-switch button {
+  border: 0;
+  border-radius: 0;
+  padding: 0.45rem 0.9rem;
+  min-height: 44px;
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 700;
+}
+.couch-view-switch button.selected {
+  background: var(--accent, #4fc3f7);
+  color: #0b0e16;
+}
+.couch-board-hint {
+  margin: 0.4rem 0 0;
+  text-align: center;
 }
 .controller-toggle {
   display: inline-flex;

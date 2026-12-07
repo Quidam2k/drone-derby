@@ -148,7 +148,9 @@ Phone-readable start card: `docs/couch-how-to.md`.
    to join. The board and text scale to the TV (1080p and 4K checked).
 3. Phones that join through the TV's QR (`#/join/<code>/couch`) are
    **🎮 Controller mode** for that game automatically: they skip the turn
-   replays (the TV plays them) and tuck the board behind *Show board ▾*.
+   replays (the TV plays them) and get a **🃏 Program | 🗺 Board** switch:
+   Program shows the cards, Board shows the course full width so a player
+   can study it privately (hold or tap a square for what it does).
    The host ticks it in the game lobby (tapping 📺 Show on TV also does).
    It is per game, so the same phone still replays its other games.
    Remote players leave it off.
@@ -161,7 +163,7 @@ the *Hedgerow Hustle* switch, open it on the TV, scan the QR. The TV lobby
 shows each seat's racer as the phones pick them (every player picks on their
 own phone in the game lobby; anyone with no racer when the host starts is
 dealt a random free one). On a controller phone the racer cards are one per
-row, the course is folded behind *Show board ▾* and the cards come first.
+row, the same Program | Board switch applies and the cards come first.
 
 ## Hedgerow Hustle preview (the hex game)
 
@@ -314,6 +316,8 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
       belts/gears/pits included, other robots ignored (no pushes); two
       registers on one square share a badge ("2·3"); a death shows a red ✕;
       updates on every placement change
+- [ ] Board tooltips (both games, 3D and 2D): hover a square with a mouse, or hold / tap it on a phone, and a box says what is there; a trap door, pusher, crusher or flamer names its exact registers (`scripts/e2e/g3b_tooltips.py`)
+- [ ] Phase-timed pieces: every trap door, pusher, crusher and flamer shows its register numbers; in a replay, during a register it acts on it gets a gold ring (and a short quiver unless reduced motion is on) (`g3b_tooltips.py --armed`)
 - [ ] Turn replay: animations match outcomes; auto-plays for the player
       who was waiting
 - [ ] **Renderer, both ways**: a fresh browser lands on the 3D board with

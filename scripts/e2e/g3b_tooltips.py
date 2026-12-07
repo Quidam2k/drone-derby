@@ -83,6 +83,60 @@ def pusher_point(page, game: str, render: str):
     return pt, cell
 
 
+def fill_and_submit(page, game: str) -> None:
+    hand = page.get_by_test_id("hand")
+    hand.wait_for(timeout=60000)
+    if game == "hex":
+        page.get_by_test_id("fill-rest").click()
+    else:
+        for reg in range(1, 6):
+            hand.locator("button.hand-card:not([disabled])").first.click()
+            page.get_by_test_id(f"register-{reg}").click()
+    page.get_by_test_id("submit-program").click()
+
+
+def armed_shots(browser, base: str, out: str, game: str, failures: list) -> None:
+    """Play one hot-seat turn, pause the replay, step until a piece is armed; shoot 2D then 3D."""
+    steps = None
+    for render in ("dom", "3d"):
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        start(page, base, game, render)
+        fill_and_submit(page, game)
+        page.get_by_test_id("handoff-ready").click()
+        fill_and_submit(page, game)
+        pause = page.locator("button[title=pause]")
+        pause.wait_for(timeout=30000)
+        pause.click()
+        page.locator("button[title=play]").wait_for(timeout=5000)
+        back = page.locator('button[title="step back"]')
+        for _ in range(200):
+            if back.is_disabled():
+                break
+            back.click()
+        fwd = page.locator('button[title="step forward"]')
+        if render == "dom":
+            for n in range(1, 120):
+                fwd.click()
+                page.wait_for_timeout(60)
+                if page.locator(".phase-armed").count():
+                    steps = n
+                    break
+            if steps is None:
+                failures.append(f"{game}-armed: no piece armed within 120 steps")
+                ctx.close()
+                return
+        else:
+            for _ in range(steps or 0):
+                fwd.click()
+                page.wait_for_timeout(60)
+            page.wait_for_timeout(2500)
+        caption = page.get_by_test_id("replay-caption").inner_text() if page.get_by_test_id("replay-caption").count() else ""
+        print(f"{game}-{render}-armed after {steps} steps: {caption!r}", flush=True)
+        page.screenshot(path=os.path.join(out, f"g3b-{game}-{render}-armed.png"))
+        ctx.close()
+
+
 def read_tip(page) -> str:
     tip = page.get_by_test_id("board-tooltip")
     try:
@@ -96,13 +150,16 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:5231/")
     ap.add_argument("--out", default="screengrab/glowup")
+    ap.add_argument("--armed", action="store_true", help="replay shots of an armed piece instead of tooltips")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     failures: list = []
     errors: list = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        for game in ("classic", "hex"):
+        for game in (("classic", "hex") if args.armed else ()):
+            armed_shots(browser, args.base, args.out, game, failures)
+        for game in (() if args.armed else ("classic", "hex")):
             hex_cell = None
             for render, touch in (("dom", False), ("3d", False), ("3d", True)):
                 label = f"{game}-{render}-{'tap' if touch else 'hover'}"
