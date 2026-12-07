@@ -1632,6 +1632,26 @@ button.quiet {
   color: var(--accent);
 }
 
+/* The winning robot on the classic game-over screen (glow-up G4). The hex
+   screen styles its portrait in racerPortrait.css. */
+.gameover-winner-robot {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.4rem;
+}
+.gameover-winner-robot img {
+  width: 132px;
+  height: auto;
+  filter: drop-shadow(0 0 18px rgba(255, 193, 69, 0.55)) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.5));
+  animation: winner-pop 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes winner-pop {
+  from { transform: scale(0.4) translateY(30px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gameover-winner-robot img { animation: none; }
+}
 .gameover-stats {
   display: flex;
   flex-direction: column;

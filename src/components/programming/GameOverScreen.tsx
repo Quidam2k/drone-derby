@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
+import { Confetti } from '../Confetti';
 
 interface GameOverScreenProps {
   winner: string | null;
@@ -14,8 +15,16 @@ interface GameOverScreenProps {
 
 export function GameOverScreen({ winner, finalState, onNewGame, children }: GameOverScreenProps) {
   const target = finalState ? countCheckpoints(finalState.board) : 0;
+  const winnerSeat = finalState ? finalState.robots.findIndex((r) => r.player === winner) : -1;
   return (
     <div className="screen center-screen gameover-screen">
+      {winner && <Confetti />}
+      {winnerSeat >= 0 && (
+        // The winning robot's portrait, from the Blender lineup renders (G4).
+        <div className="gameover-winner-portrait gameover-winner-robot" aria-hidden="true">
+          <img src={`/robots/robot-${winnerSeat}.png`} alt="" />
+        </div>
+      )}
       <h1>{winner ? `🏆 ${winner} wins!` : 'Everyone is scrap. Nobody wins.'}</h1>
       {finalState && (
         <div className="gameover-stats" data-testid="gameover-stats">

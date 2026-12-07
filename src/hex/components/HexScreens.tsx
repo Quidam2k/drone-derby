@@ -2,6 +2,7 @@
 // the player strip and game over. They reuse the classic screens' CSS
 // classes, so the two games look like one app.
 
+import { Confetti } from '../../components/Confetti';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { GameState, HexBoardDef, RacerId } from '../engine';
@@ -291,6 +292,7 @@ export function HexGameOver({
   const winnerDef = racerDef(winner?.species);
   return (
     <div className="screen center-screen gameover-screen">
+      {game.winner && <Confetti />}
       {winner?.species && (
         <div className="gameover-winner-portrait">
           <RacerPortrait

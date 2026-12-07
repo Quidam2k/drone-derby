@@ -86,8 +86,24 @@ def hex_replay(page, base: str) -> None:
     page.wait_for_timeout(5000)
 
 
+def classic_gameover(page, base: str) -> None:
+    """Rewrite the hot-seat save so seat 0 has won, then reload onto game over."""
+    classic(page, base)
+    page.evaluate(
+        """() => {
+          const s = JSON.parse(localStorage.getItem('dd-hotseat'));
+          s.game.winner = s.game.robots[0].player;
+          s.screen = 'gameover';
+          localStorage.setItem('dd-hotseat', JSON.stringify(s));
+        }"""
+    )
+    page.reload()
+    page.get_by_test_id("gameover-stats").wait_for(timeout=30000)
+    page.wait_for_timeout(1400)
+
+
 SCENES = {"landing": landing, "lobby": lobby, "classic": classic, "hex": hexgame,
-          "classic-replay": classic_replay, "hex-replay": hex_replay}
+          "classic-replay": classic_replay, "hex-replay": hex_replay, "classic-gameover": classic_gameover}
 
 
 def main() -> int:
