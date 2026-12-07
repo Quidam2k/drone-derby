@@ -11,7 +11,6 @@ import {
   subscribe,
   type FollowMode,
 } from '../../services/viewSettings';
-import { ReasonButton } from '../ReasonButton';
 
 /** What the local player drives: a robot (classic) or a racer (hex). */
 export type FollowPiece = 'robot' | 'racer';
@@ -53,26 +52,25 @@ export function ViewControls({ piece = 'robot' }: { piece?: FollowPiece }) {
       data-testid="board-3d-controls"
     >
       <div className="follow-seg" role="group" aria-label="Camera follow">
-        {followLabels(piece).map(({ mode, label, title }) => {
+        {followLabels(piece)
           // Pass-and-play has no single local player during a replay, so
-          // there is no "my robot" to lock onto. Say why rather than
-          // following someone arbitrary.
-          const noLocal = mode === 'robot' && !me;
-          return (
-            <ReasonButton
+          // there is no "my robot" to lock onto. The button is left out
+          // rather than greyed: it can never work on this screen, and its
+          // visible reason sat over the board (G6 sweep, ask #7555).
+          .filter(({ mode }) => mode !== 'robot' || me)
+          .map(({ mode, label, title }) => (
+            <button
               key={mode}
               type="button"
               className={follow === mode ? 'selected' : ''}
               aria-pressed={follow === mode}
-              disabledReason={noLocal ? 'No local player on this screen (pass-and-play replay)' : null}
               title={title}
               data-testid={`follow-${mode}`}
               onClick={() => setView({ follow: mode })}
             >
               {label}
-            </ReasonButton>
-          );
-        })}
+            </button>
+          ))}
       </div>
       <button
         type="button"

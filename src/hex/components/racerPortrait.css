@@ -40,7 +40,9 @@
 /* Player strip and game over: a small roundel before the name. */
 .player-name .racer-portrait,
 .gameover-stat-row .racer-portrait { margin-right: 0.15rem; }
-.player-name { display: flex; align-items: center; gap: 0.35rem; }
+.player-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.35rem; }
+/* On a narrow card the species drops to its own line instead of splitting "Player 2" (G6 sweep). */
+.player-name .player-racer { white-space: nowrap; }
 
 .gameover-winner-portrait {
   display: flex;

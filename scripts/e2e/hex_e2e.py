@@ -115,7 +115,7 @@ def play_turn(page, renderer: str, out: str, shot: str | None) -> None:
         else:
             program_seat(page, name)
     page.get_by_test_id("replay-caption").wait_for(timeout=30000)
-    if renderer == "3d" and not page.get_by_test_id("follow-robot").is_disabled():
+    if renderer == "3d" and page.get_by_test_id("follow-robot").count():
         fail("a pass-and-play replay offers My racer, with no local player to lock onto")
     if shot:
         page.wait_for_timeout(2500)

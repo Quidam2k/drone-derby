@@ -44,7 +44,50 @@ def hexgame(page, base: str) -> None:
     page.wait_for_timeout(4000)
 
 
-SCENES = {"landing": landing, "classic": classic, "hex": hexgame}
+def lobby(page, base: str) -> None:
+    page.goto(f"{base}#/")
+    guest = page.get_by_test_id("guest-signin")
+    link = page.get_by_test_id("hotseat-link")
+    guest.or_(link).first.wait_for(timeout=30000)
+    if guest.is_visible():
+        guest.click()
+    link.wait_for(timeout=30000)
+    page.wait_for_timeout(1500)
+
+
+def _classic_program(page) -> None:
+    """Tap the first hand card twice, five times: fills registers 1-5."""
+    for _ in range(5):
+        card = page.locator("[data-testid=hand] button:not([disabled])").first
+        card.click()
+        card.click()
+    page.get_by_test_id("submit-program").click()
+
+
+def classic_replay(page, base: str) -> None:
+    classic(page, base)
+    _classic_program(page)
+    page.get_by_test_id("handoff-ready").click()
+    page.get_by_test_id("hand").wait_for(timeout=30000)
+    _classic_program(page)
+    page.get_by_test_id("replay-caption").wait_for(timeout=30000)
+    page.wait_for_timeout(5000)
+
+
+def hex_replay(page, base: str) -> None:
+    hexgame(page, base)
+    page.get_by_test_id("fill-rest").click()
+    page.get_by_test_id("submit-program").click()
+    page.get_by_test_id("handoff-ready").click()
+    page.get_by_test_id("hand").wait_for(timeout=30000)
+    page.get_by_test_id("fill-rest").click()
+    page.get_by_test_id("submit-program").click()
+    page.get_by_test_id("replay-caption").wait_for(timeout=30000)
+    page.wait_for_timeout(5000)
+
+
+SCENES = {"landing": landing, "lobby": lobby, "classic": classic, "hex": hexgame,
+          "classic-replay": classic_replay, "hex-replay": hex_replay}
 
 
 def main() -> int:

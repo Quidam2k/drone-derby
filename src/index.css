@@ -2011,7 +2011,20 @@ button.quiet {
     bottom: 0;
     z-index: 4;
     padding: 0.4rem 0;
-    background: linear-gradient(transparent, var(--bg) 35%);
+    /* Solid under the button: a disabled button is 45% opaque, so a fade
+       here let the rules text show through it (G6 sweep). The fade sits
+       above the row instead. */
+    background: var(--bg);
+  }
+  .submit-row::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: 1rem;
+    background: linear-gradient(transparent, var(--bg));
+    pointer-events: none;
   }
   .submit-row .submit-program {
     width: 100%;
