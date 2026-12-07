@@ -39,7 +39,7 @@ import sys
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import arg, flag, srgb, mat, finish  # noqa: E402
+from common import anim_group, arg, flag, srgb, mat, finish  # noqa: E402
 
 GLB_DIR = arg('--glb-dir', 'public/models')
 PNG_DIR = arg('--png-dir', 'public/racers')
@@ -86,6 +86,35 @@ SPECIES = {
                   ears='small', tail='blacktip', fur='#9a6a3e', pale='#f0e2c4', dark='#1c1a1a',
                   pink='#d39484', extra='belly', muzzle=True),
 }
+
+
+# ------------------------------------------------------------------- gaits
+# How each species walks. The legs ride on the robot rig's two tripod groups
+# (`anim_tripod_a` / `_b`, half a cycle apart; src/components/board3d/robots.ts),
+# so a gait is just WHICH legs share a group plus three numbers:
+#
+#   trot   -- diagonal pairs, front-left with back-right. Most quadrupeds.
+#   bound  -- front pair against back pair, with the body hopping between.
+#   scurry -- a trot with a short, quick stride: small things in a hurry.
+#
+# stride / lift / hop are WORLD tiles on the board (after hexScene's scale), so
+# the rig can keep the planted feet from skating whatever the model's size.
+# They ride to three.js as glTF extras on the empties (node.userData).
+
+GAITS = {
+    'trot': dict(stride=0.06, lift=0.05, hop=0.0),
+    'bound': dict(stride=0.09, lift=0.06, hop=0.045),
+    'scurry': dict(stride=0.035, lift=0.03, hop=0.0),
+}
+
+SPECIES_GAIT = {
+    'hare': 'bound', 'squirrel': 'bound',
+    'mouse': 'scurry', 'shrew': 'scurry',
+}
+
+
+def gait_of(name):
+    return SPECIES_GAIT.get(name, 'trot')
 
 
 class Mats:
@@ -168,13 +197,24 @@ def critter(sp, M):
         for sx in (-1, 1):
             blob('haunch', (sx * bw * 0.55, -bl * 0.45, bz - bh * 0.05), (bw * 0.5, bl * 0.5, bh * 0.75), M.FUR)
 
-    # Legs: short posts with a dark foot.
+    # Legs: short posts with a dark foot, split into the two gait groups.
     leg_mat = M.DARK if sp['extra'] in ('mask', 'bib') else M.FUR
+    bound = sp['gait'] == 'bound'
+    pairs = {'a': [], 'b': []}
     for sx in (-1, 1):
         for sy in (-1, 1):
             x, y = sx * bw * 0.6, sy * bl * 0.6
-            cone('leg', (x, y, 0.02), (x, y, bz - bh * 0.3), 0.032, 0.04, leg_mat)
-            blob('foot', (x, y + 0.015, 0.018), (0.034, 0.045, 0.02), M.DARK if leg_mat is M.FUR else leg_mat)
+            leg = cone('leg', (x, y, 0.02), (x, y, bz - bh * 0.3), 0.032, 0.04, leg_mat)
+            foot = blob('foot', (x, y + 0.015, 0.018), (0.034, 0.045, 0.02), M.DARK if leg_mat is M.FUR else leg_mat)
+            # bound: front legs (+Y) together; trot / scurry: the diagonals.
+            key = 'a' if (sy > 0 if bound else sx * sy < 0) else 'b'
+            pairs[key] += [leg, foot]
+    hip = (0, 0, bz - bh * 0.3)
+    g = GAITS[sp['gait']]
+    for empty in (anim_group('tripod_a', hip, pairs['a']), anim_group('tripod_b', hip, pairs['b'])):
+        empty['gait_stride'] = g['stride']
+        empty['gait_lift'] = g['lift']
+        empty['gait_hop'] = g['hop']
 
     # Head forward and up off the body.
     hy = bl * 0.95 + hr * 0.35
@@ -303,11 +343,15 @@ def spines(sp, M, bw, bl, bh, bz, hy, hr):
 
 def build(name, scarf_hex):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sp = SPECIES[name]
+    sp = dict(SPECIES[name], gait=gait_of(name))
     critter(sp, Mats(sp, scarf_hex))
     s = sp['size']
     if s != 1.0:
+        # Parentless objects only: a leg under a gait empty is already scaled
+        # (and moved) through its parent, and scaling it again would double it.
         for ob in bpy.data.objects:
+            if ob.parent is not None:
+                continue
             ob.location = ob.location * s
             ob.scale = ob.scale * s
     return sp
@@ -391,7 +435,8 @@ def export_glb(name, path):
     build(name, '#ffffff')
     out = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_apply=True,
+                              export_extras=True)
     print('HH_WROTE %s' % out)
 
 

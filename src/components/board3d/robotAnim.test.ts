@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  bodyHop,
   FULL_SPEED,
   gait,
   gaitPhase,
@@ -181,5 +182,24 @@ describe('thrustGlow', () => {
 
   it('degrades to the resting intensity', () => {
     expect(thrustGlow(FULL_SPEED, Number.NaN, 7)).toBe(7);
+  });
+});
+
+describe('bodyHop', () => {
+  it('peaks mid-stride and touches down as each pair of feet plants', () => {
+    expect(bodyHop(0, 0.05)).toBe(0);
+    expect(bodyHop(Math.PI / 2, 0.05)).toBeCloseTo(0.05, 10);
+    expect(bodyHop(Math.PI, 0.05)).toBeCloseTo(0, 10);
+    expect(bodyHop((3 * Math.PI) / 2, 0.05)).toBeCloseTo(0.05, 10);
+  });
+
+  it('never sinks the body below its rest pose', () => {
+    for (let p = -10; p < 10; p += 0.37) expect(bodyHop(p, 0.05)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('is zero with no hop or a bad phase', () => {
+    expect(bodyHop(1, 0)).toBe(0);
+    expect(bodyHop(1, -1)).toBe(0);
+    expect(bodyHop(Number.NaN, 0.05)).toBe(0);
   });
 });

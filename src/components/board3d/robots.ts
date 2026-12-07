@@ -32,6 +32,7 @@ import type { Direction, Position } from '../../engine';
 import { DIR_YAW } from './boardMesh';
 import { clamp01, DIR_STEP, edgeFall, pitFall, vecToDir } from './effectMath';
 import {
+  bodyHop,
   gait,
   gaitPhase,
   hoverPose,
@@ -143,6 +144,8 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
     }
     const part = new THREE.Group();
     part.name = owner.name;
+    // glTF extras on the empty (the critters' gait numbers) ride along.
+    part.userData = { ...owner.userData };
     part.position.setFromMatrixPosition(owner.matrixWorld);
     emitMerged(part, byMaterial);
     group.add(part);
@@ -223,6 +226,11 @@ const SPEED_TAU = 0.08;
  */
 const SPEED_EPS = 0.01;
 
+/** A finite number above zero: what a gait extra from a .glb must be to be used. */
+function positive(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0;
+}
+
 /** One `anim_*` group from the .glb, with the pose the model was built in. */
 interface AnimPart {
   node: THREE.Object3D;
@@ -253,6 +261,15 @@ export class RobotRig {
   private readonly treads: AnimPart[] = [];
   /** Each tripod with its offset into the gait cycle: 0 and pi. */
   private readonly tripods: { part: AnimPart; phase: number }[] = [];
+  /**
+   * The walk, in WORLD tiles: the hexapod's constants unless the .glb's tripod
+   * empty carries `gait_stride` / `gait_lift` / `gait_hop` extras (the
+   * woodland racers, scripts/blender/critters.py). `hop` bobs the whole body
+   * once per step, for the hare's and squirrel's bound.
+   */
+  private gaitStride = GAIT_STRIDE;
+  private gaitLift = GAIT_LIFT;
+  private gaitHop = 0;
   private readonly wheels: AnimPart[] = [];
   /** The nozzle materials, by their Blender name, for the speed pulse. */
   private readonly thrusters: { material: THREE.MeshStandardMaterial; intensity: number }[] = [];
@@ -351,6 +368,10 @@ export class RobotRig {
       else if (name.startsWith('anim_tripod')) {
         // Half a cycle apart — that IS the alternating tripod gait.
         this.tripods.push({ part, phase: name.endsWith('_b') ? Math.PI : 0 });
+        const u = node.userData as Record<string, unknown>;
+        if (positive(u.gait_stride)) this.gaitStride = u.gait_stride;
+        if (positive(u.gait_lift)) this.gaitLift = u.gait_lift;
+        if (positive(u.gait_hop)) this.gaitHop = u.gait_hop;
       } else if (name.startsWith('anim_wheel')) this.wheels.push(part);
     }
     this.hovers =
@@ -622,18 +643,22 @@ export class RobotRig {
       for (const t of this.treads) t.node.position.set(t.rest.x, t.rest.y, t.rest.z - off);
     }
     if (this.tripods.length) {
-      const phase = gaitPhase(this.dist, GAIT_STRIDE);
+      // Phase from world distance and world stride, so the planted feet never
+      // skate; the offsets go into the body's own (possibly scaled) frame.
+      const phase = gaitPhase(this.dist, this.gaitStride);
       // Scaled by speed so the legs settle back into the pose they were
       // sculpted in rather than freezing mid-stride when the robot stops.
       const env = motionEnvelope(this.speed);
+      const k = env / (this.body.scale.x || 1);
       for (const t of this.tripods) {
-        const g = gait(phase + t.phase, GAIT_STRIDE, GAIT_LIFT);
+        const g = gait(phase + t.phase, this.gaitStride, this.gaitLift);
         t.part.node.position.set(
           t.part.rest.x,
-          t.part.rest.y + g.lift * env,
-          t.part.rest.z - g.forward * env,
+          t.part.rest.y + g.lift * k,
+          t.part.rest.z - g.forward * k,
         );
       }
+      if (this.gaitHop > 0) this.body.position.y = bodyHop(phase, this.gaitHop) * env;
     }
     if (this.wheels.length) {
       // Negative: rotating about +X swings the top of a wheel toward +Z, and
@@ -719,6 +744,9 @@ export class RobotRig {
     // The fall bypasses stepAnim entirely, so the speed it was carrying when it
     // went over would otherwise still be there when it comes back.
     this.speed = 0;
+    // ...and nor does its pose: a racer that went over mid-hop or mid-stride
+    // would otherwise come back floating or bent, frozen until it next moves.
+    this.restPose();
     this.setOpacity(1);
     // Back to the cell the VisualState says it is on — which, for a robot that
     // is about to respawn, is where the reducer will move it anyway.

@@ -83,3 +83,29 @@ describe('the rig animated-part list matches robots.py', () => {
     expect(robotsPy).toMatch(/EMPTY.*startswith\('anim_'\)/);
   });
 });
+
+// The woodland racers (Hedgerow Hustle, ask #7498) reuse the hexapod's two
+// tripod groups for their legs. Same drift risk, one direction only: every
+// group critters.py writes must be one the rig drives.
+const crittersPy = readFileSync(
+  fileURLToPath(new URL('../../../scripts/blender/critters.py', import.meta.url)),
+  'utf8',
+);
+
+describe('the racer leg groups in critters.py are ones the rig animates', () => {
+  const calls = [...crittersPy.matchAll(/anim_group\(\s*'([a-z_]+)'/g)].map((m) => `anim_${m[1]}`);
+
+  it('the scan saw every anim_group call, and found the two leg groups', () => {
+    expect(calls.length).toBe([...crittersPy.matchAll(/\banim_group\(/g)].length);
+    expect(calls.sort()).toEqual(['anim_tripod_a', 'anim_tripod_b']);
+  });
+
+  it('every one is in ANIM_PARTS', () => {
+    expect([...ANIM_PARTS]).toEqual(expect.arrayContaining(calls));
+  });
+
+  it('the export writes the gait extras the rig reads', () => {
+    expect(crittersPy).toMatch(/export_extras=True/);
+    for (const key of ['gait_stride', 'gait_lift', 'gait_hop']) expect(crittersPy).toContain(`['${key}']`);
+  });
+});

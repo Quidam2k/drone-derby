@@ -88,6 +88,16 @@ export function gait(phase: number, stride: number, lift: number): { forward: nu
 }
 
 /**
+ * How high a bounding body rides above its rest pose: one hop per half cycle,
+ * peaking mid-stride and touching down as each pair of feet plants. Never
+ * negative, so the body never sinks into the deck.
+ */
+export function bodyHop(phase: number, hop: number): number {
+  if (!Number.isFinite(phase) || !(hop > 0)) return 0;
+  return hop * Math.abs(Math.sin(phase));
+}
+
+/**
  * Wheel rotation, in radians, after travelling `dist` tiles. Rolling without
  * slip: the contact patch covers exactly the arc it turns through.
  */
