@@ -16,6 +16,9 @@ import { HexBoard3D } from './HexBoard3D';
 import { HexBoardSvg } from './HexBoardSvg';
 import type { HexBoardProps } from './hexBoardShared';
 import { ReasonButton } from '../../components/ReasonButton';
+import { BoardTooltip } from '../../components/board/BoardTooltip';
+import { hexCellTips } from '../../components/board/boardTips';
+import { cellAtPoint } from '../../components/board/cellLocator';
 
 const OVERRIDE = typeof window === 'undefined' ? null : parseRenderOverride(window.location.href);
 
@@ -62,7 +65,14 @@ export function HexBoardView(props: HexBoardProps) {
 
   return (
     <div className="board-view" data-testid="hex-board-view" data-renderer={renderer}>
-      {renderer === '3d' ? <HexBoard3D {...props} /> : <HexBoardSvg {...props} />}
+      <BoardTooltip
+        tipsAt={(cx, cy) => {
+          const cell = cellAtPoint<{ q: number; r: number }>(cx, cy);
+          return cell ? hexCellTips(props.board, cell) : null;
+        }}
+      >
+        {renderer === '3d' ? <HexBoard3D {...props} /> : <HexBoardSvg {...props} />}
+      </BoardTooltip>
       <div className="board-overlay-controls board-view-controls" data-testid="renderer-toggle">
         <div className="renderer-seg" role="group" aria-label="Board renderer">
           {CHOICES.map((c) => {

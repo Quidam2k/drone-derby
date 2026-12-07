@@ -26,7 +26,7 @@ export interface PhaseMarks {
   dispose(): void;
 }
 
-const BADGE_HEIGHT = 0.22;
+const BADGE_HEIGHT = 0.3;
 const BADGE_Y = 0.5;
 const QUIVER_SECONDS = 0.5;
 const GOLD = '#ffd24a';

@@ -4,12 +4,13 @@
 // transform transitions; transient effects (laser beams, blocked bumps)
 // render as overlays keyed off the current replay event.
 
-import { useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
 import type { GhostMark } from './ghosts';
 import { Tile, type WallSeg } from './Tile';
 import { RobotSprite } from './sprites';
+import { gridCell, registerCellLocator } from './cellLocator';
 
 const DIR_ANGLE: Record<Direction, number> = { N: 0, E: 90, S: 180, W: 270 };
 
@@ -163,9 +164,18 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
   const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell } =
     boardCellMaps(board);
 
+  // The tooltip layer finds the square under a point from the grid's box (#16450).
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    return registerCellLocator(el, (cx, cy) => gridCell(el, board.width, board.height, cx, cy));
+  }, [board.width, board.height]);
+
   return (
     <div className="board-viewport">
       <div
+        ref={gridRef}
         className="board"
         style={
           {

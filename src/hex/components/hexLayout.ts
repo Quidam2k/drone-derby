@@ -112,3 +112,23 @@ export function boardBounds(board: HexBoardDef): BoardBounds {
     centre: { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 },
   };
 }
+
+/**
+ * The board hex whose centre is nearest a ground point, or null when the
+ * point is more than one hex radius from every centre (off the board). A
+ * linear scan: boards are a few hundred hexes and this runs per tooltip.
+ */
+export function nearestHex(board: HexBoardDef, p: Ground): Hex | null {
+  let best: Hex | null = null;
+  let bestD = HEX_SIZE * HEX_SIZE;
+  for (const key of Object.keys(board.cells)) {
+    const [q, r] = key.split(',').map(Number);
+    const c = hexToWorld({ q, r });
+    const d = (c.x - p.x) ** 2 + (c.z - p.z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = { q, r };
+    }
+  }
+  return best;
+}

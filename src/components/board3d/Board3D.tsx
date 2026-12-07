@@ -39,6 +39,7 @@ import { markRenderer3dFailed } from '../../services/viewSettings';
 import { tileFit, type Board } from '../board/Board';
 import type { BoardScene, BoardSceneInput } from './scene';
 import { ViewControls } from './ViewControls';
+import { registerCellLocator } from '../board/cellLocator';
 
 type BoardProps = Parameters<typeof Board>[0];
 
@@ -87,6 +88,7 @@ export function Board3D({
     if (!canvas) return;
     let cancelled = false;
     let scene: BoardScene | null = null;
+    let unlocate = () => {};
 
     void (async () => {
       try {
@@ -114,6 +116,8 @@ export function Board3D({
           return;
         }
         sceneRef.current = scene;
+        const live = scene;
+        unlocate = registerCellLocator(canvas, (cx, cy) => live.cellAt(cx, cy));
         scene.update(inputRef.current);
         (window as unknown as { __board3d?: BoardScene }).__board3d = scene;
       } catch (err) {
@@ -135,6 +139,7 @@ export function Board3D({
 
     return () => {
       cancelled = true;
+      unlocate();
       scene?.dispose();
       sceneRef.current = null;
       delete (window as unknown as { __board3d?: BoardScene }).__board3d;

@@ -240,6 +240,8 @@ export interface BoardScene {
    * so the pool sizes are only justified by this staying at 0 over a whole game.
    */
   stats(): { calls: number; triangles: number; stolen: number };
+  /** The board square under a viewport point (ray onto the deck plane), or null (#16450). */
+  cellAt(clientX: number, clientY: number): Position | null;
 }
 
 const DANGER = 0xf25c54;
@@ -1150,9 +1152,28 @@ export async function createBoardScene(
   resize();
   director.snap();
 
+  // Tooltip picking (#16450): a ray from the camera onto the deck plane.
+  const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const picker = new THREE.Raycaster();
+  const pickHit = new THREE.Vector3();
+  function deckPoint(clientX: number, clientY: number, cam: THREE.Camera): THREE.Vector3 | null {
+    const r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    picker.setFromCamera(ndc, cam);
+    return picker.ray.intersectPlane(deckPlane, pickHit);
+  }
+
   return {
     update,
     settled: () => settled,
+    cellAt(clientX, clientY) {
+      const p = deckPoint(clientX, clientY, director.camera);
+      if (!p) return null;
+      const x = Math.floor(p.x);
+      const y = Math.floor(p.z);
+      return x >= 0 && y >= 0 && x < board.width && y < board.height ? { x, y } : null;
+    },
     probe: () =>
       [...rigs.entries()].map(([player, rig]) => {
         const w = canvas.clientWidth || 1;

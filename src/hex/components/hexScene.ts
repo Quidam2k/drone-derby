@@ -73,6 +73,7 @@ import {
   facingVector,
   facingYaw,
   hexToWorld,
+  nearestHex,
   type BoardBounds,
 } from './hexLayout';
 
@@ -86,6 +87,8 @@ export interface HexScene {
   /** False while anything is still easing or any effect is running. */
   settled(): boolean;
   stats(): { calls: number; triangles: number };
+  /** The board hex under a viewport point (ray onto the deck plane), or null (#16450). */
+  cellAt(clientX: number, clientY: number): Hex | null;
 }
 
 const FOV = 20;
@@ -1259,9 +1262,25 @@ export async function createHexScene(
   resize();
   update(first);
 
+  // Tooltip picking (#16450): a ray from the camera onto the deck plane.
+  const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const picker = new THREE.Raycaster();
+  const pickHit = new THREE.Vector3();
+  function deckPoint(clientX: number, clientY: number, cam: THREE.Camera): THREE.Vector3 | null {
+    const r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    picker.setFromCamera(ndc, cam);
+    return picker.ray.intersectPlane(deckPlane, pickHit);
+  }
+
   return {
     update,
     settled: () => settled,
+    cellAt(clientX, clientY) {
+      const p = deckPoint(clientX, clientY, camera);
+      return p ? nearestHex(board, { x: p.x, z: p.z }) : null;
+    },
     probe: () =>
       [...rigs.entries()].map(([player, rig]) => ({
         player,

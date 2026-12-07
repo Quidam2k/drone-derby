@@ -35,6 +35,9 @@ import { Board3D } from '../board3d/Board3D';
 import { Board } from './Board';
 import { chooseRenderer, parseRenderOverride } from './rendererChoice';
 import { ReasonButton } from '../ReasonButton';
+import { BoardTooltip } from './BoardTooltip';
+import { classicCellTips } from './boardTips';
+import { cellAtPoint } from './cellLocator';
 
 type BoardProps = Parameters<typeof Board>[0];
 
@@ -132,7 +135,14 @@ export function BoardView(props: BoardProps) {
 
   return (
     <div className="board-view" data-testid="board-view" data-renderer={renderer}>
-      {renderer === '3d' ? <Board3D {...props} /> : <Board {...props} />}
+      <BoardTooltip
+        tipsAt={(cx, cy) => {
+          const cell = cellAtPoint<{ x: number; y: number }>(cx, cy);
+          return cell ? classicCellTips(props.board, cell) : null;
+        }}
+      >
+        {renderer === '3d' ? <Board3D {...props} /> : <Board {...props} />}
+      </BoardTooltip>
       <RendererToggle renderer={renderer} />
     </div>
   );

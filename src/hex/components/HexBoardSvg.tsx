@@ -5,7 +5,9 @@
 
 import { phaseText, registersBadge, tileTitle } from '../../components/help/pieces';
 import { hexPhasePieces, isArmed, type PhaseKind } from '../../components/board/phaseTimed';
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { registerCellLocator } from '../../components/board/cellLocator';
+import { nearestHex } from './hexLayout';
 import { parseKey, sameHex } from '../engine';
 import type { Hex } from '../engine';
 import {
@@ -115,10 +117,23 @@ export function HexBoardSvg({
     aspectRatio: aspect.toFixed(3),
   };
 
+  // The tooltip layer finds the hex under a point through the SVG's own transform (#16450).
+  const svgRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    return registerCellLocator(svg, (cx, cy) => {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const p = new DOMPoint(cx, cy).matrixTransform(ctm.inverse());
+      return nearestHex(board, { x: p.x / PX, z: p.y / PX });
+    });
+  }, [board]);
+
   const beam = currentEvent?.type === 'laser-fired' && currentEvent.path.length > 0 ? currentEvent : null;
 
   return (
-    <svg className="hex-board-svg" viewBox={viewBox} style={style} data-testid="hex-board-svg">
+    <svg ref={svgRef} className="hex-board-svg" viewBox={viewBox} style={style} data-testid="hex-board-svg">
       {holes?.map((h) => (
         <g key={`hole-${h.q},${h.r}`} data-q={h.q} data-r={h.r} data-kind="hole">
           <polygon points={points(h)} fill="transparent" stroke="#5a5f70" strokeWidth={1} strokeDasharray="4 3" />

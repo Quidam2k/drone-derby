@@ -10,6 +10,7 @@ import { ViewControls } from '../../components/board3d/ViewControls';
 import type { HexBoardProps } from './hexBoardShared';
 import { boardBounds } from './hexLayout';
 import type { HexScene, HexSceneInput } from './hexScene';
+import { registerCellLocator } from '../../components/board/cellLocator';
 
 /** sin(default camera tilt): how much of its depth the tilted board keeps. */
 const SQUASH = 0.788;
@@ -29,6 +30,7 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor
     if (!canvas) return;
     let cancelled = false;
     let scene: HexScene | null = null;
+    let unlocate = () => {};
 
     void (async () => {
       try {
@@ -40,6 +42,8 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor
           return;
         }
         sceneRef.current = scene;
+        const live = scene;
+        unlocate = registerCellLocator(canvas, (cx, cy) => live.cellAt(cx, cy));
         scene.update(inputRef.current);
         (window as unknown as { __hexBoard3d?: HexScene }).__hexBoard3d = scene;
       } catch (err) {
@@ -56,6 +60,7 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor
 
     return () => {
       cancelled = true;
+      unlocate();
       scene?.dispose();
       sceneRef.current = null;
       delete (window as unknown as { __hexBoard3d?: HexScene }).__hexBoard3d;
