@@ -1,8 +1,9 @@
 // How a HexEvent presents itself: how long it holds the screen, what the
-// caption says, and which of the shared sound clips it plays. Timings are the
+// caption says, and which sound clip it plays. Timings are the
 // classic replay's, so the two games feel the same.
 
-import type { HexEvent } from '../engine';
+import type { HexBoardDef, HexEvent } from '../engine';
+import { tileAt } from '../engine';
 import type { SoundName } from '../../services/audio';
 import { CARD_LABEL } from './hexCards';
 
@@ -133,13 +134,22 @@ export function caption(e: HexEvent, limitOf: (player: string) => number = () =>
   }
 }
 
-/** The classic clips, until the woodland sound set lands. Null = silent. */
-export function eventSound(e: HexEvent): { name: SoundName; pitch?: number } | null {
+/**
+ * The woodland set (hh-*) where a critter or a hedgerow piece makes the noise;
+ * the shared classic clips for the game's bookkeeping (cards, registers,
+ * flags, lives). `board` tells a water current from an ant column; without it
+ * every belt rustles. Null = silent.
+ */
+export function eventSound(
+  e: HexEvent,
+  board?: HexBoardDef,
+): { name: SoundName; pitch?: number } | null {
   switch (e.type) {
     case 'card-revealed':
       return { name: 'card-flip' };
     case 'racer-moved':
-      return { name: e.pushed ? 'bump' : 'move' };
+      if (e.pushed) return { name: 'bump' };
+      return e.leap ? { name: 'hh-scamper', pitch: 0.85 } : { name: 'hh-scamper' };
     case 'racer-rotated':
       return { name: 'servo', pitch: 1.2 };
     case 'racer-blocked':
@@ -148,19 +158,21 @@ export function eventSound(e: HexEvent): { name: SoundName; pitch?: number } | n
     case 'repulsed':
       return { name: 'bump' };
     case 'conveyor-moved':
-      return { name: 'belt', pitch: e.express ? 1.3 : 1 };
+      if (board && tileAt(board, e.from)?.kind === 'water') return { name: 'hh-splash' };
+      return { name: 'hh-rustle', pitch: e.express ? 1.3 : 1 };
     case 'gear-rotated':
     case 'conveyor-rotated':
       return { name: 'gear' };
     case 'laser-fired':
-      return { name: 'laser' };
+      return { name: e.source === 'board' ? 'hh-missile' : 'hh-puff' };
     case 'damage':
-      return { name: 'hit' };
+      return { name: 'hh-squeak' };
     case 'register-locked':
       return { name: 'lock' };
     case 'racer-fell':
+      return { name: e.cause === 'pit' ? 'hh-snap' : 'hh-fall' };
     case 'racer-destroyed':
-      return { name: 'explosion' };
+      return { name: 'hh-fall' };
     case 'life-lost':
       return { name: 'life-lost' };
     case 'player-eliminated':

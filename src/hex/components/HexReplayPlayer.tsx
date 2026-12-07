@@ -70,7 +70,7 @@ export function HexReplayPlayer({
   }, [autoContinue, atEnd]);
 
   useEffect(() => {
-    const sound = currentEvent && eventSound(currentEvent);
+    const sound = currentEvent && eventSound(currentEvent, prevState.board);
     if (sound) play(sound.name, sound.pitch ? { pitch: sound.pitch } : undefined);
     // Keyed on the cursor: the same event object replays its sound on a rewatch.
     // eslint-disable-next-line react-hooks/exhaustive-deps

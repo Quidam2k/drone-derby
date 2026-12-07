@@ -29,3 +29,22 @@ binds), and encoded mono MP3 with ffmpeg for size + Safari compatibility.
 | checkpoint.mp3 | Interface Sounds | confirmation_001.ogg |
 | fanfare.mp3 | Music Jingles | jingles_NES13.ogg |
 | click.mp3 | Interface Sounds | click_001.ogg |
+
+## Hedgerow Hustle woodland set (hh-*)
+
+Original, synthesized with ffmpeg (no third-party audio) by
+`scripts/audio/woodland_sfx.py`: noise, sine chirps and envelopes, shaped
+with simple filters, 10ms fade-in / 60ms fade-out, matched to the classic
+clips by mean level (-23 dB; most are shorter than LUFS's 400ms block),
+peak <= -3 dBFS, mono MP3. Rerun the script to regenerate.
+
+| File | Plays on (hex only) |
+| --- | --- |
+| hh-scamper.mp3 | a racer steps (a leap plays it lower) |
+| hh-rustle.mp3 | the ant column carries a racer (faster column: higher) |
+| hh-splash.mp3 | a water current carries a racer |
+| hh-missile.mp3 | magic missiles fire |
+| hh-puff.mp3 | a racer's blowgun fires |
+| hh-squeak.mp3 | a racer takes damage |
+| hh-snap.mp3 | a racer falls into a pit (the trapdoor spider) |
+| hh-fall.mp3 | a racer tumbles off the course or is knocked out |

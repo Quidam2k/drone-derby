@@ -24,6 +24,15 @@ export const SOUND_NAMES = [
   'checkpoint',
   'fanfare',
   'click',
+  // Hedgerow Hustle's woodland set (hex only; scripts/audio/woodland_sfx.py).
+  'hh-scamper',
+  'hh-splash',
+  'hh-rustle',
+  'hh-missile',
+  'hh-puff',
+  'hh-snap',
+  'hh-squeak',
+  'hh-fall',
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];
@@ -91,6 +100,15 @@ const CLIP_VOLUMES: Partial<Record<SoundName, number>> = {
   'respawn': 0.65,
   'checkpoint': 0.8,
   'fanfare': 0.9,
+  // Woodland set: matched to the classic mean level, then kept a touch quieter.
+  'hh-scamper': 0.5,
+  'hh-splash': 0.45,
+  'hh-rustle': 0.35,
+  'hh-missile': 0.4,
+  'hh-puff': 0.45,
+  'hh-snap': 0.55,
+  'hh-squeak': 0.5,
+  'hh-fall': 0.6,
   'click': 0.9, // peak-capped quieter than −23
 };
 
