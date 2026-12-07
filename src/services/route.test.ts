@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseHash } from './route';
+import { inviteCodeFrom, parseHash } from './route';
 
 describe('parseHash', () => {
   it('parses every route', () => {
@@ -29,5 +29,32 @@ describe('parseHash', () => {
     expect(parseHash('#/game')).toEqual({ name: 'home' });
     expect(parseHash('#/join')).toEqual({ name: 'home' });
     expect(parseHash('#/tv')).toEqual({ name: 'home' });
+  });
+});
+
+describe('inviteCodeFrom (#16315: a pasted join link must join)', () => {
+  it('takes a bare code, trimmed and lower-cased', () => {
+    expect(inviteCodeFrom('  AbC23x ')).toBe('abc23x');
+  });
+
+  it('pulls the code out of a full join link', () => {
+    expect(inviteCodeFrom('https://drone-derby.pages.dev/#/join/abc123')).toBe('abc123');
+    expect(inviteCodeFrom('https://drone-derby.pages.dev/?render=dom#/join/ABC123')).toBe('abc123');
+  });
+
+  it('ignores the couch suffix and accepts a TV link too', () => {
+    expect(inviteCodeFrom('https://x.dev/#/join/abc123/couch')).toBe('abc123');
+    expect(inviteCodeFrom('http://localhost:5173/#/tv/qrs789')).toBe('qrs789');
+  });
+
+  it('leaves text with no link in it as typed', () => {
+    expect(inviteCodeFrom('')).toBe('');
+    expect(inviteCodeFrom('https://example.com/')).toBe('https://example.com/');
+  });
+});
+
+describe('inviteCodeFrom trailing punctuation', () => {
+  it('drops a full stop pasted after the link', () => {
+    expect(inviteCodeFrom('Join me: https://x.dev/#/join/abc123.')).toBe('abc123');
   });
 });

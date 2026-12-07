@@ -10,6 +10,7 @@ import { HexPlayerStrip } from './HexScreens';
 import { caption, eventDuration, eventSound } from './hexEventPresentation';
 import { initialVisual, visualAt } from './hexVisualState';
 import { ReasonButton } from '../../components/ReasonButton';
+import { continueLabel, REPLAY_STILL_PLAYING } from '../../components/replay/continueLabel';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -18,13 +19,21 @@ interface HexReplayPlayerProps {
   prevState: GameState;
   events: HexEventLog;
   onDone: () => void;
+  /** Overrides the Continue label (history: back to the list). */
+  doneLabel?: string;
   /** TV: nobody is there to tap Continue — hold the end briefly, then move on. */
   autoContinue?: boolean;
 }
 
 const AUTO_CONTINUE_MS = 2000;
 
-export function HexReplayPlayer({ prevState, events, onDone, autoContinue }: HexReplayPlayerProps) {
+export function HexReplayPlayer({
+  prevState,
+  events,
+  onDone,
+  doneLabel,
+  autoContinue,
+}: HexReplayPlayerProps) {
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -72,7 +81,7 @@ export function HexReplayPlayer({ prevState, events, onDone, autoContinue }: Hex
       <header className="replay-header">
         <h2>Turn {prevState.turn} replay</h2>
         <span className="register-indicator" data-testid="register-indicator">
-          {visual.register > 0 ? `Register ${visual.register}/5` : 'Starting…'}
+          {visual.register > 0 ? `Register ${visual.register} of 5` : 'Starting…'}
         </span>
       </header>
 
@@ -146,12 +155,13 @@ export function HexReplayPlayer({ prevState, events, onDone, autoContinue }: Hex
           {muted ? '🔇' : '🔊'}
         </button>
         <ReasonButton
-          className="primary continue-btn"
-          disabledReason={atEnd ? null : 'The replay is still playing. Skip to the end to continue.'}
+          className={`primary continue-btn${atEnd ? ' continue-ready' : ''}`}
+          disabledReason={atEnd ? null : REPLAY_STILL_PLAYING}
           onClick={onDone}
           data-testid="replay-continue"
         >
-          Continue
+          {doneLabel ??
+            continueLabel(prevState.turn, events, prevState.racers.filter((r) => !r.eliminated).length)}
         </ReasonButton>
       </div>
     </div>

@@ -76,6 +76,7 @@ function HistoryReplay({
       events={data.events as EventLog}
       taunts={data.taunts}
       onDone={onDone}
+      doneLabel="Back to history"
     />
   );
 }

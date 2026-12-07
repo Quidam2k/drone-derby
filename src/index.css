@@ -854,8 +854,45 @@ select:focus {
   box-shadow: 0 0 0 2px var(--accent);
   transform: translateY(-4px);
 }
-.hand-card.placed {
-  opacity: 0.3;
+/* Drag a card onto a register (#16315). The card under the finger is a clone;
+   the original stays dimmed in the hand until it lands. */
+.hand-card {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hand-card.card-dragging {
+  opacity: 0.35;
+}
+.card-drag-ghost {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  border-color: var(--accent);
+}
+.register-slot.drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.registers-label {
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  margin: 0.6rem auto 0;
+  max-width: 34rem;
+}
+/* Submit sits right under the registers, where the player's eyes already are. */
+.submit-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  margin: 0.3rem 0 0.2rem;
+}
+.submit-row .submit-program {
+  min-width: min(100%, 22rem);
+}
+.hand-hint {
+  text-align: center;
+  margin: 0.2rem 0 0;
 }
 
 .card-face {
@@ -943,6 +980,24 @@ select:focus {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 700;
+}
+/* Once the replay has played, Continue says where it goes and draws the eye. */
+.continue-btn.continue-ready {
+  animation: continue-pulse 1.6s ease-in-out 3;
+}
+@keyframes continue-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(88, 166, 255, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(88, 166, 255, 0.35);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .continue-btn.continue-ready {
+    animation: none;
+  }
 }
 .continue-btn {
   margin-left: 0.75rem;
@@ -1331,13 +1386,30 @@ button.quiet {
 }
 .invite-box {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 0.6rem 1rem;
+  padding: 0.75rem 1rem;
   margin: 1rem 0;
+  max-width: 100%;
+}
+.invite-link {
+  user-select: all;
+  word-break: break-all;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--accent);
+}
+.invite-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.invite-code-line {
+  font-size: 0.85rem;
+  color: var(--muted, #8b93a7);
 }
 .open-seat {
   opacity: 0.45;
@@ -1876,6 +1948,17 @@ button.quiet {
     flex-wrap: wrap;
     gap: 0.6rem;
   }
+  /* On a phone the hand pushes Submit off screen; keep it pinned to the bottom. */
+  .submit-row {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    padding: 0.4rem 0;
+    background: linear-gradient(transparent, var(--bg) 35%);
+  }
+  .submit-row .submit-program {
+    width: 100%;
+  }
   .taunt-input {
     flex-basis: 100%;
     max-width: none;
@@ -1917,10 +2000,6 @@ button.quiet {
   }
   .board-option {
     scroll-snap-align: start;
-  }
-  .invite-box {
-    flex-wrap: wrap;
-    justify-content: center;
   }
 
   /* ---- phase 17: mobile editor layout ----------------------------------- */

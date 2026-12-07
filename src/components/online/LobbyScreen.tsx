@@ -7,7 +7,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
-import { navigate } from '../../services/route';
+import { inviteCodeFrom, navigate } from '../../services/route';
 import { isMuted, setMuted } from '../../services/audio';
 import { APP_VERSION, clientStamp } from '../../services/telemetry';
 import type { BoardDef, Position } from '../../engine';
@@ -264,20 +264,19 @@ function LobbyInner() {
         </div>
 
         <div className="lobby-card">
-          <h3>Join with a code</h3>
+          <h3>Join a game</h3>
           <input
             value={code}
-            placeholder="Invite code"
-            maxLength={12}
+            placeholder="Invite code or link"
             onChange={(e) => setCode(e.target.value)}
             data-testid="join-code-input"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && code.trim()) navigate(`#/join/${code.trim().toLowerCase()}`);
+              if (e.key === 'Enter' && code.trim()) navigate(`#/join/${inviteCodeFrom(code)}`);
             }}
           />
           <ReasonButton
-            disabledReason={code.trim() ? null : 'Type the invite code first.'}
-            onClick={() => navigate(`#/join/${code.trim().toLowerCase()}`)}
+            disabledReason={code.trim() ? null : 'Paste the invite link or type the code first.'}
+            onClick={() => navigate(`#/join/${inviteCodeFrom(code)}`)}
             data-testid="join-code-go"
           >
             Join
@@ -289,17 +288,16 @@ function LobbyInner() {
           <p className="lobby-card-note">Open this on the big screen; everyone plays on their phone.</p>
           <input
             value={tvCode}
-            placeholder="Invite code"
-            maxLength={12}
+            placeholder="Invite code or link"
             onChange={(e) => setTvCode(e.target.value)}
             data-testid="tv-code-input"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && tvCode.trim()) navigate(`#/tv/${tvCode.trim().toLowerCase()}`);
+              if (e.key === 'Enter' && tvCode.trim()) navigate(`#/tv/${inviteCodeFrom(tvCode)}`);
             }}
           />
           <ReasonButton
-            disabledReason={tvCode.trim() ? null : 'Type the invite code first.'}
-            onClick={() => navigate(`#/tv/${tvCode.trim().toLowerCase()}`)}
+            disabledReason={tvCode.trim() ? null : 'Paste the invite link or type the code first.'}
+            onClick={() => navigate(`#/tv/${inviteCodeFrom(tvCode)}`)}
             data-testid="tv-code-go"
           >
             📺 Watch

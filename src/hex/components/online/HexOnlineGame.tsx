@@ -19,7 +19,8 @@ import { CenterNote, errorMessage } from '../../../components/online/common';
 import { NotificationsButton } from '../../../components/online/NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/TurnTimer';
 import { markCouchGame, useCouchGame } from '../../../services/couchGames';
-import { inviteUrl, navigate, tvUrl } from '../../../services/route';
+import { navigate, tvUrl } from '../../../services/route';
+import { InviteBox } from '../../../components/online/InviteBox';
 import { useControllerMode } from '../../../services/viewSettings';
 import { clientStamp } from '../../../services/telemetry';
 import type { Facing, GameState, HexBoardDef, HexEventLog, Program, RacerId } from '../../engine';
@@ -158,7 +159,6 @@ function HexGameLobby({ g }: { g: GameView }) {
   const startGame = useMutation(api.games.startGame);
   const setTurnTimer = useMutation(api.games.setTurnTimer);
   const pickRacer = useMutation(api.games.pickRacer);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const board = g.board as unknown as HexBoardDef | null;
   const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
@@ -216,20 +216,7 @@ function HexGameLobby({ g }: { g: GameView }) {
         onPick={pick}
       />
 
-      <div className="invite-box">
-        <span>
-          Invite code: <strong data-testid="invite-code">{g.inviteCode}</strong>
-        </span>
-        <button
-          onClick={() => {
-            void navigator.clipboard.writeText(inviteUrl(g.inviteCode));
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-          }}
-        >
-          {copied ? 'Copied!' : 'Copy invite link'}
-        </button>
-      </div>
+      <InviteBox code={g.inviteCode} />
       <a
         className="quiet-link"
         href={tvUrl(g.inviteCode)}
@@ -266,7 +253,7 @@ function HexGameLobby({ g }: { g: GameView }) {
           <ReasonButton
             className="primary big"
             disabledReason={
-              g.players.length < 2 ? 'Needs a second player. Share the invite code.' : null
+              g.players.length < 2 ? 'Needs a second player. Send them the join link above.' : null
             }
             data-testid="start-online-game"
             onClick={() => {
@@ -339,6 +326,7 @@ function HexTurnReplay({
       prevState={data.prevState as unknown as GameState}
       events={data.events as HexEventLog}
       onDone={done}
+      doneLabel={markSeen ? undefined : 'Back to history'}
     />
   );
 }

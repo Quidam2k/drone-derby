@@ -67,6 +67,17 @@ export function inviteUrl(code: string): string {
   return `${location.origin}${location.pathname}#/join/${code}`;
 }
 
+/**
+ * The invite code in whatever a player typed or pasted: a bare code, or a
+ * whole join / TV link (#16315: a pasted link used to be cut to 12 characters
+ * by the input and joined nothing).
+ */
+export function inviteCodeFrom(text: string): string {
+  const t = text.trim();
+  const m = t.match(/#\/(?:join|tv)\/([a-z0-9]+)/i);
+  return (m ? m[1] : t).toLowerCase();
+}
+
 /** The TV's QR target: joining through it makes this phone a controller for that game. */
 export function couchInviteUrl(code: string): string {
   return `${inviteUrl(code)}/couch`;

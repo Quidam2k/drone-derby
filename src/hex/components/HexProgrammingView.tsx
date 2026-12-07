@@ -1,6 +1,8 @@
 // One seat's programming turn: live board + their hand + 5 register slots.
-// Tap a hand card to select it, then a register to place it; tap a filled
-// register to take the card back. Locked registers show their held card.
+// A card goes into a register by: tap it then tap a register, tap it twice
+// (first free register), drag it onto a register, or Enter/Space on it.
+// A placed card leaves the hand; tap a filled register to take it back.
+// Locked registers show their held card.
 
 import { useEffect, useMemo, useState } from 'react';
 import type { Card, Facing, GameState, Program } from '../engine';
@@ -22,6 +24,8 @@ import { ghostMarks } from './hexBoardShared';
 import { CARD_GLYPH, CARD_LABEL } from './hexCards';
 import { initialVisual } from './hexVisualState';
 import { ReasonButton } from '../../components/ReasonButton';
+import { useCardDrag } from '../../components/programming/cardDrag';
+import { firstFree, placeCard } from '../../components/programming/placement';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -91,6 +95,8 @@ export function HexProgrammingView({
   const locked = (r: number) => isLocked(racer, r);
   const ready = slots.every((c, i) => locked(i + 1) || c !== null);
 
+  const lockedAt = (i: number) => locked(i + 1);
+
   const placeIn = (i: number) => {
     if (locked(i + 1)) return;
     if (slots[i]) {
@@ -98,18 +104,29 @@ export function HexProgrammingView({
       return;
     }
     if (!selected) return;
-    setSlots(slots.map((c, j) => (j === i ? selected : c)));
+    setSlots(placeCard(slots, selected, i, lockedAt));
     setSelected(null);
   };
 
-  /** Tap a hand card twice (or with nothing else selected, once then a slot). */
-  const pick = (card: Card) => {
-    if (selected?.id !== card.id) return setSelected(card);
-    // Second tap on the same card: drop it into the first free register.
-    const free = slots.findIndex((c, i) => c === null && !locked(i + 1));
-    if (free !== -1) setSlots(slots.map((c, j) => (j === free ? card : c)));
+  /** Straight into the first free register (second tap, Enter/Space). */
+  const placeNext = (card: Card) => {
+    const free = firstFree(slots, lockedAt);
+    if (free !== -1) setSlots(placeCard(slots, card, free, lockedAt));
     setSelected(null);
   };
+
+  /** First tap selects; a second tap on the same card places it. */
+  const pick = (card: Card) => {
+    if (selected?.id === card.id) placeNext(card);
+    else setSelected(card);
+  };
+
+  const dragProps = useCardDrag((cardId, i) => {
+    const card = hand.find((c) => c.id === cardId);
+    if (!card) return;
+    setSlots((current) => placeCard(current, card, i, lockedAt));
+    setSelected(null);
+  });
 
   const fillRest = () => {
     play('click');
@@ -196,7 +213,7 @@ export function HexProgrammingView({
 
   return (
     <div className="screen programming-screen">
-      {header(`program turn ${game.turn}`)}
+      {header(`turn ${game.turn}`)}
 
       {boardOpen && (
         <div className="game-layout">
@@ -232,6 +249,10 @@ export function HexProgrammingView({
         </p>
       )}
 
+      <p className="registers-label" data-testid="registers-label">
+        Your program: one card per register. Registers 1–5 are the five phases of this turn and
+        run in order once everyone submits.
+      </p>
       <div className="registers" data-testid="registers">
         {slots.map((slot, i) => {
           const isLocked = locked(i + 1);
@@ -243,6 +264,7 @@ export function HexProgrammingView({
               onClick={() => placeIn(i)}
               disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
               reasonShown
+              data-register={i}
               data-testid={`register-${i + 1}`}
             >
               <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
@@ -252,23 +274,44 @@ export function HexProgrammingView({
         })}
       </div>
 
+      <div className="submit-row">
+        <ReasonButton
+          className="primary big submit-program"
+          disabledReason={ready ? null : 'Fill all five registers first.'}
+          onClick={submit}
+          data-testid="submit-program"
+        >
+          {ready ? 'Submit program ✓' : 'Submit program'}
+        </ReasonButton>
+      </div>
+
+      <p className="hint hand-hint">
+        {selected
+          ? 'Tap a register to place it, or tap the card again for the next free one'
+          : ready
+            ? 'All registers set — submit when you are happy'
+            : 'Drag a card onto a register, or tap it twice'}
+      </p>
       <div className="hand" data-testid="hand">
-        {hand.map((card) => {
-          const placed = placedIds.has(card.id);
-          return (
-            <ReasonButton
+        {hand
+          .filter((card) => !placedIds.has(card.id))
+          .map((card) => (
+            <button
               key={card.id}
-              className={`hand-card${selected?.id === card.id ? ' selected' : ''}${placed ? ' placed' : ''}`}
-              disabledReason={placed ? 'Already in a register' : null}
-              reasonShown
+              className={`hand-card${selected?.id === card.id ? ' selected' : ''}`}
               onClick={() => pick(card)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                placeNext(card);
+              }}
+              {...dragProps(card.id)}
               data-testid={`card-${card.id}`}
               data-card-type={card.type}
             >
               <CardFace card={card} />
-            </ReasonButton>
-          );
-        })}
+            </button>
+          ))}
       </div>
 
       <div className="programming-footer">
@@ -291,21 +334,6 @@ export function HexProgrammingView({
         >
           ⏻ Rest next turn{powerDown ? ' ✓' : ''}
         </button>
-        <span className="hint">
-          {selected
-            ? 'Tap a register to place the card'
-            : ready
-              ? 'All registers set'
-              : 'Select a card from your hand'}
-        </span>
-        <ReasonButton
-          className="primary"
-          disabledReason={ready ? null : 'Fill all five registers first.'}
-          onClick={submit}
-          data-testid="submit-program"
-        >
-          Submit program
-        </ReasonButton>
       </div>
     </div>
   );

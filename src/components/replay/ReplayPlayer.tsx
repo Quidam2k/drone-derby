@@ -14,6 +14,7 @@ import { pickBeats } from './reelMath';
 import { tauntWindows, visibleTaunts } from './taunts';
 import { initialVisual, visualAt } from './visualState';
 import { ReasonButton } from '../ReasonButton';
+import { continueLabel, REPLAY_STILL_PLAYING } from './continueLabel';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -24,6 +25,8 @@ interface ReplayPlayerProps {
   /** Speech-bubble lines by player, shown when each robot first acts. */
   taunts?: Record<string, string>;
   onDone: () => void;
+  /** Overrides the Continue label (history: back to the list). */
+  doneLabel?: string;
   /** Call onDone by itself shortly after the last event (the TV — nobody taps Continue). */
   autoContinue?: boolean;
 }
@@ -35,6 +38,7 @@ export function ReplayPlayer({
   events,
   taunts,
   onDone,
+  doneLabel,
   autoContinue,
 }: ReplayPlayerProps) {
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
@@ -107,7 +111,7 @@ export function ReplayPlayer({
       <header className="replay-header">
         <h2>Turn {prevState.turn} replay</h2>
         <span className="register-indicator">
-          {visual.register > 0 ? `Register ${visual.register}/5` : 'Starting…'}
+          {visual.register > 0 ? `Register ${visual.register} of 5` : 'Starting…'}
         </span>
       </header>
 
@@ -215,11 +219,12 @@ export function ReplayPlayer({
           </button>
         )}
         <ReasonButton
-          className="primary continue-btn"
-          disabledReason={atEnd ? null : 'The replay is still playing. Skip to the end to continue.'}
+          className={`primary continue-btn${atEnd ? ' continue-ready' : ''}`}
+          disabledReason={atEnd ? null : REPLAY_STILL_PLAYING}
           onClick={onDone}
         >
-          Continue
+          {doneLabel ??
+            continueLabel(prevState.turn, events, prevState.robots.filter((r) => !r.eliminated).length)}
         </ReasonButton>
       </div>
     </div>

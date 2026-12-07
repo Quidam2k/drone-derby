@@ -11,7 +11,8 @@ import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import type { Direction, EventLog, GameState, Program } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { inviteUrl, navigate, tvUrl } from '../../services/route';
+import { navigate, tvUrl } from '../../services/route';
+import { InviteBox } from './InviteBox';
 import { setFocusPlayer, setView, useControllerMode } from '../../services/viewSettings';
 import { markCouchGame, unmarkCouchGame, useCouchGame } from '../../services/couchGames';
 import { BoardView } from '../board/BoardView';
@@ -180,7 +181,6 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
 function GameLobby({ g }: { g: GameView }) {
   const startGame = useMutation(api.games.startGame);
   const setTurnTimer = useMutation(api.games.setTurnTimer);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Seats come from the board's spawn docks (2–6), not a hardcoded count.
   const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
@@ -212,20 +212,7 @@ function GameLobby({ g }: { g: GameView }) {
         ))}
       </div>
 
-      <div className="invite-box">
-        <span>
-          Invite code: <strong data-testid="invite-code">{g.inviteCode}</strong>
-        </span>
-        <button
-          onClick={() => {
-            void navigator.clipboard.writeText(inviteUrl(g.inviteCode));
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-          }}
-        >
-          {copied ? 'Copied!' : 'Copy invite link'}
-        </button>
-      </div>
+      <InviteBox code={g.inviteCode} />
       <a
         className="quiet-link"
         href={tvUrl(g.inviteCode)}
@@ -263,7 +250,7 @@ function GameLobby({ g }: { g: GameView }) {
         <ReasonButton
           className="primary big"
           disabledReason={
-            g.players.length < 2 ? 'Needs a second player. Share the invite code.' : null
+            g.players.length < 2 ? 'Needs a second player. Send them the join link above.' : null
           }
           data-testid="start-online-game"
           onClick={() => {
