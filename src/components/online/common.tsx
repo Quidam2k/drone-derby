@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { useConvexAuth } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { ReasonButton } from '../ReasonButton';
+import { HeroLineup } from '../HeroLineup'; // #7555
 
 const NAME_KEY = 'droneDerby.name';
 
@@ -51,6 +52,8 @@ export function SignInGate({ children }: { children: ReactNode }) {
 
   return (
     <div className="screen center-screen">
+      {/* The cast of both games (glow-up G3, #7555). */}
+      <HeroLineup />
       <h1 className="title brand">Drone Derby</h1>
       <p className="subtitle">Program your robot. Survive the factory. Beat your friends.</p>
       <ReasonButton

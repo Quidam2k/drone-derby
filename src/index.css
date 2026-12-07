@@ -2583,3 +2583,80 @@ html.tv-mode {
 @media (prefers-reduced-motion: reduce) {
   .hand-card { transition: none; }
 }
+
+/* ---- front door + chrome (glow-up G3, #7555) ----------------------------- */
+body {
+  background:
+    radial-gradient(1100px 520px at 50% -8%, rgba(76, 201, 240, 0.13), transparent 70%),
+    radial-gradient(900px 600px at 100% 110%, rgba(185, 162, 255, 0.08), transparent 70%),
+    radial-gradient(900px 600px at 0% 110%, rgba(249, 199, 79, 0.06), transparent 70%),
+    var(--bg);
+  min-height: 100vh;
+}
+.hero-lineup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  margin-bottom: 0.4rem;
+}
+.hero-row {
+  display: flex;
+  justify-content: center;
+}
+.hero-row img {
+  width: clamp(44px, 12vw, 84px);
+  height: auto;
+  margin: 0 -0.35rem;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45));
+  animation: hero-bob 2.6s ease-in-out infinite;
+}
+.hero-critters img {
+  width: clamp(42px, 11vw, 76px);
+  border-radius: 50%;
+  margin: 0 0.15rem;
+  background: radial-gradient(circle at 50% 35%, #d9eccb, #8fbf74);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.15);
+}
+.hero-caption {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+.hero-tag {
+  font-weight: 700;
+}
+.hero-tag-factory { color: var(--accent); }
+.hero-tag-meadow { color: #8fd17a; }
+@keyframes hero-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-row img { animation: none; }
+}
+/* Panels catch a little light from the top. */
+.lobby-card,
+.help-panel {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.game-kind-switch .game-kind-icon {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}
+.game-kind-switch .game-kind-icon.critter {
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #d9eccb, #8fbf74);
+}
+.game-kind-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: left;
+  line-height: 1.15;
+}
+.game-kind-switch .game-kind-icon { flex: none; }

@@ -200,6 +200,13 @@ function LobbyInner() {
                   onClick={() => setGameKind(k.kind)}
                   data-testid={`game-kind-${k.kind}`}
                 >
+                  {/* Which cast you get (glow-up G3, #7555). */}
+                  <img
+                    className={`game-kind-icon${k.kind === 'hex' ? ' critter' : ''}`}
+                    src={k.kind === 'hex' ? '/racers/hare.png' : '/robots/robot-0.png'}
+                    alt=""
+                    aria-hidden="true"
+                  />
                   {k.label}
                 </button>
               ))}
