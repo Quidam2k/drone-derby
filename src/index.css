@@ -2481,13 +2481,13 @@ html.tv-mode {
    programming screen budgets more height so the cards stay in reach. TV mode
    keeps its own, more specific rules. */
 @media (min-width: 1600px) and (min-height: 1000px) {
-  :root {
-    --tile-max: 110px;
-    --hex-max-scale: 1.8;
-  }
+  /* Game screens only: the editor and FlagPlacer share tileFit but lay
+     panels beside the board, so they keep the 52px cap. */
   .programming-screen,
   .replay-screen,
   .waiting-screen {
+    --tile-max: 110px;
+    --hex-max-scale: 1.8;
     max-width: min(96vw, 2400px);
   }
   .programming-screen {

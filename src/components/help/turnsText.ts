@@ -17,13 +17,13 @@ export function turnLines(game: GameKind, handSize: number): string[] {
   const who = game === 'hex' ? 'racer' : 'robot';
   return [
     game === 'hex'
-      ? `You hold ${handSize} cards (your racer's hand, minus 1 per damage). Put one card in each of the 5 registers, then submit.`
-      : `You hold ${handSize} cards (9, minus 1 per damage). Put one card in each of the 5 registers, then submit.`,
-    `When everyone has submitted, registers 1 to 5 run in order. In each one, every ${who}'s card goes, the highest priority number first.`,
+      ? `You hold ${handSize} cards (your racer's hand, minus 1 per damage). Fill the 5 registers, one card each (a locked register keeps its card), then submit.`
+      : `You hold ${handSize} cards (9, minus 1 per damage). Fill the 5 registers, one card each (a locked register keeps its card), then submit.`,
+    `When everyone has submitted, registers 1 to 5 run in order. In each one, every ${who}'s card goes, the highest priority number first${game === 'hex' ? " (some racers' initiative shifts their cards earlier or later)" : ''}.`,
     'After the cards, the board moves: belts carry, pushers shove, gears turn, then every laser fires.',
     `${FLAG_RULE} Claim them all to win.`,
     game === 'hex'
-      ? 'End the turn on a wrench or a flag to repair 1 damage (a few racers heal on flags only).'
+      ? 'End the turn on a wrench or a flag to repair 1 damage (the Fox heals on flags only).'
       : 'End the turn on a wrench or a flag to repair 1 damage.',
     'Cards are used up: you get a new hand every turn. Damage shrinks your hand, and heavy damage locks registers from the last one back.',
     game === 'hex'

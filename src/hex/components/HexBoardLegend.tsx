@@ -39,6 +39,9 @@ const OVERLAY: Partial<Record<PieceKey, { mark: string; color: string }>> = {
   oneWay: { mark: '▭', color: WALL_COLOR },
 };
 
+/** Hex acting order is priority plus the racer's initiative (execute.ts). */
+export const HEX_PRIORITY_ORDER = "higher goes first, shifted by your racer's initiative";
+
 const HEX = '12,1 22.5,7 22.5,19 12,25 1.5,19 1.5,7';
 
 function HexIcon({ piece }: { piece: PieceKey }) {
@@ -73,5 +76,5 @@ const CARDS = (Object.keys(CARD_LABEL) as (keyof typeof CARD_LABEL)[]).map((t) =
 
 export function HexBoardLegend({ board }: { board: HexBoardDef }) {
   const pieces = useMemo(() => piecesOn({ ...board, tiles: Object.values(board.cells) }), [board]);
-  return <BoardLegend pieces={pieces} cards={CARDS} icon={(key) => <HexIcon piece={key} />} />;
+  return <BoardLegend pieces={pieces} cards={CARDS} order={HEX_PRIORITY_ORDER} icon={(key) => <HexIcon piece={key} />} />;
 }

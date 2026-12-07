@@ -32,6 +32,11 @@ export const CARD_HELP: Record<CardType, string> = {
 };
 
 /** Hover text for one card: what it does and what its priority means. */
-export function cardTitle(label: string, help: string, priority: number): string {
-  return `${label}: ${help}. Priority ${priority} (higher goes first in a register).`;
+export function cardTitle(
+  label: string,
+  help: string,
+  priority: number,
+  order = 'higher goes first in a register',
+): string {
+  return `${label}: ${help}. Priority ${priority} (${order}).`;
 }

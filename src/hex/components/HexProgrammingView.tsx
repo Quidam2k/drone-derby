@@ -24,7 +24,7 @@ import { ghostMarks } from './hexBoardShared';
 import { CARD_GLYPH, CARD_HELP, CARD_LABEL } from './hexCards';
 import { cardTitle } from '../../components/cards';
 import { TurnsHelp } from '../../components/help/HelpPanels';
-import { HexBoardLegend } from './HexBoardLegend';
+import { HEX_PRIORITY_ORDER, HexBoardLegend } from './HexBoardLegend';
 import { initialVisual } from './hexVisualState';
 import { ReasonButton } from '../../components/ReasonButton';
 import { useCardDrag } from '../../components/programming/cardDrag';
@@ -34,7 +34,7 @@ function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
     <span
       className={`card-face${small ? ' small' : ''}`}
-      title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority)}
+      title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority, HEX_PRIORITY_ORDER)}
     >
       <span className="card-glyph">{CARD_GLYPH[card.type]}</span>
       <span className="card-name">{CARD_LABEL[card.type]}</span>

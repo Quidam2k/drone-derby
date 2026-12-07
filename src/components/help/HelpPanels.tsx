@@ -72,8 +72,11 @@ export function BoardLegend({
   pieces,
   icon,
   cards,
+  order = 'higher goes first',
 }: {
   pieces: PieceKey[];
+  /** How priority orders cards in a register (hex adds racer initiative). */
+  order?: string;
   /** The piece drawn the way this board draws it. */
   icon: (key: PieceKey) => ReactNode;
   cards: LegendCard[];
@@ -104,7 +107,7 @@ export function BoardLegend({
             <span className="card-glyph">{c.glyph}</span> {c.label} = {c.help}
           </span>
         ))}
-        . The number on a card is its priority: in each register, higher goes first.
+        . The number on a card is its priority: in each register, {order}.
       </p>
     </details>
   );
