@@ -16,6 +16,7 @@
     "art:tiles": "node scripts/render-tiles.mjs",
     "art:racers": "node scripts/render-racers.mjs",
     "art:hex-textures": "node scripts/render-hex-textures.mjs",
+    "art:hex-pieces": "node scripts/render-hex-pieces.mjs",
     "deploy": "convex deploy --yes --cmd \"npm run build\" --cmd-url-env-var-name VITE_CONVEX_URL && npx -y wrangler pages deploy dist --project-name drone-derby"
   },
   "dependencies": {

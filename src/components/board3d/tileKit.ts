@@ -59,9 +59,12 @@ export interface KitPiece {
   material: THREE.Material;
 }
 
-export type TileKit = { readonly [K in PieceName]: KitPiece | null } & {
+/** A loaded kit: one merged piece per name, null where the file lacked it. */
+export type Kit<N extends string> = { readonly [K in N]: KitPiece | null } & {
   dispose(): void;
 };
+
+export type TileKit = Kit<PieceName>;
 
 /** Attributes every merged piece carries. Anything else is dropped. */
 const KEEP = ['position', 'normal', 'uv', 'color'] as const;
@@ -117,30 +120,42 @@ function mergePiece(node: THREE.Object3D): KitPiece | null {
  * to a kit with null pieces for anything the file doesn't contain — either
  * way the board builds, from primitives, with a warning.
  */
-export async function loadTileKit(): Promise<TileKit | null> {
+export function loadTileKit(): Promise<TileKit | null> {
+  return loadKit(MODEL_URL, PIECE_NAMES, 'board3d');
+}
+
+/**
+ * Any Blender piece kit: `names` are the node names to pull out of `url`.
+ * The hex board's pieces (hex/components/hexPieces.ts) load through this too.
+ */
+export async function loadKit<N extends string>(
+  url: string,
+  names: readonly N[],
+  tag: string,
+): Promise<Kit<N> | null> {
   let gltf;
   try {
-    gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+    gltf = await new GLTFLoader().loadAsync(url);
   } catch (err) {
-    console.warn('[board3d] tile kit failed to load — falling back to primitives', err);
+    console.warn(`[${tag}] ${url} failed to load — falling back to primitives`, err);
     return null;
   }
 
-  const pieces = {} as Record<PieceName, KitPiece | null>;
+  const pieces = {} as Record<N, KitPiece | null>;
   const missing: string[] = [];
-  for (const name of PIECE_NAMES) {
+  for (const name of names) {
     const node = gltf.scene.getObjectByName(name);
     const piece = node ? mergePiece(node) : null;
     if (!piece) missing.push(name);
     pieces[name] = piece;
   }
-  if (missing.length) console.warn(`[board3d] tile kit is missing ${missing.join(', ')}`);
+  if (missing.length) console.warn(`[${tag}] ${url} is missing ${missing.join(', ')}`);
 
   return {
     ...pieces,
     dispose() {
-      for (const name of PIECE_NAMES) pieces[name]?.geometry.dispose();
-      // Two materials for the whole kit, so dispose by identity, once each.
+      for (const name of names) pieces[name]?.geometry.dispose();
+      // A couple of materials for the whole kit, so dispose by identity, once each.
       const seen = new Set<THREE.Material>();
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;

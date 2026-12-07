@@ -42,6 +42,18 @@ import {
   type HexSurface,
 } from './hexBoardShared';
 import {
+  ANTS_PER_LANE,
+  ANT_EXPRESS_SPEED,
+  ANT_LANES,
+  ANT_SPEED,
+  LID_REST,
+  SPIDER_POP,
+  antPose,
+  hurryFactor,
+  spiderPop,
+} from './hexPieceMath';
+import { loadHexPieces, type HexPieces } from './hexPieces';
+import {
   HEX_SIZE,
   boardBounds,
   edgeMidpoint,
@@ -78,6 +90,13 @@ const EARTH_COLOR = '#5a4330';
 /** critters.py models at portrait proportions; the board wants them bigger. */
 const RACER_SCALE = 1.45;
 const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
+/** The Trapdoor Spider's burrow: rim top (the lid's hinge height), lid radius. */
+const LID_HINGE_Y = 0.042;
+const LID_RADIUS = 0.3;
+/** The spider waits sunk in the tile, front legs just under the ajar lid. */
+const SPIDER_REST_Y = -0.07;
+/** Stream ripples drift this fast, texture repeats per second (one repeat ~ one hex). */
+const STREAM_SPEED = 0.22;
 
 const REDUCED_MOTION =
   typeof window !== 'undefined' && window.matchMedia
@@ -137,6 +156,16 @@ function badgeTexture(label: string, alive: boolean): { texture: THREE.CanvasTex
 
 interface BoardMeshes {
   group: THREE.Group;
+  /** True when something moves on its own: ant columns, stream ripples. */
+  animated: boolean;
+  /** Advance the ambient motion by `dt` seconds. */
+  tick(dt: number): void;
+  /** A belt just carried someone: the ants hurry, then calm down. */
+  hurry(): void;
+  /** Spring the Trapdoor Spider at `pos`, if there is one there. */
+  pop(pos: Hex): void;
+  /** Run event-driven element motion; true while any is still playing. */
+  step(dt: number): boolean;
   dispose(): void;
 }
 
@@ -199,14 +228,50 @@ function tintScarf(rig: RobotRig, seat: number): void {
   });
 }
 
+/**
+ * Light streaks on transparent, tiling vertically: the ripple a current drags
+ * across its water. Deterministic -- the streaks are a fixed recipe, not noise.
+ */
+function streakTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const x = 6 + ((i * 47) % 116);
+      const y = (i * 71) % size;
+      const len = 16 + ((i * 29) % 26);
+      ctx.globalAlpha = 0.35 + ((i * 13) % 10) / 20;
+      ctx.lineWidth = 1.5 + (i % 3);
+      // Drawn twice, a tile apart, so a streak crossing the seam wraps.
+      for (const dy of [0, -size]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + dy);
+        ctx.lineTo(x, y + dy + len);
+        ctx.stroke();
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** A whole-number hash of a hex, for picking each tile's texture turn. */
 const hexTurn = (pos: Hex) => ((((pos.q * 7 + pos.r * 13) % 6) + 6) % 6) * (Math.PI / 3);
 
 /**
- * The static board: one instanced prism per cell, sunk dark prisms for pits,
- * a flat mark per special tile, flag poles, walls on edges, laser emitters.
+ * The board: one instanced prism per cell, sunk dark prisms for pits, a flat
+ * mark per special tile, flag poles, walls on edges, and the pieces from
+ * hex-pieces.glb -- ant columns marching the belts, ripples drifting down the
+ * streams, Magic Missile stones, Trapdoor Spider burrows. A piece the kit
+ * lacks leaves what was drawn before it existed: the mark, the emitter box.
  */
-function buildHexBoard(board: HexBoardDef, art: BoardArt): BoardMeshes {
+function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | null): BoardMeshes {
   const group = new THREE.Group();
   const owned: { dispose(): void }[] = [];
   const textures = new Map<string, THREE.CanvasTexture>();
@@ -311,7 +376,9 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt): BoardMeshes {
     const pos = parseKey(key);
     const tile = board.cells[key];
     const look = tileLook(tile, pos);
-    if (look.mark) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir);
+    // A burrow stands proud of the tile: its register numbers float above the lid.
+    const burrow = tile.kind === 'trapdoor' && pieces?.trapdoor_rim;
+    if (look.mark) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
     if (tile.kind === 'checkpoint') addFlag(pos);
   }
 
@@ -340,26 +407,196 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt): BoardMeshes {
   }
 
   if (board.lasers?.length) {
-    const emitterGeom = keep(new THREE.BoxGeometry(0.2, 0.2, 0.26));
+    // Magic Missiles: a crystal on a mossy standing stone. No crystal in the
+    // kit -> the old emitter box; no stone -> the crystal hangs on its own.
+    const crystal = pieces?.missile_crystal ?? null;
+    const plinth = pieces?.missile_plinth ?? null;
+    const emitterGeom = crystal ? crystal.geometry : keep(new THREE.BoxGeometry(0.2, 0.2, 0.26));
     const emitterMat = keep(
-      new THREE.MeshStandardMaterial({ color: 0x3a3340, emissive: DANGER_COLOR, emissiveIntensity: 0.6 }),
+      crystal
+        ? new THREE.MeshStandardMaterial({
+            // Dark body, moderate glow: anything brighter clips to pink under ACES.
+            color: '#5a0f0c',
+            emissive: DANGER_COLOR,
+            emissiveIntensity: 0.75,
+            roughness: 0.15,
+            flatShading: true,
+          })
+        : new THREE.MeshStandardMaterial({ color: 0x3a3340, emissive: DANGER_COLOR, emissiveIntensity: 0.6 }),
     );
     for (const l of board.lasers) {
       const c = hexToWorld(l.pos);
       const v = facingVector(l.facing);
-      const emitter = new THREE.Mesh(emitterGeom, emitterMat);
-      emitter.position.set(c.x - v.x * 0.36, BEAM_HEIGHT, c.z - v.z * 0.36);
-      emitter.rotation.y = facingYaw(l.facing);
-      emitter.castShadow = true;
-      group.add(emitter);
+      const at = (mesh: THREE.Mesh) => {
+        mesh.position.set(c.x - v.x * 0.36, BEAM_HEIGHT, c.z - v.z * 0.36);
+        mesh.rotation.y = facingYaw(l.facing);
+        mesh.castShadow = true;
+        group.add(mesh);
+      };
+      at(new THREE.Mesh(emitterGeom, emitterMat));
+      if (plinth) at(new THREE.Mesh(plinth.geometry, plinth.material));
     }
   }
   for (const p of board.pushers ?? []) addMark(p.pos, '⇧', '#ffd9a0', p.facing, 0.02);
   for (const p of board.crushers ?? []) addMark(p.pos, '▼', '#e8e8f0', undefined, 0.02);
   for (const p of board.flamers ?? []) addMark(p.pos, '♨', '#ff9a4a', undefined, 0.02);
 
+  // ------------------------------------------------------ army-ant columns
+  interface Column {
+    x: number;
+    z: number;
+    /** Unit vector along the belt. */
+    vx: number;
+    vz: number;
+    yaw: number;
+    express: boolean;
+  }
+  const columns: Column[] = [];
+  if (pieces?.ant) {
+    for (const key of keys) {
+      const tile = board.cells[key];
+      if (tile.kind !== 'conveyor') continue;
+      const c = hexToWorld(parseKey(key));
+      const v = facingVector(tile.dir);
+      const len = Math.hypot(v.x, v.z) || 1;
+      columns.push({ x: c.x, z: c.z, vx: v.x / len, vz: v.z / len, yaw: facingYaw(tile.dir), express: tile.express });
+    }
+  }
+  const perLane = (col: Column) => (col.express ? ANTS_PER_LANE.express : ANTS_PER_LANE.normal);
+  const antCount = columns.reduce((n, col) => n + perLane(col) * ANT_LANES.length, 0);
+  const ants =
+    pieces?.ant && antCount > 0 ? new THREE.InstancedMesh(pieces.ant.geometry, pieces.ant.material, antCount) : null;
+  if (ants) {
+    // Instances wander over the whole board; the template's bounds don't.
+    ants.frustumCulled = false;
+    group.add(ants);
+    instanced.push(ants);
+  }
+  const antScale = new THREE.Vector3();
+  let marched = 0;
+  let sinceHurry = Infinity;
+  const placeAnts = () => {
+    if (!ants) return;
+    let i = 0;
+    for (const col of columns) {
+      const n = perLane(col);
+      const distance = col.express ? marched * ANT_EXPRESS_SPEED : marched;
+      for (let lane = 0; lane < ANT_LANES.length; lane++) {
+        for (let slot = 0; slot < n; slot++) {
+          const p = antPose(distance, lane, slot, n);
+          // Right of the facing, seen from above: (-vz, vx).
+          const x = col.x + col.vx * p.along - col.vz * p.across;
+          const z = col.z + col.vz * p.along + col.vx * p.across;
+          m.makeRotationY(col.yaw + p.wiggle).scale(antScale.setScalar(p.scale)).setPosition(x, 0, z);
+          ants.setMatrixAt(i++, m);
+        }
+      }
+    }
+    ants.instanceMatrix.needsUpdate = true;
+  };
+  placeAnts();
+
+  // --------------------------------------------------------------- streams
+  // One ripple overlay per current hex, each turned to its current, so one
+  // texture scroll moves every stream its own way.
+  const currents: { key: string; dir: Facing }[] = [];
+  for (const key of keys) {
+    const t = board.cells[key];
+    if (t.kind === 'water' && t.current !== undefined) currents.push({ key, dir: t.current });
+  }
+  let streamTex: THREE.CanvasTexture | null = null;
+  if (currents.length) {
+    streamTex = keep(streakTexture());
+    const geom = keep(new THREE.CircleGeometry(HEX_SIZE * 0.94, 6).rotateX(-Math.PI / 2));
+    const mat = keep(
+      new THREE.MeshBasicMaterial({ map: streamTex, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    const ripples = new THREE.InstancedMesh(geom, mat, currents.length);
+    currents.forEach(({ key, dir }, i) => {
+      const c = hexToWorld(parseKey(key));
+      m.makeRotationY(facingYaw(dir)).setPosition(c.x, 0.006, c.z);
+      ripples.setMatrixAt(i, m);
+    });
+    ripples.instanceMatrix.needsUpdate = true;
+    group.add(ripples);
+    instanced.push(ripples);
+  }
+  let rippled = 0;
+
+  // ------------------------------------------------------ trapdoor spiders
+  interface Burrow {
+    lid: THREE.Object3D | null;
+    spider: THREE.Object3D | null;
+    /** Seconds into the lunge; negative = at rest. */
+    t: number;
+  }
+  const burrows = new Map<string, Burrow>();
+  if (pieces?.trapdoor_rim) {
+    const { trapdoor_rim: rim, trapdoor_lid: lidPiece, spider: spiderPiece } = pieces;
+    for (const key of keys) {
+      if (board.cells[key].kind !== 'trapdoor') continue;
+      const c = hexToWorld(parseKey(key));
+      const rimMesh = new THREE.Mesh(rim.geometry, rim.material);
+      rimMesh.position.set(c.x, 0, c.z);
+      rimMesh.receiveShadow = true;
+      group.add(rimMesh);
+      let lid: THREE.Object3D | null = null;
+      if (lidPiece) {
+        // The lid's origin is its hinge, on the burrow's north edge.
+        lid = new THREE.Mesh(lidPiece.geometry, lidPiece.material);
+        lid.position.set(c.x, LID_HINGE_Y, c.z - LID_RADIUS);
+        lid.rotation.x = -LID_REST;
+        lid.castShadow = true;
+        group.add(lid);
+      }
+      let spider: THREE.Object3D | null = null;
+      if (spiderPiece) {
+        spider = new THREE.Mesh(spiderPiece.geometry, spiderPiece.material);
+        // Facing south, out of the lid's open side.
+        spider.position.set(c.x, SPIDER_REST_Y, c.z);
+        spider.rotation.y = Math.PI;
+        spider.castShadow = true;
+        group.add(spider);
+      }
+      burrows.set(key, { lid, spider, t: -1 });
+    }
+  }
+  const poseBurrow = (b: Burrow) => {
+    const pose = spiderPop(b.t);
+    if (b.lid) b.lid.rotation.x = -pose.lid;
+    if (b.spider) b.spider.position.y = SPIDER_REST_Y + pose.rise;
+  };
+
   return {
     group,
+    animated: ants !== null || streamTex !== null,
+    tick(dt) {
+      sinceHurry += dt;
+      marched += dt * ANT_SPEED * hurryFactor(sinceHurry);
+      placeAnts();
+      if (streamTex) {
+        rippled = (rippled + dt * STREAM_SPEED) % 1;
+        streamTex.offset.y = -rippled;
+      }
+    },
+    hurry() {
+      sinceHurry = 0;
+    },
+    pop(pos) {
+      const b = burrows.get(hexKey(pos));
+      if (b) b.t = 0;
+    },
+    step(dt) {
+      let moving = false;
+      for (const b of burrows.values()) {
+        if (b.t < 0) continue;
+        b.t += dt;
+        if (b.t >= SPIDER_POP) b.t = -1;
+        else moving = true;
+        poseBurrow(b);
+      }
+      return moving;
+    },
     dispose() {
       for (const o of owned) o.dispose();
       for (const t of textures.values()) t.dispose();
@@ -395,6 +632,9 @@ export async function createHexScene(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Redrawn by hand (see frame()): ants and ripples cast nothing, so frames
+  // where only they move reuse the last shadow map instead of re-rendering it.
+  renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
   // The robot stand-ins are metal and render black with nothing to reflect.
@@ -430,10 +670,11 @@ export async function createHexScene(
   scene.add(fxGroup);
   const effects = new EffectField(fxGroup);
 
-  const [chassis, racerModels, art] = await Promise.all([
+  const [chassis, racerModels, art, pieces] = await Promise.all([
     loadChassis(),
     loadRacerModels(),
     loadBoardArt(renderer),
+    loadHexPieces(),
   ]);
 
   /** A racer's body: its animal, or the robot chassis if that model is missing. */
@@ -447,7 +688,7 @@ export async function createHexScene(
 
   let board = first.board;
   let bounds: BoardBounds = boardBounds(board);
-  let meshes = buildHexBoard(board, art);
+  let meshes = buildHexBoard(board, art, pieces);
   scene.add(meshes.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
@@ -498,7 +739,7 @@ export async function createHexScene(
     meshes.dispose();
     board = next;
     bounds = boardBounds(board);
-    meshes = buildHexBoard(board, art);
+    meshes = buildHexBoard(board, art, pieces);
     scene.add(meshes.group);
     pan.x = pan.z = 0;
     cameraPlaced = false;
@@ -633,6 +874,10 @@ export async function createHexScene(
       case 'pusher-fired':
         effects.bump(ground(e.at), facingVector(e.dir));
         break;
+      case 'conveyor-moved':
+        // Currents carry racers through this event too; only a belt has ants.
+        if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
+        break;
       case 'crusher-crushed':
         effects.slam(ground(e.at));
         effects.impact(ground(e.at));
@@ -651,6 +896,7 @@ export async function createHexScene(
         if (!rig) break;
         const dir = e.cause === 'edge' ? edgeDirection(e.at, racerOf(e.player)?.facing) : null;
         rig.fallWorld(e.cause, dir === null ? null : facingVector(dir), isStill);
+        if (e.cause === 'pit' && !isStill) meshes.pop(e.at);
         break;
       }
       case 'racer-destroyed':
@@ -758,6 +1004,10 @@ export async function createHexScene(
   let last = 0;
   let disposed = false;
 
+  let shadowsFresh = false;
+  /** Ants and ripples keep the loop running, but never hold `settled` false. */
+  const ambient = () => meshes.animated && !still();
+
   function frame(now: number): void {
     raf = 0;
     if (disposed) return;
@@ -767,16 +1017,26 @@ export async function createHexScene(
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     moving = effects.step(dt, camera.quaternion) || moving;
+    moving = meshes.step(dt) || moving;
+    const alive = ambient();
+    if (alive) meshes.tick(dt);
+    // Shadows on any frame something real moved, and once more on the first
+    // still frame (or after requestFrame) so they land on the final poses.
+    renderer.shadowMap.needsUpdate = moving || !shadowsFresh;
+    shadowsFresh = !moving;
     renderer.render(scene, camera);
     settled = !moving;
-    if (moving) raf = requestAnimationFrame(frame);
+    if (moving || alive) raf = requestAnimationFrame(frame);
     else last = 0;
   }
 
   function requestFrame(): void {
     settled = false;
+    shadowsFresh = false;
     if (!raf && !disposed) raf = requestAnimationFrame(frame);
   }
+  // Turning reduce-motion off while the board is idle restarts the ants.
+  REDUCED_MOTION?.addEventListener?.('change', requestFrame);
 
   function resize(): void {
     const w = canvas.clientWidth || 1;
@@ -862,12 +1122,14 @@ export async function createHexScene(
       if (raf) cancelAnimationFrame(raf);
       controls.dispose();
       unsubscribe();
+      REDUCED_MOTION?.removeEventListener?.('change', requestFrame);
       observer.disconnect();
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();
       effects.dispose();
       meshes.dispose();
+      pieces?.dispose();
       for (const t of Object.values(art.surfaces)) t.dispose();
       art.earth?.dispose();
       beamGeom.dispose();

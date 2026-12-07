@@ -229,11 +229,16 @@ What is there today — a first playable, not a finished game:
   Spines and bully hurt once per card, however far the shove goes. The
   numbers are first guesses, to be tuned from playtests
   (`src/hex/engine/racers.ts` is the whole roster, as data).
-- In 3D the racers are still the Drone Derby robots standing in (the 2D
-  tokens carry the racer's initials); tiles are flat colours.
+- In 3D the racers are the ten woodland animals (they walk when they move;
+  the 2D tokens carry the racer's initials), on textured woodland tiles.
+  Belts are army-ant columns marching the way they carry you (they hurry
+  when a belt moves someone), currents ripple downstream, Magic Missiles
+  fire from a crystal on a mossy stone, and a trapdoor is a Trapdoor
+  Spider's burrow whose lid flies open when someone drops in. With
+  *reduce motion* on, the ants and ripples hold still.
 
-Not there yet: trinkets, taunts and the highlight reel online, a hex editor
-and custom courses, woodland art, names and sound. The rules engine handles
+Not there yet: trinkets, taunts and the highlight reel online, card-face
+art and sound. The rules engine handles
 more board elements than the three courses show (crushers, flamers, oil,
 trapdoors, teleporters, repulsors — `src/hex/engine/`, own test suite).
 
