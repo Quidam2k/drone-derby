@@ -59,6 +59,8 @@ import {
 } from './lightMath';
 import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
 import { loadTileKit } from './tileKit';
+import { createPhaseMarks } from './phaseMarks';
+import { classicPhasePieces } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
 import type { GhostMark } from '../board/ghosts';
 
@@ -389,6 +391,11 @@ export async function createBoardScene(
   let board = first.board;
   let meshes: BoardMeshes = buildBoard(board, kit);
   scene.add(meshes.group);
+  /** Register badges + armed rings on phase-timed pieces (#16452). */
+  const marksFor = (b: BoardDef) =>
+    createPhaseMarks(classicPhasePieces(b).map((p) => ({ x: p.at.x + 0.5, z: p.at.y + 0.5, registers: p.registers })));
+  let phaseMarks = marksFor(board);
+  scene.add(phaseMarks.group);
 
   const director = new CameraDirector(board, aspect());
   const rigs = new Map<PlayerId, RobotRig>();
@@ -471,6 +478,10 @@ export async function createBoardScene(
     board = next;
     meshes = buildBoard(board, kit);
     scene.add(meshes.group);
+    scene.remove(phaseMarks.group);
+    phaseMarks.dispose();
+    phaseMarks = marksFor(board);
+    scene.add(phaseMarks.group);
     director.setBoard(board);
     aimLights();
   }
@@ -867,6 +878,7 @@ export async function createBoardScene(
     moving = stepKey(dt) || moving;
     moving = stepFlame(dt, prefersReducedMotion()) || moving;
     moving = stepElements(dt) || moving;
+    moving = phaseMarks.step(dt) || moving;
     if (belts()) meshes.tick(elapsed);
 
     renderer.render(scene, director.camera);
@@ -1129,6 +1141,7 @@ export async function createBoardScene(
       dispatch(e, still);
     }
 
+    phaseMarks.setRegister(next.visual.register || null, still);
     refocus();
     requestFrame();
   }
@@ -1183,6 +1196,7 @@ export async function createBoardScene(
       for (const g of ghostSlots) dropGhost(g);
       effects.dispose();
       meshes.dispose();
+      phaseMarks.dispose();
       groundShadow.dispose();
       kit?.dispose();
       beamGeom.dispose();

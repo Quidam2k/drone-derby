@@ -21,7 +21,8 @@ import {
   WhirlpoolSprite,
   WrenchSprite,
 } from './sprites';
-import { PIECE_TIP, tileTitle } from '../help/pieces';
+import { PIECE_TIP, phaseText, tileTitle } from '../help/pieces';
+import { isArmed } from './phaseTimed';
 
 /** One wall on a cell edge, with the one-way variant when present. */
 export interface WallSeg {
@@ -43,6 +44,8 @@ interface TileProps {
   flamers?: { registers: number[] }[];
   /** A flag standing on this square without replacing its tile (belt, gear, ...). */
   flag?: number;
+  /** The register playing now (1-5), or null outside a replay: lights the pieces due on it. */
+  register?: number | null;
 }
 
 function tileContent(def: TileDef) {
@@ -82,9 +85,14 @@ function tileContent(def: TileDef) {
   }
 }
 
-export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag }: TileProps) {
+export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag, register = null }: TileProps) {
+  // The static twin of the pre-activation tell (#16452/#16453): a piece due
+  // on the register now playing gets `phase-armed` — a glow ring that stays
+  // under reduced motion; the quiver on top is CSS motion only.
+  const armed = (rs: number[]) => (isArmed(rs, register) ? ' phase-armed' : '');
+  const tileArmed = def.kind === 'trapdoor' ? armed(def.registers) : '';
   return (
-    <div className={`tile tile-${def.kind}`} title={tileTitle(def)}>
+    <div className={`tile tile-${def.kind}${tileArmed}`} title={tileTitle(def)}>
       {tileContent(def)}
       {flag !== undefined && (
         <div className="flag-overlay" title={tileTitle({ kind: 'checkpoint', n: flag })} data-flag={flag}>
@@ -104,17 +112,17 @@ export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, f
         </div>
       ))}
       {pushers?.map((p) => (
-        <div key={p.facing} className="pusher" title={`${PIECE_TIP.pusher} (${p.registers.join('/')})`}>
+        <div key={p.facing} className={`pusher${armed(p.registers)}`} title={phaseText('pusher', p.registers)}>
           <PusherSprite facing={p.facing} registers={p.registers} />
         </div>
       ))}
       {crushers?.map((c, i) => (
-        <div key={i} className="crusher" title={`${PIECE_TIP.crusher} (${c.registers.join('/')})`}>
+        <div key={i} className={`crusher${armed(c.registers)}`} title={phaseText('crusher', c.registers)}>
           <CrusherSprite registers={c.registers} />
         </div>
       ))}
       {flamers?.map((f, i) => (
-        <div key={i} className="flamer" title={`${PIECE_TIP.flamer} (${f.registers.join('/')})`}>
+        <div key={i} className={`flamer${armed(f.registers)}`} title={phaseText('flamer', f.registers)}>
           <FlamerSprite registers={f.registers} />
         </div>
       ))}

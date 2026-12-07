@@ -186,6 +186,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               crushers={crushersByCell.get(`${x},${y}`)}
               flamers={flamersByCell.get(`${x},${y}`)}
               flag={flagsByCell.get(`${x},${y}`)}
+              register={visual.register || null}
             />
           )),
         )}

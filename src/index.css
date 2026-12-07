@@ -529,6 +529,44 @@ select:focus {
   pointer-events: none;
 }
 
+/* Phase-timed pieces due on the register now playing (#16452/#16453).
+   The ring is the STATIC TWIN and always shows (reduced motion included);
+   the quiver is layered on top for players who allow motion. */
+.tile.phase-armed::after,
+.pusher.phase-armed::after,
+.crusher.phase-armed::after,
+.flamer.phase-armed::after {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 3px solid #ffd24a;
+  box-shadow: 0 0 10px 2px rgba(255, 210, 74, 0.65), inset 0 0 8px rgba(255, 210, 74, 0.45);
+  pointer-events: none;
+  z-index: 5;
+}
+.hex-board-svg .phase-ring {
+  fill: rgba(255, 210, 74, 0.18);
+  stroke: #ffd24a;
+  stroke-width: 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pusher.phase-armed > *,
+  .crusher.phase-armed > *,
+  .flamer.phase-armed > *,
+  .tile.phase-armed > svg,
+  .hex-board-svg .phase-armed .phase-glyph {
+    animation: phase-quiver 0.12s linear 4;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+@keyframes phase-quiver {
+  0%, 100% { translate: 0 0; }
+  25% { translate: -1.5px 0.5px; }
+  75% { translate: 1.5px -0.5px; }
+}
+
 /* ---- robots + transient overlays ---------------------------------------- */
 
 .robots-layer {

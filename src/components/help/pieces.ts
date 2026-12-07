@@ -86,10 +86,43 @@ export function tilePiece(tile: { kind: string; express?: boolean; style?: strin
   }
 }
 
+export type PhaseKind = 'trapdoor' | 'pusher' | 'crusher' | 'flamer';
+
+/** "register 3", "registers 2 and 4", "registers 1, 3 and 5", "every register". */
+export function registersPhrase(registers: number[]): string {
+  const rs = [...new Set(registers)].sort((a, b) => a - b);
+  if (rs.length === 5 && rs[0] === 1 && rs[4] === 5) return 'every register';
+  if (rs.length === 1) return `register ${rs[0]}`;
+  return `registers ${rs.slice(0, -1).join(', ')} and ${rs[rs.length - 1]}`;
+}
+
+/** The compact badge printed on the piece: "2·4". */
+export function registersBadge(registers: number[]): string {
+  return [...new Set(registers)].sort((a, b) => a - b).join('·');
+}
+
+/**
+ * The tooltip line for a phase-timed piece, naming its exact registers:
+ * "Pusher: shoves you 1 space on registers 2 and 4."
+ */
+export function phaseText(kind: PhaseKind, registers: number[]): string {
+  const phrase = registersPhrase(registers);
+  return PIECE_TIP[kind]
+    .replace('the registers printed on it', phrase)
+    .replace('its printed registers', phrase);
+}
+
 /** Hover text for one tile: its piece's tip, with the flag/start number in it. */
-export function tileTitle(tile: { kind: string; express?: boolean; style?: string; n?: number }): string | undefined {
+export function tileTitle(tile: {
+  kind: string;
+  express?: boolean;
+  style?: string;
+  n?: number;
+  registers?: number[];
+}): string | undefined {
   const k = tilePiece(tile);
   if (!k) return undefined;
+  if (k === 'trapdoor' && tile.registers) return phaseText(k, tile.registers);
   const tip = PIECE_TIP[k];
   return tile.n !== undefined ? tip.replace(':', ` ${tile.n}:`) : tip;
 }

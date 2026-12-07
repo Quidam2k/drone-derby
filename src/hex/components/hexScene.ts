@@ -64,6 +64,8 @@ import {
   spiderPop,
 } from './hexPieceMath';
 import { loadHexPieces, type HexPieces } from './hexPieces';
+import { createPhaseMarks } from '../../components/board3d/phaseMarks';
+import { hexPhasePieces } from '../../components/board/phaseTimed';
 import {
   HEX_SIZE,
   boardBounds,
@@ -705,6 +707,17 @@ export async function createHexScene(
   let bounds: BoardBounds = boardBounds(board);
   let meshes = buildHexBoard(board, art, pieces);
   scene.add(meshes.group);
+  /** Register badges + armed rings on phase-timed pieces (#16452). */
+  const marksFor = (b: HexBoardDef) =>
+    createPhaseMarks(
+      hexPhasePieces(b).map((p) => {
+        const w = hexToWorld(p.at);
+        return { x: w.x, z: w.z, registers: p.registers };
+      }),
+      0.4,
+    );
+  let marks = marksFor(board);
+  scene.add(marks.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
   /** The player's eased viewpoint (yaw, tilt, zoom). */
@@ -765,6 +778,10 @@ export async function createHexScene(
     bounds = boardBounds(board);
     meshes = buildHexBoard(board, art, pieces);
     scene.add(meshes.group);
+    scene.remove(marks.group);
+    marks.dispose();
+    marks = marksFor(board);
+    scene.add(marks.group);
     focus(null, true);
     cameraPlaced = false;
     aimLights();
@@ -1147,6 +1164,7 @@ export async function createHexScene(
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     moving = effects.step(dt, camera.quaternion) || moving;
     moving = meshes.step(dt) || moving;
+    moving = marks.step(dt) || moving;
     const alive = ambient();
     if (alive) meshes.tick(dt);
     // Shadows on any frame something real moved, and once more on the first
@@ -1234,6 +1252,7 @@ export async function createHexScene(
       for (const rig of rigs.values()) rig.finishAnim();
       dispatch(e, isStill);
     }
+    marks.setRegister(next.visual.register || null, isStill);
     requestFrame();
   }
 
@@ -1267,6 +1286,7 @@ export async function createHexScene(
       dropTrail();
       effects.dispose();
       meshes.dispose();
+      marks.dispose();
       groundShadow.dispose();
       pieces?.dispose();
       for (const t of Object.values(art.surfaces)) t.dispose();

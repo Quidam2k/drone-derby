@@ -3,9 +3,10 @@
 // when its scene throws — and it is what the headless checks read, so every
 // racer carries its hex and facing as data attributes.
 
-import { tileTitle } from '../../components/help/pieces';
+import { phaseText, registersBadge, tileTitle } from '../../components/help/pieces';
+import { hexPhasePieces, isArmed, type PhaseKind } from '../../components/board/phaseTimed';
 import type { CSSProperties } from 'react';
-import { parseKey } from '../engine';
+import { parseKey, sameHex } from '../engine';
 import type { Hex } from '../engine';
 import {
   DANGER_COLOR,
@@ -39,6 +40,14 @@ function points(h: Hex): string {
     .map((c) => `${(c.x * PX).toFixed(1)},${(c.z * PX).toFixed(1)}`)
     .join(' ');
 }
+
+/** The overlay glyph per phase-timed piece; trap doors draw as their tile. */
+const PHASE_GLYPH: Record<PhaseKind, { mark: string; fill: string } | null> = {
+  trapdoor: null,
+  pusher: { mark: '⇧', fill: '#ffd9a0' },
+  crusher: { mark: '▼', fill: '#e8e8f0' },
+  flamer: { mark: '♨', fill: '#ff9a4a' },
+};
 
 /** A racer token: a disc in the seat colour with a nose showing its facing. */
 /** `spin` is the token's own rotation in degrees: the initial counter-turns to stay upright. */
@@ -181,28 +190,51 @@ export function HexBoardSvg({
           />
         );
       })}
-      {(board.pushers ?? []).map((p, i) => {
-        const c = at(p.pos);
+      {hexPhasePieces(board).map((piece, i) => {
+        const c = at(piece.at);
+        const glyph = PHASE_GLYPH[piece.kind];
+        const armed = isArmed(piece.registers, visual.register || null);
+        const facing = piece.kind === 'pusher' ? board.pushers?.find((p) => sameHex(p.pos, piece.at))?.facing : undefined;
         return (
-          <text key={`pusher-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#ffd9a0" textAnchor="middle" dominantBaseline="central" transform={`rotate(${facingDegrees(p.facing)} ${c.x} ${c.y})`}>
-            ⇧
-          </text>
-        );
-      })}
-      {(board.crushers ?? []).map((p, i) => {
-        const c = at(p.pos);
-        return (
-          <text key={`crusher-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#e8e8f0" textAnchor="middle" dominantBaseline="central">
-            ▼
-          </text>
-        );
-      })}
-      {(board.flamers ?? []).map((p, i) => {
-        const c = at(p.pos);
-        return (
-          <text key={`flamer-${i}`} x={c.x} y={c.y} fontSize={PX * 0.34} fill="#ff9a4a" textAnchor="middle" dominantBaseline="central">
-            ♨
-          </text>
+          <g
+            key={`phase-${i}`}
+            className={`phase-piece${armed ? ' phase-armed' : ''}`}
+            data-q={piece.at.q}
+            data-r={piece.at.r}
+            data-phase={piece.kind}
+            data-armed={armed || undefined}
+          >
+            <title>{phaseText(piece.kind, piece.registers)}</title>
+            {armed && <circle className="phase-ring" cx={c.x} cy={c.y} r={PX * 0.44} />}
+            {glyph && (
+              <text
+                className="phase-glyph"
+                x={c.x}
+                y={c.y}
+                fontSize={PX * 0.34}
+                fill={glyph.fill}
+                textAnchor="middle"
+                dominantBaseline="central"
+                transform={facing === undefined ? undefined : `rotate(${facingDegrees(facing)} ${c.x} ${c.y})`}
+              >
+                {glyph.mark}
+              </text>
+            )}
+            {piece.kind !== 'trapdoor' && (
+              <text
+                className="phase-badge"
+                x={c.x}
+                y={c.y + PX * 0.3}
+                fontSize={PX * 0.19}
+                fontWeight={800}
+                fill={armed ? '#ffd24a' : '#f3f1e6'}
+                textAnchor="middle"
+                dominantBaseline="central"
+              >
+                {registersBadge(piece.registers)}
+              </text>
+            )}
+          </g>
         );
       })}
 
