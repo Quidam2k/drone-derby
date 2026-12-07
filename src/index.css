@@ -2415,3 +2415,82 @@ html.tv-mode {
 /* The TV lobby: the course thumbnail sits beside the QR and scales with it. */
 .tv-mode .hex-lobby-board { width: min(34vh, 70vw); }
 .tv-lobby .lobby-racer { margin-left: 1.5rem; font-size: 1rem; }
+
+/* ---- in-game help (#16322 Salon feedback) --------------------------------- */
+.help-panel {
+  margin: 0.5rem 0;
+  padding: 0.35rem 0.75rem;
+  background: var(--panel);
+  border-radius: 8px;
+  font-size: 0.92rem;
+}
+.help-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 0.2rem 0;
+}
+.help-panel[open] > summary {
+  color: inherit;
+}
+.turns-help ol {
+  margin: 0.4rem 0 0.3rem;
+  padding-left: 1.4rem;
+}
+.turns-help li + li {
+  margin-top: 0.25rem;
+}
+.board-legend-rows {
+  list-style: none;
+  margin: 0.4rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 0.45rem 1rem;
+}
+.board-legend-rows li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.board-legend-icon {
+  flex: none;
+  display: flex;
+}
+.board-legend-icon .rules-tile {
+  width: 32px;
+  height: 32px;
+}
+.legend-wall {
+  width: 70%;
+  height: 5px;
+  border-radius: 2px;
+  background: #e8e2c8;
+}
+.legend-wall.oneway {
+  background: linear-gradient(90deg, #e05252 50%, #4caf6a 50%);
+}
+.board-legend-cards {
+  margin: 0.4rem 0 0.2rem;
+  color: var(--text-dim);
+  line-height: 1.6;
+}
+
+/* Big screens (#16322: "amazingly small" on a 2K display): let the board
+   grow past the 52px desktop tile, and the game screens past 1100px. The
+   programming screen budgets more height so the cards stay in reach. TV mode
+   keeps its own, more specific rules. */
+@media (min-width: 1600px) and (min-height: 1000px) {
+  :root {
+    --tile-max: 110px;
+    --hex-max-scale: 1.8;
+  }
+  .programming-screen,
+  .replay-screen,
+  .waiting-screen {
+    max-width: min(96vw, 2400px);
+  }
+  .programming-screen {
+    --fit-h: calc(12rem + (100dvh - 1000px) * 0.6);
+  }
+}

@@ -24,3 +24,16 @@ export const CARD_GLYPH: Record<CardType, string> = {
   hardRight: '↱',
   aboutFace: '⟲',
 };
+
+/** What each card does, for hover titles and the board legend. */
+export const CARD_HELP: Record<CardType, string> = {
+  move1: 'move 1 hex forward',
+  move2: 'move 2 hexes forward',
+  move3: 'move 3 hexes forward',
+  backUp: 'step 1 hex back, no turning',
+  softLeft: 'turn 60° left on the spot',
+  softRight: 'turn 60° right on the spot',
+  hardLeft: 'turn 120° left on the spot',
+  hardRight: 'turn 120° right on the spot',
+  aboutFace: 'turn around on the spot',
+};

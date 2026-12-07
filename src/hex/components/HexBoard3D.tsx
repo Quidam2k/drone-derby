@@ -69,7 +69,7 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts }: HexBoardProp
   const b = boardBounds(board);
   const aspect = b.width / (b.depth * SQUASH + HEADROOM);
   const style: CSSProperties = {
-    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), ${Math.round(b.width * 62)}px)`,
+    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), calc(var(--hex-max-scale, 1) * ${Math.round(b.width * 62)}px))`,
     aspectRatio: aspect.toFixed(3),
     overflow: 'hidden',
     position: 'relative',

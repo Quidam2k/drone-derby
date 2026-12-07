@@ -19,3 +19,19 @@ export const CARD_GLYPH: Record<CardType, string> = {
   turnRight: '↱',
   uTurn: '⟲',
 };
+
+/** What each card does, for hover titles and the board legend. */
+export const CARD_HELP: Record<CardType, string> = {
+  move1: 'drive 1 space forward',
+  move2: 'drive 2 spaces forward',
+  move3: 'drive 3 spaces forward',
+  backUp: 'reverse 1 space, no turning',
+  turnLeft: 'turn 90° left on the spot',
+  turnRight: 'turn 90° right on the spot',
+  uTurn: 'turn around on the spot',
+};
+
+/** Hover text for one card: what it does and what its priority means. */
+export function cardTitle(label: string, help: string, priority: number): string {
+  return `${label}: ${help}. Priority ${priority} (higher goes first in a register).`;
+}

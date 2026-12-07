@@ -21,6 +21,7 @@ import {
   WhirlpoolSprite,
   WrenchSprite,
 } from './sprites';
+import { PIECE_TIP, tileTitle } from '../help/pieces';
 
 /** One wall on a cell edge, with the one-way variant when present. */
 export interface WallSeg {
@@ -83,10 +84,10 @@ function tileContent(def: TileDef) {
 
 export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag }: TileProps) {
   return (
-    <div className={`tile tile-${def.kind}`}>
+    <div className={`tile tile-${def.kind}`} title={tileTitle(def)}>
       {tileContent(def)}
       {flag !== undefined && (
-        <div className="flag-overlay" title={`flag ${flag}`} data-flag={flag}>
+        <div className="flag-overlay" title={tileTitle({ kind: 'checkpoint', n: flag })} data-flag={flag}>
           <CheckpointSprite n={flag} />
         </div>
       )}
@@ -94,26 +95,26 @@ export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, f
         <div
           key={w.side}
           className={`wall wall-${w.side.toLowerCase()}${w.oneWay ? ` oneway-${w.oneWay}` : ''}`}
-          title={w.oneWay ? 'one-way wall (passable from the green side)' : undefined}
+          title={w.oneWay ? `${PIECE_TIP.oneWay} Passable from the green side.` : PIECE_TIP.wall}
         />
       ))}
       {emitterFacings.map((facing) => (
-        <div key={facing} className={`emitter emitter-${facing.toLowerCase()}`} title="laser emitter">
+        <div key={facing} className={`emitter emitter-${facing.toLowerCase()}`} title={PIECE_TIP.laser}>
           <EmitterSprite facing={facing} />
         </div>
       ))}
       {pushers?.map((p) => (
-        <div key={p.facing} className="pusher" title={`pusher (${p.registers.join('/')})`}>
+        <div key={p.facing} className="pusher" title={`${PIECE_TIP.pusher} (${p.registers.join('/')})`}>
           <PusherSprite facing={p.facing} registers={p.registers} />
         </div>
       ))}
       {crushers?.map((c, i) => (
-        <div key={i} className="crusher" title={`crusher (${c.registers.join('/')})`}>
+        <div key={i} className="crusher" title={`${PIECE_TIP.crusher} (${c.registers.join('/')})`}>
           <CrusherSprite registers={c.registers} />
         </div>
       ))}
       {flamers?.map((f, i) => (
-        <div key={i} className="flamer" title={`flamer (${f.registers.join('/')})`}>
+        <div key={i} className="flamer" title={`${PIECE_TIP.flamer} (${f.registers.join('/')})`}>
           <FlamerSprite registers={f.registers} />
         </div>
       ))}

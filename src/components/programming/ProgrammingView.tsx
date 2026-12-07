@@ -12,7 +12,9 @@ import { setFocusPlayer } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { TurnTimer } from '../online/TurnTimer';
 import { PlayerStrip } from '../board/PlayerStrip';
-import { CARD_GLYPH, CARD_LABEL } from '../cards';
+import { CARD_GLYPH, CARD_HELP, CARD_LABEL, cardTitle } from '../cards';
+import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
+import { TurnsHelp } from '../help/HelpPanels';
 import { initialVisual } from '../replay/visualState';
 import { ghostMarks } from '../board/ghosts';
 import { ReasonButton } from '../ReasonButton';
@@ -21,7 +23,10 @@ import { firstFree, placeCard } from './placement';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
-    <span className={`card-face${small ? ' small' : ''}`}>
+    <span
+      className={`card-face${small ? ' small' : ''}`}
+      title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority)}
+    >
       <span className="card-glyph">{CARD_GLYPH[card.type]}</span>
       <span className="card-name">{CARD_LABEL[card.type]}</span>
       <span className="card-priority">{card.priority}</span>
@@ -249,6 +254,7 @@ export function ProgrammingView({
           activeSeat={seat}
         />
       </div>
+      {boardOpen && <ClassicBoardLegend board={game.board} />}
 
       {choosingFacing && (
         <div className="respawn-facing-row" data-testid="respawn-facing">
@@ -276,6 +282,8 @@ export function ProgrammingView({
           assumes no pushes from other robots.
         </p>
       )}
+
+      <TurnsHelp game="classic" handSize={hand.length} />
 
       <p className="registers-label" data-testid="registers-label">
         Your program: one card per register. Registers 1–5 are the five phases of this turn and

@@ -1,0 +1,33 @@
+// "How turns work" — the six lines on the programming screen, for both games.
+// Read from the engines, not the README: hand = 9 − damage (classic deck.ts
+// handSize; Hedgerow racers have their own hand size), registers lock from
+// the last one back, belts → pushers → gears → lasers after every register,
+// flags claimed by touchCheckpoints only at a register's end and only the
+// next number, repair on a wrench or flag at turn end. rulesText.test pins
+// the flag and repair lines to engine behaviour.
+
+import { PIECE_TIP } from './pieces';
+
+export type GameKind = 'classic' | 'hex';
+
+/** The flag rule, word for word the same as the legend's flag line. */
+export const FLAG_RULE = PIECE_TIP.checkpoint.replace(/^Flag: /, 'Flags: ');
+
+export function turnLines(game: GameKind, handSize: number): string[] {
+  const who = game === 'hex' ? 'racer' : 'robot';
+  return [
+    game === 'hex'
+      ? `You hold ${handSize} cards (your racer's hand, minus 1 per damage). Put one card in each of the 5 registers, then submit.`
+      : `You hold ${handSize} cards (9, minus 1 per damage). Put one card in each of the 5 registers, then submit.`,
+    `When everyone has submitted, registers 1 to 5 run in order. In each one, every ${who}'s card goes, the highest priority number first.`,
+    'After the cards, the board moves: belts carry, pushers shove, gears turn, then every laser fires.',
+    `${FLAG_RULE} Claim them all to win.`,
+    game === 'hex'
+      ? 'End the turn on a wrench or a flag to repair 1 damage (a few racers heal on flags only).'
+      : 'End the turn on a wrench or a flag to repair 1 damage.',
+    'Cards are used up: you get a new hand every turn. Damage shrinks your hand, and heavy damage locks registers from the last one back.',
+    game === 'hex'
+      ? "Too much damage, or a pit, costs a life; your racer's card shows how many it has."
+      : '10 damage, or a pit, costs one of your 3 lives.',
+  ];
+}

@@ -1,0 +1,122 @@
+// The board pieces a player can meet, as one text table shared by every
+// place that explains them: the DOM tiles' hover titles, the "What's on this
+// board?" legend under both games' boards, and the hex SVG board's titles.
+// Wording is neutral ("you", "space", "a step") so the same line is true in
+// Drone Derby (squares, 90°) and Hedgerow Hustle (hexes, 60°/120°).
+// Pure data — no React — so it is unit-testable and engine-agnostic.
+
+/** Every piece the legend can list, in the order it lists them. */
+export const PIECE_ORDER = [
+  'checkpoint',
+  'wrench',
+  'spawn',
+  'conveyor',
+  'express',
+  'gear',
+  'pit',
+  'drain',
+  'trapdoor',
+  'laser',
+  'pusher',
+  'crusher',
+  'flamer',
+  'radiation',
+  'waste',
+  'portal',
+  'teleporter',
+  'repulsor',
+  'oil',
+  'water',
+  'whirlpool',
+  'wall',
+  'oneWay',
+] as const;
+
+export type PieceKey = (typeof PIECE_ORDER)[number];
+
+/**
+ * One line per piece: name, then what it does to you. The flag line is the
+ * engine's rule exactly (touchCheckpoints runs after each register's moves
+ * and board elements, and claims only flag `checkpoints + 1`) — rulesText.test
+ * pins that behaviour so the words can't drift from it.
+ */
+export const PIECE_TIP: Record<PieceKey, string> = {
+  checkpoint:
+    'Flag: end a register ON the next flag, in number order, to claim it — passing over it mid-move does not count. Any flag you stop on becomes your respawn point.',
+  wrench: 'Wrench: end the turn here to repair 1 damage. It also becomes your respawn point.',
+  spawn: 'Start square: where you begin, and your respawn point until you stop on a flag or wrench.',
+  conveyor: 'Belt: carries you 1 space every register, after the cards. Curved belts turn you.',
+  express: 'Express belt: carries you 2 spaces every register.',
+  gear: 'Gear: turns you on the spot every register, after the belts.',
+  pit: 'Pit: fall in — walking, pushed or carried — and you lose a life.',
+  drain: 'Drain: a pit with a grate on it. Still a pit.',
+  trapdoor: 'Trap door: opens into a pit on the registers printed on it.',
+  laser: 'Board laser: fires every register; the first one in its line takes the damage.',
+  pusher: 'Pusher: shoves you 1 space on the registers printed on it.',
+  crusher: 'Crusher: destroys whoever is under it on the registers printed on it.',
+  flamer: 'Flamer: live on its printed registers — moving through, turning on or ending a register on it burns 1 damage.',
+  radiation: 'Radiation: end the turn here and take 1 damage.',
+  waste: 'Toxic waste: end any register here and take 1 damage.',
+  portal: 'Portal: step in and come out of the same-colour twin, still moving.',
+  teleporter: 'Teleporter: play a move card standing here and you jump the card\'s spaces + 2 straight ahead.',
+  repulsor: 'Repulsor: run into it and it flings you straight back.',
+  oil: 'Oil: end a move card here and you slide on, the same way.',
+  water: 'Water: a move card started here goes 1 space less. An arrow is a current that carries you like a belt.',
+  whirlpool: 'Whirlpool: turns you like a gear, and ending a register here costs 1 damage.',
+  wall: 'Wall: blocks moves, pushes, belts and lasers.',
+  oneWay: 'One-way wall: blocks crossing in one direction only.',
+};
+
+/** The short name, i.e. the tip up to its colon. */
+export function pieceName(key: PieceKey): string {
+  return PIECE_TIP[key].split(':')[0];
+}
+
+/** The piece key a tile kind stands for (floor has none). */
+export function tilePiece(tile: { kind: string; express?: boolean; style?: string }): PieceKey | null {
+  switch (tile.kind) {
+    case 'floor':
+      return null;
+    case 'conveyor':
+      return tile.express ? 'express' : 'conveyor';
+    case 'pit':
+      return tile.style === 'drain' ? 'drain' : 'pit';
+    default:
+      return (PIECE_ORDER as readonly string[]).includes(tile.kind) ? (tile.kind as PieceKey) : null;
+  }
+}
+
+/** Hover text for one tile: its piece's tip, with the flag/start number in it. */
+export function tileTitle(tile: { kind: string; express?: boolean; style?: string; n?: number }): string | undefined {
+  const k = tilePiece(tile);
+  if (!k) return undefined;
+  const tip = PIECE_TIP[k];
+  return tile.n !== undefined ? tip.replace(':', ` ${tile.n}:`) : tip;
+}
+
+/** The fields of either game's board that put pieces on it. */
+export interface PieceSource {
+  tiles: Iterable<{ kind: string; express?: boolean; style?: string }>;
+  walls: readonly { oneWay?: 'in' | 'out' }[];
+  lasers?: readonly unknown[];
+  pushers?: readonly unknown[];
+  crushers?: readonly unknown[];
+  flamers?: readonly unknown[];
+  flags?: readonly unknown[];
+}
+
+/** The pieces actually on this board, in legend order. */
+export function piecesOn(board: PieceSource): PieceKey[] {
+  const found = new Set<PieceKey>();
+  for (const t of board.tiles) {
+    const k = tilePiece(t);
+    if (k) found.add(k);
+  }
+  for (const w of board.walls) found.add(w.oneWay ? 'oneWay' : 'wall');
+  if (board.lasers?.length) found.add('laser');
+  if (board.pushers?.length) found.add('pusher');
+  if (board.crushers?.length) found.add('crusher');
+  if (board.flamers?.length) found.add('flamer');
+  if (board.flags?.length) found.add('checkpoint');
+  return PIECE_ORDER.filter((k) => found.has(k));
+}

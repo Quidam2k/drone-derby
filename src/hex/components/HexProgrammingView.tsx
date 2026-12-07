@@ -21,7 +21,10 @@ import { TurnTimer } from '../../components/online/TurnTimer';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
 import { ghostMarks } from './hexBoardShared';
-import { CARD_GLYPH, CARD_LABEL } from './hexCards';
+import { CARD_GLYPH, CARD_HELP, CARD_LABEL } from './hexCards';
+import { cardTitle } from '../../components/cards';
+import { TurnsHelp } from '../../components/help/HelpPanels';
+import { HexBoardLegend } from './HexBoardLegend';
 import { initialVisual } from './hexVisualState';
 import { ReasonButton } from '../../components/ReasonButton';
 import { useCardDrag } from '../../components/programming/cardDrag';
@@ -29,7 +32,10 @@ import { firstFree, placeCard } from '../../components/programming/placement';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
-    <span className={`card-face${small ? ' small' : ''}`}>
+    <span
+      className={`card-face${small ? ' small' : ''}`}
+      title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority)}
+    >
       <span className="card-glyph">{CARD_GLYPH[card.type]}</span>
       <span className="card-name">{CARD_LABEL[card.type]}</span>
       <span className="card-priority">{card.priority}</span>
@@ -221,6 +227,7 @@ export function HexProgrammingView({
           <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
         </div>
       )}
+      {boardOpen && <HexBoardLegend board={game.board} />}
 
       {choosingFacing && (
         <div className="respawn-facing-row" data-testid="respawn-facing">
@@ -248,6 +255,8 @@ export function HexProgrammingView({
           pushes from other racers.
         </p>
       )}
+
+      <TurnsHelp game="hex" handSize={hand.length} />
 
       <p className="registers-label" data-testid="registers-label">
         Your program: one card per register. Registers 1–5 are the five phases of this turn and

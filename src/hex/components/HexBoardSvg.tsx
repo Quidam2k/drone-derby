@@ -3,6 +3,7 @@
 // when its scene throws — and it is what the headless checks read, so every
 // racer carries its hex and facing as data attributes.
 
+import { tileTitle } from '../../components/help/pieces';
 import type { CSSProperties } from 'react';
 import { parseKey } from '../engine';
 import type { Hex } from '../engine';
@@ -101,7 +102,7 @@ export function HexBoardSvg({
   const aspect = (b.width + pad * 2) / (b.depth + pad * 2);
   const style: CSSProperties = {
     display: 'block',
-    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), ${Math.round(b.width * 62)}px)`,
+    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), calc(var(--hex-max-scale, 1) * ${Math.round(b.width * 62)}px))`,
     aspectRatio: aspect.toFixed(3),
   };
 
@@ -120,6 +121,7 @@ export function HexBoardSvg({
         const c = at(pos);
         return (
           <g key={key} data-q={pos.q} data-r={pos.r} data-kind={tile.kind}>
+            {tileTitle(tile) && <title>{tileTitle(tile)}</title>}
             <polygon points={points(pos)} fill={look.color} stroke="#14161f" strokeWidth={1} />
             {look.mark && (
               <text
