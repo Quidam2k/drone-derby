@@ -2529,3 +2529,57 @@ html.tv-mode {
     radial-gradient(ellipse 60% 45% at 50% 30%, rgba(255, 250, 220, 0.55), transparent 70%),
     linear-gradient(180deg, #9fd3f0 0%, #c8e7f2 45%, #d9eccb 80%, #bcd9a4 100%);
 }
+
+/* ---- card faces (glow-up G2, #7555) --------------------------------------
+   Every program card is a little coloured card: the SVG picture (CardArt) in
+   the family colour, its name, and the priority on a pill. Same component and
+   colours in both games, in the hand and in a filled register. */
+.card-face {
+  --fam: var(--accent);
+  --fam-bg: #15304a;
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.2rem 0.4rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--fam) 55%, transparent);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 42%),
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0 6px, transparent 6px 12px),
+    linear-gradient(165deg, color-mix(in srgb, var(--fam-bg) 100%, #fff 6%), var(--fam-bg));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+.card-face[data-family='move'] { --fam: #5fd3ff; --fam-bg: #123049; }
+.card-face[data-family='back'] { --fam: #ff8a8a; --fam-bg: #3e1a24; }
+.card-face[data-family='left'] { --fam: #ffbf5a; --fam-bg: #3a2a10; }
+.card-face[data-family='right'] { --fam: #b9a2ff; --fam-bg: #261d47; }
+.card-face[data-family='around'] { --fam: #ff7ad9; --fam-bg: #3d1636; }
+.card-face .card-art {
+  color: var(--fam);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--fam) 45%, transparent));
+}
+.card-face .card-name {
+  color: #e8ecf6;
+  font-weight: 600;
+}
+.card-face .card-priority {
+  color: #0d1220;
+  background: var(--fam);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  line-height: 1.35;
+}
+/* The hand button is now just a frame around the card. */
+.hand-card {
+  padding: 0;
+  border: none;
+  background: none;
+  transition: transform 0.12s ease;
+}
+.hand-card:hover .card-face { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--fam); }
+.hand-card.selected { box-shadow: none; }
+.hand-card.selected .card-face { box-shadow: 0 0 0 2px var(--accent), 0 6px 14px rgba(0, 0, 0, 0.5); }
+.register-slot .card-face.small { flex: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .hand-card { transition: none; }
+}

@@ -1,4 +1,5 @@
 import type { CardType } from '../engine';
+import type { CardMotion } from '../../components/cardArt/CardArt';
 
 export const CARD_LABEL: Record<CardType, string> = {
   move1: 'Move 1',
@@ -23,6 +24,19 @@ export const CARD_GLYPH: Record<CardType, string> = {
   hardLeft: '↰',
   hardRight: '↱',
   aboutFace: '⟲',
+};
+
+/** The card's picture (glow-up G2, #7555): soft turns 60, hard turns 120. */
+export const CARD_MOTION: Record<CardType, CardMotion> = {
+  move1: { kind: 'forward', steps: 1 },
+  move2: { kind: 'forward', steps: 2 },
+  move3: { kind: 'forward', steps: 3 },
+  backUp: { kind: 'back' },
+  softLeft: { kind: 'turn', degrees: -60 },
+  softRight: { kind: 'turn', degrees: 60 },
+  hardLeft: { kind: 'turn', degrees: -120 },
+  hardRight: { kind: 'turn', degrees: 120 },
+  aboutFace: { kind: 'turn', degrees: 180 },
 };
 
 /** What each card does, for hover titles and the board legend. */

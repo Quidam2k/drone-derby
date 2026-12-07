@@ -22,7 +22,8 @@ import { TurnTimer } from '../../components/online/TurnTimer';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
 import { ghostMarks } from './hexBoardShared';
-import { CARD_GLYPH, CARD_HELP, CARD_LABEL } from './hexCards';
+import { CARD_HELP, CARD_LABEL, CARD_MOTION } from './hexCards';
+import { CardArt, cardFamily } from '../../components/cardArt/CardArt';
 import { cardTitle } from '../../components/cards';
 import { TurnsHelp } from '../../components/help/HelpPanels';
 import { HEX_PRIORITY_ORDER, HexBoardLegend } from './HexBoardLegend';
@@ -35,9 +36,10 @@ function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
     <span
       className={`card-face${small ? ' small' : ''}`}
+      data-family={cardFamily(CARD_MOTION[card.type])}
       title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority, HEX_PRIORITY_ORDER)}
     >
-      <span className="card-glyph">{CARD_GLYPH[card.type]}</span>
+      <CardArt motion={CARD_MOTION[card.type]} size={small ? 26 : 34} className="card-glyph" />
       <span className="card-name">{CARD_LABEL[card.type]}</span>
       <span className="card-priority">{card.priority}</span>
     </span>

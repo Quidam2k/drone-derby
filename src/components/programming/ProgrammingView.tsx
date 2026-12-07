@@ -12,7 +12,8 @@ import { setFocusPlayer } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { TurnTimer } from '../online/TurnTimer';
 import { PlayerStrip } from '../board/PlayerStrip';
-import { CARD_GLYPH, CARD_HELP, CARD_LABEL, cardTitle } from '../cards';
+import { CARD_HELP, CARD_LABEL, CARD_MOTION, cardTitle } from '../cards';
+import { CardArt, cardFamily } from '../cardArt/CardArt';
 import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { TurnsHelp } from '../help/HelpPanels';
 import { initialVisual } from '../replay/visualState';
@@ -25,9 +26,10 @@ function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
     <span
       className={`card-face${small ? ' small' : ''}`}
+      data-family={cardFamily(CARD_MOTION[card.type])}
       title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority)}
     >
-      <span className="card-glyph">{CARD_GLYPH[card.type]}</span>
+      <CardArt motion={CARD_MOTION[card.type]} size={small ? 26 : 34} className="card-glyph" />
       <span className="card-name">{CARD_LABEL[card.type]}</span>
       <span className="card-priority">{card.priority}</span>
     </span>
