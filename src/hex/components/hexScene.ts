@@ -17,6 +17,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
 import { KEY_REST } from '../../components/board3d/lightMath';
+import { addGroundShadow } from '../../components/board3d/stage';
 import { loadChassis, mergeByMaterial, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
   boardHalfExtents,
@@ -644,6 +645,7 @@ export async function createHexScene(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMappingExposure = 1.1; // glow-up G1 (#7555)
   // Redrawn by hand (see frame()): ants and ripples cast nothing, so frames
   // where only they move reuse the last shadow map instead of re-rendering it.
   renderer.shadowMap.autoUpdate = false;
@@ -659,6 +661,7 @@ export async function createHexScene(
   roomScene.dispose?.();
 
   scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x26331c, 0.75));
+  const groundShadow = addGroundShadow(scene, 0.28);
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -750,6 +753,7 @@ export async function createHexScene(
     cam.near = 0.5;
     cam.far = span * 3;
     cam.updateProjectionMatrix();
+    groundShadow.fit(cx, cz, span, -EARTH_DEPTH - 0.02);
   }
   aimLights();
 
@@ -1263,6 +1267,7 @@ export async function createHexScene(
       dropTrail();
       effects.dispose();
       meshes.dispose();
+      groundShadow.dispose();
       pieces?.dispose();
       for (const t of Object.values(art.surfaces)) t.dispose();
       art.earth?.dispose();

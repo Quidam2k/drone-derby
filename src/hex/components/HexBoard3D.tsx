@@ -76,8 +76,9 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor
     position: 'relative',
   };
 
+  // .stage: the lit backdrop behind the transparent canvas (glow-up G1, #7555).
   return (
-    <div className="hex-board-3d" style={style} data-testid="hex-board-3d">
+    <div className="hex-board-3d stage stage-meadow" style={style} data-testid="hex-board-3d">
       <canvas
         ref={canvasRef}
         style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}

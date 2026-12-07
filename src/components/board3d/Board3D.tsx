@@ -160,8 +160,9 @@ export function Board3D({
     position: 'relative',
   };
 
+  // .stage: the lit backdrop behind the transparent canvas (glow-up G1, #7555).
   return (
-    <div className="board-viewport" style={style} data-testid="board-3d">
+    <div className="board-viewport stage stage-factory" style={style} data-testid="board-3d">
       <canvas
         ref={canvasRef}
         style={{

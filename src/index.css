@@ -2509,3 +2509,23 @@ html.tv-mode {
     --fit-h: calc(12rem + (100dvh - 1000px) * 0.6);
   }
 }
+
+/* ---- board stage (glow-up G1, #7555) ------------------------------------
+   The 3D canvases are transparent; these paint what sits behind the board so
+   it stands on a lit stage instead of floating in the page colour. CSS, not a
+   scene object, so it costs no draw call. The ground shadow is stage.ts. */
+.stage {
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.stage-factory {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(120, 170, 255, 0.28), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 100%, #2b3550 0%, transparent 60%),
+    linear-gradient(180deg, #1d2436 0%, #273149 55%, #1a2030 100%);
+}
+.stage-meadow {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 30%, rgba(255, 250, 220, 0.55), transparent 70%),
+    linear-gradient(180deg, #9fd3f0 0%, #c8e7f2 45%, #d9eccb 80%, #bcd9a4 100%);
+}

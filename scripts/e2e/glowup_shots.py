@@ -1,0 +1,79 @@
+"""Headless before/after shots for the glow-up (#7555): landing, classic and hex boards.
+
+    <venv python with playwright> scripts/e2e/glowup_shots.py --base URL --tag before|after [--only landing,classic,hex]
+
+Classic: guest sign-in -> pass & play -> start -> first programming screen.
+Hex: #/hex -> start with the default course -> first programming screen.
+Each at 1280x900 and 420x900, 3D renderer. HEADLESS ONLY - never opens a window.
+Shots land in screengrab/glowup/<tag>-*.png.
+"""
+import argparse
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+SIZES = [(1280, 900), (420, 900)]
+
+
+def landing(page, base: str) -> None:
+    page.goto(f"{base}#/")
+    page.wait_for_timeout(1500)
+
+
+def classic(page, base: str) -> None:
+    page.goto(f"{base}?render=3d#/")
+    guest = page.get_by_test_id("guest-signin")
+    link = page.get_by_test_id("hotseat-link")
+    guest.or_(link).first.wait_for(timeout=30000)
+    if guest.is_visible():
+        guest.click()
+    link.click()
+    page.get_by_test_id("start-game").click()
+    page.get_by_test_id("handoff-ready").click()
+    page.get_by_test_id("hand").wait_for(timeout=30000)
+    page.wait_for_timeout(4000)
+
+
+def hexgame(page, base: str) -> None:
+    page.goto(f"{base}?render=3d#/hex")
+    page.get_by_test_id("surprise-me").click()
+    page.get_by_test_id("start-game").click()
+    page.get_by_test_id("handoff-ready").click()
+    page.get_by_test_id("hand").wait_for(timeout=30000)
+    page.wait_for_timeout(4000)
+
+
+SCENES = {"landing": landing, "classic": classic, "hex": hexgame}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="http://localhost:5199/")
+    ap.add_argument("--tag", default="before")
+    ap.add_argument("--out", default="screengrab/glowup")
+    ap.add_argument("--only", default="landing,classic,hex")
+    ap.add_argument("--full", action="store_true", help="full-page shots")
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    errors: list = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        for name in args.only.split(","):
+            for w, h in SIZES:
+                ctx = browser.new_context(viewport={"width": w, "height": h})
+                page = ctx.new_page()
+                page.on("pageerror", lambda e, n=name: errors.append(f"{n}: {e}"))
+                SCENES[name](page, args.base)
+                path = os.path.join(args.out, f"{args.tag}-{name}-w{w}.png")
+                page.screenshot(path=path, full_page=args.full)
+                print(path, flush=True)
+                ctx.close()
+        browser.close()
+    for e in errors:
+        print("PAGE ERROR:", e)
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

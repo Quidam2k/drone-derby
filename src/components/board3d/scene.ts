@@ -10,6 +10,7 @@
 // frame and then nothing.
 
 import * as THREE from 'three';
+import { addGroundShadow } from './stage';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
@@ -326,7 +327,9 @@ export async function createBoardScene(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  // Glow-up G1 (#7555): a touch brighter overall; the deck still reads darker
+  // than the hazard yellow and the belt arrows.
+  renderer.toneMappingExposure = 1.25;
   renderer.shadowMap.enabled = true;
   // PCFSoftShadowMap is deprecated in r185 and silently falls back to PCF.
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -346,11 +349,12 @@ export async function createBoardScene(
   const roomScene = new RoomEnvironment();
   const envRT = pmrem.fromScene(roomScene, 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.6;
+  scene.environmentIntensity = 0.7;
   pmrem.dispose();
   roomScene.dispose?.();
 
-  scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x0a0c12, 0.4));
+  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.55));
+  const groundShadow = addGroundShadow(scene);
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -452,6 +456,7 @@ export async function createBoardScene(
     cam.updateProjectionMatrix();
     rim.target.position.set(cx, 0, cz);
     rim.position.set(cx + span * 0.7, span * 0.6, cz - span * 0.9);
+    groundShadow.fit(cx, cz, span, -0.66);
   }
   aimLights();
 
@@ -1178,6 +1183,7 @@ export async function createBoardScene(
       for (const g of ghostSlots) dropGhost(g);
       effects.dispose();
       meshes.dispose();
+      groundShadow.dispose();
       kit?.dispose();
       beamGeom.dispose();
       beamMat.dispose();
