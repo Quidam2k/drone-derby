@@ -6,6 +6,7 @@ import { useConvexAuth } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { ReasonButton } from '../ReasonButton';
 import { HeroLineup } from '../HeroLineup'; // #7555
+import { CardArt, cardFamily, type CardMotion } from '../cardArt/CardArt'; // #7555
 
 const NAME_KEY = 'droneDerby.name';
 
@@ -75,6 +76,32 @@ export function SignInGate({ children }: { children: ReactNode }) {
         Guest games live on this device. Email &amp; Google sign-in are coming soon.
       </p>
       {error && <p className="error-note">{error}</p>}
+      <HowATurnWorks />
     </div>
+  );
+}
+
+/** Three steps under the front door (glow-up G1b, #7555), in the cards' own colours. */
+function HowATurnWorks() {
+  const steps: { motion: CardMotion; title: string; text: string }[] = [
+    { motion: { kind: 'forward', steps: 2 }, title: 'Program', text: 'Lay five cards face down: moves and turns.' },
+    { motion: { kind: 'turn', degrees: 90 }, title: 'Reveal', text: 'Everyone flips at once. Highest priority goes first.' },
+    { motion: { kind: 'turn', degrees: 180 }, title: 'Race', text: 'Belts, gears, lasers and pushers do the rest. Touch the flags in order.' },
+  ];
+  return (
+    <ol className="how-turn" aria-label="How a turn works">
+      {steps.map((s, i) => (
+        <li key={s.title} className="how-turn-step">
+          <span className="card-face how-turn-card" data-family={cardFamily(s.motion)} aria-hidden="true">
+            <CardArt motion={s.motion} size={34} className="card-glyph" />
+            <span className="card-priority">{i + 1}</span>
+          </span>
+          <span className="how-turn-text">
+            <strong>{s.title}</strong>
+            <span>{s.text}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }

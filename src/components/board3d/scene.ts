@@ -329,7 +329,7 @@ export async function createBoardScene(
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // Glow-up G1 (#7555): a touch brighter overall; the deck still reads darker
   // than the hazard yellow and the belt arrows.
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   // PCFSoftShadowMap is deprecated in r185 and silently falls back to PCF.
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -349,7 +349,7 @@ export async function createBoardScene(
   const roomScene = new RoomEnvironment();
   const envRT = pmrem.fromScene(roomScene, 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.7;
+  scene.environmentIntensity = 0.6;
   pmrem.dispose();
   roomScene.dispose?.();
 

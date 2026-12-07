@@ -1,4 +1,4 @@
-﻿"""Drone Derby -- the board tile kit, modelled in Blender.
+"""Drone Derby -- the board tile kit, modelled in Blender.
 
 Run headless (never opens a window, never renders, never touches Cycles):
 
@@ -92,8 +92,8 @@ class C:
     # a good deal lighter on screen than they look here. The deck is kept
     # dark on purpose -- it is the background the whole board reads against,
     # and a mid-grey floor swallows the hazard yellow and the belt arrows.
-    DECK = '#43474e'
-    DECK_DARK = '#25282e'
+    DECK = '#505a68'  # glow-up G1b (#7555): lighter cool steel, was #43474e
+    DECK_DARK = '#2c323c'  # was #25282e
     GRIME = '#1b1d22'
     STEEL = '#8e97a6'
     STEEL_DARK = '#3e434d'

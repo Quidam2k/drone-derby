@@ -289,6 +289,18 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     materials.push(m);
     return m;
   }
+  /**
+   * Glow-up G1b (#7555): a warm ember in the kit's gear so the factory is not
+   * monochrome. A clone, because the kit material is shared by every piece;
+   * the emissive is uniform, so it only suits a piece that is orange anyway.
+   */
+  function warmGlow(m: THREE.Material): THREE.Material {
+    if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+    const c = mat(m.clone());
+    c.emissive = new THREE.Color(0xff8a1e);
+    c.emissiveIntensity = 0.16;
+    return c;
+  }
   function add(mesh: THREE.Object3D | null): void {
     if (mesh) group.add(mesh);
   }
@@ -702,7 +714,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       color: C.belt,
       roughness: 0.5,
       emissive: new THREE.Color(C.belt),
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0.45, // glow-up G1b (#7555), was 0.25
     }),
   );
   const beltExpressMat = mat(
@@ -710,7 +722,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       color: C.accent,
       roughness: 0.45,
       emissive: new THREE.Color(C.accent),
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.6, // glow-up G1b (#7555), was 0.45
     }),
   );
   const gearMat = mat(
@@ -886,7 +898,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   );
   const gearDiscMesh = gearDiscs.build(
     pieceGeom(kit?.gear, () => new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20)),
-    kit?.gear?.material ?? gearMat,
+    kit?.gear ? warmGlow(kit.gear.material) : gearMat,
     { cast: true, receive: true },
   );
   add(gearDiscMesh);
