@@ -60,7 +60,7 @@ import {
 import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
 import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
-import { classicPhasePieces } from '../board/phaseTimed';
+import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
 import type { GhostMark } from '../board/ghosts';
 
@@ -1143,7 +1143,7 @@ export async function createBoardScene(
       dispatch(e, still);
     }
 
-    phaseMarks.setRegister(next.visual.register || null, still);
+    phaseMarks.setRegister(liveRegister(next.visual.register, next.currentEvent), still);
     refocus();
     requestFrame();
   }

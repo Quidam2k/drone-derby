@@ -11,6 +11,7 @@ import type { GhostMark } from './ghosts';
 import { Tile, type WallSeg } from './Tile';
 import { RobotSprite } from './sprites';
 import { gridCell, registerCellLocator } from './cellLocator';
+import { liveRegister } from './phaseTimed';
 
 const DIR_ANGLE: Record<Direction, number> = { N: 0, E: 90, S: 180, W: 270 };
 
@@ -196,7 +197,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               crushers={crushersByCell.get(`${x},${y}`)}
               flamers={flamersByCell.get(`${x},${y}`)}
               flag={flagsByCell.get(`${x},${y}`)}
-              register={visual.register || null}
+              register={liveRegister(visual.register, currentEvent)}
             />
           )),
         )}

@@ -19,17 +19,19 @@ export interface PhasePiece<P> {
   kind: PhaseKind;
   at: P;
   registers: number[];
+  /** Pushers only: the way it shoves (the game's own facing type). */
+  facing?: string | number;
 }
 
 interface PhaseBoardParts<P> {
-  pushers?: { pos: P; registers: number[] }[];
+  pushers?: { pos: P; registers: number[]; facing: string | number }[];
   crushers?: { pos: P; registers: number[] }[];
   flamers?: { pos: P; registers: number[] }[];
 }
 
 function overlays<P>(board: PhaseBoardParts<P>): PhasePiece<P>[] {
   const out: PhasePiece<P>[] = [];
-  for (const p of board.pushers ?? []) out.push({ kind: 'pusher', at: p.pos, registers: p.registers });
+  for (const p of board.pushers ?? []) out.push({ kind: 'pusher', at: p.pos, registers: p.registers, facing: p.facing });
   for (const c of board.crushers ?? []) out.push({ kind: 'crusher', at: c.pos, registers: c.registers });
   for (const f of board.flamers ?? []) out.push({ kind: 'flamer', at: f.pos, registers: f.registers });
   return out;
@@ -77,6 +79,15 @@ export function registerAt(events: readonly RegisterMark[], cursor: number): num
     if (e.type === 'turn-started' || e.type === 'turn-ended') return null;
   }
   return null;
+}
+
+/**
+ * The register whose pieces are armed: the visual's register, except once the
+ * turn has ended (the replay's end screen must not leave register 5's pieces
+ * lit). Both games' reducers keep the last register after turn-ended.
+ */
+export function liveRegister(register: number, currentEvent?: { type: string } | null): number | null {
+  return register > 0 && currentEvent?.type !== 'turn-ended' ? register : null;
 }
 
 /** Due this register: the piece lists it. Static, so reduced motion keeps it. */

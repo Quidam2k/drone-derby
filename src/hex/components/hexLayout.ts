@@ -6,7 +6,7 @@
 // square board gives its tiles, so the robot models and every effect radius
 // carry over unscaled. +x is east, +z is south, facing 0 points north (−z).
 
-import { FACINGS, FACING_VECTORS, parseKey } from '../engine';
+import { FACINGS, FACING_VECTORS, neighbors, parseKey } from '../engine';
 import type { Facing, Hex, HexBoardDef } from '../engine';
 
 /** Centre-to-corner radius of a hex whose neighbours sit 1 apart. */
@@ -129,6 +129,14 @@ export function nearestHex(board: HexBoardDef, p: Ground): Hex | null {
       bestD = d;
       best = { q, r };
     }
+  }
+  if (!best) return null;
+  // Exact: the point belongs to the lattice hex nearest it. If an off-board
+  // neighbour is nearer, the point is in a hole or past the rim (#16450 review).
+  for (const n of neighbors(best)) {
+    if (board.cells[`${n.q},${n.r}`]) continue;
+    const c = hexToWorld(n);
+    if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 < bestD) return null;
   }
   return best;
 }

@@ -88,12 +88,20 @@ export function createPhaseMarks(pieces: PhaseMarkPiece[], ringRadius = 0.42): P
     depthWrite: false,
   });
 
+  // Pieces sharing a cell (a pusher and a flamer) stack their badges upward.
+  const perCell = new Map<string, number>();
   const slots: Slot[] = pieces.map((piece) => {
+    const cellKey = `${piece.x.toFixed(2)},${piece.z.toFixed(2)}`;
+    const nth = perCell.get(cellKey) ?? 0;
+    perCell.set(cellKey, nth + 1);
     const label = registersBadge(piece.registers);
     const t = tex(label, false);
-    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.texture, depthWrite: false, toneMapped: false }));
+    // depthTest off: the static twin must never vanish inside a crusher's head.
+    const badge = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: t.texture, depthWrite: false, depthTest: false, toneMapped: false }),
+    );
     badge.scale.set(BADGE_HEIGHT * t.aspect, BADGE_HEIGHT, 1);
-    badge.position.set(piece.x, BADGE_Y, piece.z);
+    badge.position.set(piece.x, BADGE_Y + nth * BADGE_HEIGHT * 1.35, piece.z);
     badge.renderOrder = 9;
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.position.set(piece.x, 0.07, piece.z);

@@ -65,7 +65,7 @@ import {
 } from './hexPieceMath';
 import { loadHexPieces, type HexPieces } from './hexPieces';
 import { createPhaseMarks } from '../../components/board3d/phaseMarks';
-import { hexPhasePieces } from '../../components/board/phaseTimed';
+import { hexPhasePieces, liveRegister } from '../../components/board/phaseTimed';
 import {
   HEX_SIZE,
   boardBounds,
@@ -1255,7 +1255,7 @@ export async function createHexScene(
       for (const rig of rigs.values()) rig.finishAnim();
       dispatch(e, isStill);
     }
-    marks.setRegister(next.visual.register || null, isStill);
+    marks.setRegister(liveRegister(next.visual.register, next.currentEvent), isStill);
     requestFrame();
   }
 

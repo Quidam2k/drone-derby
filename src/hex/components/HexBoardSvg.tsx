@@ -4,11 +4,12 @@
 // racer carries its hex and facing as data attributes.
 
 import { phaseText, registersBadge, tileTitle } from '../../components/help/pieces';
-import { hexPhasePieces, isArmed, type PhaseKind } from '../../components/board/phaseTimed';
+import { hexPhasePieces, isArmed, liveRegister, type PhaseKind } from '../../components/board/phaseTimed';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { registerCellLocator } from '../../components/board/cellLocator';
 import { nearestHex } from './hexLayout';
-import { parseKey, sameHex } from '../engine';
+import { parseKey } from '../engine';
+import type { Facing } from '../engine';
 import type { Hex } from '../engine';
 import {
   DANGER_COLOR,
@@ -208,8 +209,8 @@ export function HexBoardSvg({
       {hexPhasePieces(board).map((piece, i) => {
         const c = at(piece.at);
         const glyph = PHASE_GLYPH[piece.kind];
-        const armed = isArmed(piece.registers, visual.register || null);
-        const facing = piece.kind === 'pusher' ? board.pushers?.find((p) => sameHex(p.pos, piece.at))?.facing : undefined;
+        const armed = isArmed(piece.registers, liveRegister(visual.register, currentEvent));
+        const facing = piece.facing as Facing | undefined;
         return (
           <g
             key={`phase-${i}`}

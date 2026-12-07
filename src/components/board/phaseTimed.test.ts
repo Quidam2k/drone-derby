@@ -3,6 +3,7 @@ import {
   classicPhasePieces,
   hexPhasePieces,
   isArmed,
+  liveRegister,
   phaseText,
   registerAt,
   registersBadge,
@@ -22,7 +23,7 @@ describe('phaseTimed', () => {
     };
     expect(classicPhasePieces(board)).toEqual([
       { kind: 'trapdoor', at: { x: 1, y: 0 }, registers: [2, 4] },
-      { kind: 'pusher', at: { x: 0, y: 0 }, registers: [1, 3, 5] },
+      { kind: 'pusher', at: { x: 0, y: 0 }, registers: [1, 3, 5], facing: 'N' },
       { kind: 'crusher', at: { x: 1, y: 1 }, registers: [3] },
       { kind: 'flamer', at: { x: 0, y: 1 }, registers: [1, 2, 3, 4, 5] },
     ]);
@@ -70,5 +71,8 @@ describe('phaseTimed', () => {
     expect(isArmed([2, 4], 2)).toBe(true);
     expect(isArmed([2, 4], 3)).toBe(false);
     expect(isArmed([2, 4], null)).toBe(false);
+    expect(liveRegister(5, { type: 'damage' })).toBe(5);
+    expect(liveRegister(5, { type: 'turn-ended' })).toBeNull();
+    expect(liveRegister(0, null)).toBeNull();
   });
 });

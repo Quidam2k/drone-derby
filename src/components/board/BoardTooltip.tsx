@@ -68,11 +68,16 @@ export function BoardTooltip({ tipsAt, children }: {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') hide();
     }
+    // A scroll or a wheel-zoom moves the board under the box: its text is stale.
     document.addEventListener('pointerdown', onOutsideDown, true);
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('scroll', hide, true);
+    document.addEventListener('wheel', hide, { capture: true, passive: true });
     return () => {
       document.removeEventListener('pointerdown', onOutsideDown, true);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('scroll', hide, true);
+      document.removeEventListener('wheel', hide, { capture: true });
     };
   }, [tip, hide]);
 
