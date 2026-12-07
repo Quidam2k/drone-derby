@@ -33,20 +33,12 @@
 // DOM board on the spot, and to telemetry, so how often this happens in the
 // field is a number rather than a guess.
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { logFlowEvent, logTelemetry } from '../../services/telemetry';
-import {
-  getFocusPlayer,
-  getView,
-  markRenderer3dFailed,
-  resetView,
-  setView,
-  subscribe,
-  type FollowMode,
-} from '../../services/viewSettings';
+import { markRenderer3dFailed } from '../../services/viewSettings';
 import { tileFit, type Board } from '../board/Board';
 import type { BoardScene, BoardSceneInput } from './scene';
-import { ReasonButton } from '../ReasonButton';
+import { ViewControls } from './ViewControls';
 
 type BoardProps = Parameters<typeof Board>[0];
 
@@ -58,76 +50,6 @@ type BoardProps = Parameters<typeof Board>[0];
 const SQUASH = 0.788;
 /** Tiles of headroom above the board for robot height and the far rim. */
 const HEADROOM = 1.5;
-
-const FOLLOW_LABELS: { mode: FollowMode; label: string; title: string }[] = [
-  { mode: 'action', label: 'Action', title: 'Follow whatever is happening' },
-  { mode: 'robot', label: 'My robot', title: "Lock the view to your robot's area" },
-  { mode: 'free', label: 'Free', title: 'Leave the camera where you put it' },
-];
-
-/**
- * The follow toggle Todd asked for, plus a way back to the default view.
- * Only `follow` and the local player can change what this renders, so it
- * subscribes rather than re-rendering on every frame of a drag — the yaw and
- * tilt a gesture writes 60 times a second never reach React at all.
- */
-function ViewControls() {
-  const [follow, setFollow] = useState<FollowMode>(() => getView().follow);
-  const [me, setMe] = useState(() => getFocusPlayer());
-
-  useEffect(() => {
-    const sync = () => {
-      setFollow(getView().follow);
-      setMe(getFocusPlayer());
-    };
-    // Re-read before subscribing. The useState initialisers ran during render,
-    // and the screen we are replacing clears its seat in its effect *cleanup*
-    // — which lands between the two. Without this catch-up, a hot-seat replay
-    // inherits the last programmer as "me" and wrongly offers the lock.
-    sync();
-    return subscribe(sync);
-  }, []);
-
-  return (
-    <div
-      className="board-overlay-controls board-3d-controls"
-      data-testid="board-3d-controls"
-    >
-      <div className="follow-seg" role="group" aria-label="Camera follow">
-        {FOLLOW_LABELS.map(({ mode, label, title }) => {
-          // Pass-and-play has no single local player during a replay, so
-          // there is no "my robot" to lock onto. Say why rather than
-          // following someone arbitrary.
-          const noLocal = mode === 'robot' && !me;
-          return (
-            <ReasonButton
-              key={mode}
-              type="button"
-              className={follow === mode ? 'selected' : ''}
-              aria-pressed={follow === mode}
-              disabledReason={noLocal ? 'No local player on this screen (pass-and-play replay)' : null}
-              title={title}
-              data-testid={`follow-${mode}`}
-              onClick={() => setView({ follow: mode })}
-            >
-              {label}
-            </ReasonButton>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        className="reset-view"
-        title="Reset the view"
-        aria-label="Reset the view"
-        data-testid="reset-view"
-        onClick={() => resetView()}
-      >
-        ↺
-      </button>
-    </div>
-  );
-}
 
 // EVERY prop on BoardProps has to be destructured here and every scene prop
 // forwarded below. 3D-4 shipped with four of five destructured, which silently

@@ -29,6 +29,14 @@ export interface HexBoardProps {
   visual: HexVisual;
   /** The replay's current event: beams, bumps and other transient effects. */
   currentEvent?: HexEvent | null;
+  /**
+   * The replay's whole event log and cursor (events applied so far): the 3D
+   * camera director frames what is ABOUT to happen from these. Ignored by the
+   * SVG board; absent outside a replay, where the director sees only
+   * currentEvent.
+   */
+  events?: readonly HexEvent[];
+  cursor?: number;
   ghosts?: HexGhosts;
 }
 

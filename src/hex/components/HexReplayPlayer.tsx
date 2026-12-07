@@ -86,7 +86,13 @@ export function HexReplayPlayer({
       </header>
 
       <div className="game-layout">
-        <HexBoardView board={prevState.board} visual={visual} currentEvent={currentEvent} />
+        <HexBoardView
+          board={prevState.board}
+          visual={visual}
+          currentEvent={currentEvent}
+          events={events}
+          cursor={cursor}
+        />
         <HexPlayerStrip visual={visual} checkpointTarget={countCheckpoints(prevState.board)} />
       </div>
 

@@ -21,7 +21,7 @@ import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/T
 import { markCouchGame, useCouchGame } from '../../../services/couchGames';
 import { navigate, tvUrl } from '../../../services/route';
 import { InviteBox } from '../../../components/online/InviteBox';
-import { useControllerMode } from '../../../services/viewSettings';
+import { setFocusPlayer, useControllerMode } from '../../../services/viewSettings';
 import { clientStamp } from '../../../services/telemetry';
 import type { Facing, GameState, HexBoardDef, HexEventLog, Program, RacerId } from '../../engine';
 import { countCheckpoints, racerDef } from '../../engine';
@@ -48,6 +48,14 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   const couchGame = useCouchGame(g.gameId);
   const controller = globalController || couchGame;
   const markTurnSeen = useMutation(api.games.markTurnSeen);
+
+  // Online always has a local player, so the 3D camera's My-racer lock works
+  // on every screen here. Re-asserted every commit, not on a dependency:
+  // HexProgrammingView clears the seat as it unmounts, and this puts it back.
+  useEffect(() => {
+    if (g.status === 'lobby') return;
+    setFocusPlayer((g.state as GameState | null)?.racers?.[g.mySeat]?.player ?? null);
+  });
 
   // Controller mode: the TV plays the turn, so this phone marks it watched
   // instead of replaying it ("Watch past turns" still has every turn).

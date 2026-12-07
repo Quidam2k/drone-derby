@@ -26,7 +26,17 @@ import {
   type View,
 } from '../../components/board3d/viewMath';
 import { logFlowEvent } from '../../services/telemetry';
-import { getView, resetView, setView, subscribe } from '../../services/viewSettings';
+import {
+  getFocusPlayer,
+  getView,
+  resetView,
+  setView,
+  subscribe,
+  type FollowMode,
+} from '../../services/viewSettings';
+import { easeTau, lookaheadWindow, shouldReplace } from '../../components/board3d/directorMath';
+import { ROBOT_RADIUS } from '../../components/board3d/camera';
+import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
 import {
@@ -83,6 +93,8 @@ const WALL_HEIGHT = 0.34;
 const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 const VIEW_TAU = 0.12;
+/** Tiles the framed subject may sit past the rim (an edge fall), as in classic. */
+const OVERHANG = 1.5;
 const GHOST_BADGE_SIZE = 0.34;
 /** The soil slab under the hexes. Deep enough to show as the board's edge. */
 const EARTH_DEPTH = 0.32;
@@ -692,12 +704,20 @@ export async function createHexScene(
   scene.add(meshes.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
-  /** Eased viewpoint, and the ground offset the player has panned by. */
+  /** The player's eased viewpoint (yaw, tilt, zoom). */
   const view: View = { ...getView() };
-  const pan = { x: 0, z: 0 };
+  /** Where the camera looks now, and where the director (or a pan) wants it. */
   const subject = new THREE.Vector3();
+  const wanted = { x: bounds.centre.x, z: bounds.centre.z };
+  /** The director's pull-back before the player's zoom, and the composed one. */
+  let base = 12;
   let distance = 12;
   let cameraPlaced = false;
+  /** The shot being held (null = whole board), and when it was taken. */
+  let shot: HexShot | null = null;
+  let shotAt = 0;
+  /** So a follow-mode change re-aims past the dwell rule. */
+  let lastMode: FollowMode | null = null;
 
   const rigs = new Map<PlayerId, RobotRig>();
   let ghostSlots: GhostSlot[] = [];
@@ -741,35 +761,139 @@ export async function createHexScene(
     bounds = boardBounds(board);
     meshes = buildHexBoard(board, art, pieces);
     scene.add(meshes.group);
-    pan.x = pan.z = 0;
+    focus(null, true);
     cameraPlaced = false;
     aimLights();
   }
 
   // ---------------------------------------------------------------- camera
-  /** Distance at which the whole board just fits, for the eased view. */
-  function wholeBoardDistance(): number {
-    const { halfW, halfH } = boardHalfExtents(bounds.width, bounds.depth, view.yaw, view.tilt);
+  // The classic split (board3d/camera.ts): the DIRECTOR owns the subject and
+  // how close the action wants to be, the PLAYER owns yaw, tilt and a zoom
+  // multiplier on top. Only a pan takes the subject away, which flips the
+  // follow mode to `free`. Decisions are pure, in ./hexDirectorMath.
+
+  /** Distance at which a halfW x halfH slab around the subject just fits. */
+  function fit(halfW: number, halfH: number): number {
     const vHalf = THREE.MathUtils.degToRad(FOV) / 2;
     const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
-    return Math.max((halfH + RIM) / Math.tan(vHalf), halfW / Math.tan(hHalf)) * PADDING;
+    return Math.max(halfH / Math.tan(vHalf), halfW / Math.tan(hHalf)) * PADDING;
   }
 
-  /** Ease the camera toward the player's view. Returns true while moving. */
+  function wholeBoardDistance(): number {
+    const { halfW, halfH } = boardHalfExtents(bounds.width, bounds.depth, view.yaw, view.tilt);
+    return fit(halfW, halfH + RIM);
+  }
+
+  /** What the director wants, before the player's zoom. */
+  function baseDistance(): number {
+    const whole = wholeBoardDistance();
+    // Never closer than the whole board on a board smaller than the shot.
+    return shot ? Math.min(fit(shot.radius, shot.radius), whole) : whole;
+  }
+
+  const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  /**
+   * Take a shot; null frames the whole board. Idempotent (re-handing the same
+   * shot keeps the dwell clock) unless `force`, which a mode change and a new
+   * board use to drop whatever a pan left behind.
+   */
+  function focus(next: HexShot | null, force = false): void {
+    if (still()) next = null;
+    const same =
+      (!shot && !next) ||
+      (!!shot &&
+        !!next &&
+        Math.abs(shot.x - next.x) < 1e-3 &&
+        Math.abs(shot.y - next.y) < 1e-3 &&
+        Math.abs(shot.radius - next.radius) < 1e-3);
+    if (same && !force) return;
+    shot = next ? { ...next } : null;
+    shotAt = clock();
+    if (!next) {
+      wanted.x = bounds.centre.x;
+      wanted.z = bounds.centre.z;
+      return;
+    }
+    // Keep the framing over the board, with OVERHANG of give so an edge fall
+    // is not clamped back onto the board it left.
+    const mx = Math.min(next.radius, bounds.width / 2);
+    const mz = Math.min(next.radius, bounds.depth / 2);
+    wanted.x = THREE.MathUtils.clamp(next.x, bounds.minX + mx - OVERHANG, bounds.maxX - mx + OVERHANG);
+    wanted.z = THREE.MathUtils.clamp(next.y, bounds.minZ + mz - OVERHANG, bounds.maxZ - mz + OVERHANG);
+  }
+
+  const directorCtx: HexDirectorContext = {
+    get board() {
+      return board;
+    },
+    racerAt: (player) => {
+      const r = current.visual.racers.find((x) => x.player === player);
+      return r && r.visible ? r.pos : null;
+    },
+  };
+
+  /**
+   * Point the camera where the follow mode says: `action` plans over the
+   * replay's look-ahead window and lets the dwell rule decide whether to move;
+   * `robot` locks onto the local racer's area; `free` leaves it where the
+   * player put it.
+   */
+  function refocus(): void {
+    const mode = getView().follow;
+    const modeChanged = mode !== lastMode;
+    lastMode = mode;
+    if (still()) {
+      // Forced only when leaving Free: a pan's own switch to Free must not
+      // re-centre away the drag that caused it.
+      focus(null, modeChanged && mode !== 'free');
+      return;
+    }
+    if (mode === 'free') return;
+    if (mode === 'robot') {
+      const me = getFocusPlayer();
+      const racer = me ? current.visual.racers.find((r) => r.player === me) : undefined;
+      if (racer?.visible) {
+        const g = hexToWorld(racer.pos);
+        const lock: HexShot = { x: g.x, y: g.z, radius: ROBOT_RADIUS, content: 0, interest: 1, reason: 'robot' };
+        focus(lock, modeChanged);
+        return;
+      }
+      // Knocked out, or no local player: follow the action instead of an empty hex.
+    }
+    const window = current.events
+      ? lookaheadWindow(current.events, current.cursor ?? 0)
+      : current.currentEvent
+        ? [current.currentEvent]
+        : [];
+    const next = planHexShot(window, directorCtx);
+    if (modeChanged || shouldReplace(shot, next, (clock() - shotAt) / 1000)) {
+      focus(next, modeChanged);
+    }
+  }
+
+  /** Ease the camera. Returns true while moving. */
   function stepCamera(dt: number): boolean {
     const want = getView();
-    const k = cameraPlaced ? 1 - Math.exp(-dt / VIEW_TAU) : 1;
+    const kv = cameraPlaced ? 1 - Math.exp(-dt / VIEW_TAU) : 1;
     // Yaw wraps: take the short way round.
     let dYaw = (((want.yaw - view.yaw) % 360) + 540) % 360 - 180;
     if (Math.abs(dYaw) < 1e-3) dYaw = 0;
-    view.yaw += dYaw * k;
-    view.tilt += (want.tilt - view.tilt) * k;
-    view.zoom += (want.zoom - view.zoom) * k;
-    const wantDistance = composeDistance(wholeBoardDistance(), view.zoom);
-    distance += (wantDistance - distance) * k;
+    view.yaw += dYaw * kv;
+    view.tilt += (want.tilt - view.tilt) * kv;
+    view.zoom += (want.zoom - view.zoom) * kv;
+
+    // The director's half eases slower, and whips on a long re-aim.
+    const travel = Math.hypot(wanted.x - subject.x, wanted.z - subject.z);
+    const k = cameraPlaced ? 1 - Math.exp(-dt / easeTau(travel)) : 1;
+    const wantBase = baseDistance();
+    subject.x += (wanted.x - subject.x) * k;
+    subject.z += (wanted.z - subject.z) * k;
+    subject.y = 0;
+    base += (wantBase - base) * k;
+    distance = composeDistance(base, view.zoom);
     cameraPlaced = true;
 
-    subject.set(bounds.centre.x + pan.x, 0, bounds.centre.z + pan.z);
     const off = cameraOffset(view.yaw, view.tilt, distance);
     camera.position.set(subject.x + off.x, off.y, subject.z + off.z);
     camera.lookAt(subject);
@@ -777,7 +901,8 @@ export async function createHexScene(
       Math.abs(dYaw) > 0.02 ||
       Math.abs(want.tilt - view.tilt) > 0.02 ||
       Math.abs(want.zoom - view.zoom) > 0.002 ||
-      Math.abs(wantDistance - distance) > 0.005
+      Math.hypot(wanted.x - subject.x, wanted.z - subject.z) > 1e-3 ||
+      Math.abs(wantBase - base) > 0.005
     );
   }
 
@@ -1061,17 +1186,25 @@ export async function createHexScene(
       // World units per viewport-height of drag, at the subject's distance.
       const scale = 2 * distance * Math.tan(THREE.MathUtils.degToRad(FOV) / 2);
       const off = panOffset(view.yaw, dx, dy, scale);
-      pan.x = THREE.MathUtils.clamp(pan.x + off.x, -bounds.width / 2, bounds.width / 2);
-      pan.z = THREE.MathUtils.clamp(pan.z + off.z, -bounds.depth / 2, bounds.depth / 2);
+      // A tile of slack past the rim: pushable to an edge, not into empty space.
+      wanted.x = THREE.MathUtils.clamp(wanted.x + off.x, bounds.minX - 1, bounds.maxX + 1);
+      wanted.z = THREE.MathUtils.clamp(wanted.z + off.z, bounds.minZ - 1, bounds.maxZ + 1);
+      // Panning takes the subject off the director, so say so: the camera is
+      // now Free, and the overlay shows it, rather than a mysteriously stuck view.
+      if (getView().follow !== 'free') setView({ follow: 'free' });
       requestFrame();
     },
     reset() {
-      pan.x = pan.z = 0;
       resetView();
       requestFrame();
     },
   });
-  const unsubscribe = subscribe(requestFrame);
+  // The overlay's follow buttons and the reset write to the same service the
+  // gestures do, so this is the single path from settings to camera.
+  const unsubscribe = subscribe(() => {
+    refocus();
+    requestFrame();
+  });
 
   function update(next: HexSceneInput): void {
     current = next;
@@ -1086,6 +1219,7 @@ export async function createHexScene(
       rig.setStill(isStill);
     });
     updateGhosts(next, isStill);
+    refocus();
 
     const e = next.currentEvent;
     if (e !== lastEvent) {

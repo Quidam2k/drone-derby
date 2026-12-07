@@ -17,6 +17,7 @@ import {
   statsOf,
 } from '../engine';
 import { play } from '../../services/audio';
+import { setFocusPlayer } from '../../services/viewSettings';
 import { TurnTimer } from '../../components/online/TurnTimer';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
@@ -76,6 +77,14 @@ export function HexProgrammingView({
   const choosingFacing = racer.justRespawned === true;
   const [respawnFacing, setRespawnFacing] = useState<Facing>(racer.facing);
   const [powerDown, setPowerDown] = useState(false);
+
+  // Whoever is programming is "me" for the 3D camera's My-racer lock, in
+  // hot-seat and online alike; cleared on the way out so a pass-and-play
+  // replay doesn't inherit the last seat (HexOnlineGame re-asserts its own).
+  useEffect(() => {
+    setFocusPlayer(racer.player);
+    return () => setFocusPlayer(null);
+  }, [racer.player]);
 
   useEffect(() => {
     if (!isDown) play('card-deal');

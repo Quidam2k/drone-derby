@@ -5,7 +5,8 @@
 
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { logFlowEvent, logTelemetry } from '../../services/telemetry';
-import { markRenderer3dFailed, resetView } from '../../services/viewSettings';
+import { markRenderer3dFailed } from '../../services/viewSettings';
+import { ViewControls } from '../../components/board3d/ViewControls';
 import type { HexBoardProps } from './hexBoardShared';
 import { boardBounds } from './hexLayout';
 import type { HexScene, HexSceneInput } from './hexScene';
@@ -16,12 +17,12 @@ const SQUASH = 0.788;
 const HEADROOM = 1.6;
 
 // Every prop on HexBoardProps is destructured here and forwarded to the scene.
-export function HexBoard3D({ board, visual, currentEvent, ghosts }: HexBoardProps) {
+export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor }: HexBoardProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<HexScene | null>(null);
   // The scene loads asynchronously; props that arrive first are held here.
-  const inputRef = useRef<HexSceneInput>({ board, visual, currentEvent, ghosts });
-  inputRef.current = { board, visual, currentEvent, ghosts };
+  const inputRef = useRef<HexSceneInput>({ board, visual, currentEvent, ghosts, events, cursor });
+  inputRef.current = { board, visual, currentEvent, ghosts, events, cursor };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -62,7 +63,7 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts }: HexBoardProp
   }, []);
 
   useEffect(() => {
-    sceneRef.current?.update({ board, visual, currentEvent, ghosts });
+    sceneRef.current?.update({ board, visual, currentEvent, ghosts, events, cursor });
   });
 
   // As wide as the viewport allows, as tall as the tilted board needs.
@@ -82,18 +83,7 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts }: HexBoardProp
         style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
         aria-hidden="true"
       />
-      <div className="board-overlay-controls board-3d-controls">
-        <button
-          type="button"
-          className="reset-view"
-          title="Reset the view (drag to orbit, wheel to zoom, right-drag to pan)"
-          aria-label="Reset the view"
-          data-testid="hex-reset-view"
-          onClick={() => resetView()}
-        >
-          ↺
-        </button>
-      </div>
+      <ViewControls piece="racer" />
     </div>
   );
 }

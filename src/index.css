@@ -299,6 +299,21 @@ select:focus {
   filter: saturate(0.4);
   cursor: default;
 }
+/* A greyed-out follow button's reason (#16235) sits UNDER the strip as a
+   dark caption, not inline between the buttons on top of the board art. */
+.board-overlay-controls .follow-seg {
+  flex-wrap: wrap;
+  max-width: 13rem;
+}
+.board-overlay-controls .follow-seg .disabled-reason {
+  order: 1;
+  flex-basis: 100%;
+  font-size: 0.62rem;
+  line-height: 1.25;
+  padding: 0.2rem 0.45rem;
+  background: rgb(20 22 31 / 72%);
+  color: var(--text-dim);
+}
 .board-overlay-controls .reset-view {
   border-radius: var(--radius-sm);
   font-size: 0.85rem;

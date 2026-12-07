@@ -37,12 +37,18 @@ import type { EngineEvent, PlayerId, Position } from '../../engine';
 /** Why the camera is where it is. `'robot'` is the follow-my-robot lock. */
 export type ShotReason = EngineEvent['type'] | 'robot';
 
+/** A point to keep in frame. Board cells here; the hex game passes world ground. */
+export interface FramePoint {
+  x: number;
+  y: number;
+}
+
 /**
  * A framing decision: a centre in board cells, and the half-extent in tiles
  * that must be in frame around it. `null` anywhere a Shot is expected means
  * "frame the whole board".
  */
-export interface Shot {
+export interface Shot<R extends string = ShotReason> {
   x: number;
   y: number;
   /** Tiles of half-extent to frame. `max(content, MIN_RADIUS)`. */
@@ -61,7 +67,7 @@ export interface Shot {
   content: number;
   /** The seed event's weight — interest after look-ahead decay, in [0, 1]. */
   interest: number;
-  reason: ShotReason;
+  reason: R;
 }
 
 /** What the planner needs to know about the world besides the events. */
@@ -324,11 +330,11 @@ function offBoardPoints(at: Position, ctx: DirectorContext): { x: number; y: num
  * nothing has happened yet and the window is the opening run — which is what
  * lets the camera be settled before the first register instead of after it.
  */
-export function lookaheadWindow(
-  events: readonly EngineEvent[] | undefined,
+export function lookaheadWindow<E = EngineEvent>(
+  events: readonly E[] | undefined,
   cursor: number,
   span = LOOKAHEAD,
-): EngineEvent[] {
+): E[] {
   if (!events || events.length === 0) return [];
   const start = Math.max(0, Math.min(events.length - 1, Math.floor(cursor) - 1));
   return events.slice(start, start + Math.max(1, span));
@@ -387,13 +393,28 @@ export function planShot(
   ctx: DirectorContext,
   minRadius = MIN_RADIUS,
 ): Shot | null {
-  const groups: { points: { x: number; y: number }[]; weight: number; reason: ShotReason }[] = [];
+  return planShotBy(window, interestOf, (e) => eventPoints(e, ctx), minRadius);
+}
+
+/**
+ * `planShot` for ANY event union: the scoring and the points come in as
+ * functions, the clustering and the radius floor are shared. Hedgerow Hustle's
+ * director (hex/components/hexDirectorMath.ts) plans through this with its own
+ * table and hex world coordinates, so the two games' cameras cannot drift apart.
+ */
+export function planShotBy<E extends { type: string }>(
+  window: readonly E[],
+  interest: (e: E) => number,
+  pointsOf: (e: E) => FramePoint[],
+  minRadius = MIN_RADIUS,
+): Shot<E['type']> | null {
+  const groups: { points: FramePoint[]; weight: number; reason: E['type'] }[] = [];
   let decay = 1;
   for (const e of window) {
-    const interest = interestOf(e);
-    if (interest >= MIN_INTEREST) {
-      const points = eventPoints(e, ctx);
-      if (points.length) groups.push({ points, weight: interest * decay, reason: e.type });
+    const score = interest(e);
+    if (score >= MIN_INTEREST) {
+      const points = pointsOf(e);
+      if (points.length) groups.push({ points, weight: score * decay, reason: e.type });
     }
     decay *= LOOKAHEAD_DECAY;
   }
@@ -437,7 +458,7 @@ export function planShot(
  * near the middle of the frame. Content-to-radius calls it what it is: nothing
  * to do.
  */
-export function contains(outer: Shot, inner: Shot, margin = EDGE_MARGIN): boolean {
+export function contains(outer: Shot<string>, inner: Shot<string>, margin = EDGE_MARGIN): boolean {
   const reach = outer.radius - margin - inner.content;
   if (reach < 0) return false;
   return Math.abs(outer.x - inner.x) <= reach && Math.abs(outer.y - inner.y) <= reach;
@@ -454,7 +475,11 @@ export function contains(outer: Shot, inner: Shot, margin = EDGE_MARGIN): boolea
  *
  * `null` on either side is the whole-board framing.
  */
-export function shouldReplace(prev: Shot | null, next: Shot | null, heldSeconds: number): boolean {
+export function shouldReplace(
+  prev: Shot<string> | null,
+  next: Shot<string> | null,
+  heldSeconds: number,
+): boolean {
   // Pulling back out to the whole board is a real move; make it wait too, or
   // the gap between two clusters of action becomes a flinch.
   if (!next) return !!prev && heldSeconds >= MIN_DWELL;

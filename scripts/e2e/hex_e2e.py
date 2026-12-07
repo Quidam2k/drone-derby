@@ -99,11 +99,24 @@ def play_turn(page, renderer: str, out: str, shot: str | None) -> None:
             if renderer == "3d":
                 page.wait_for_function("() => window.__hexBoard3d && window.__hexBoard3d.settled()", timeout=120000)
             page.screenshot(path=os.path.join(out, f"{shot}-programming.png"))
+            if renderer == "3d":
+                # Whoever is programming is "me": the My-racer lock is on offer
+                # and frames that racer's area. Back to Action afterwards (the
+                # follow mode is a persisted setting).
+                mine = page.get_by_test_id("follow-robot")
+                if mine.is_disabled():
+                    fail("My racer is greyed out on the programming screen")
+                mine.click()
+                page.wait_for_function("() => window.__hexBoard3d && window.__hexBoard3d.settled()", timeout=120000)
+                page.screenshot(path=os.path.join(out, f"{shot}-programming-myracer.png"))
+                page.get_by_test_id("follow-action").click()
             page.get_by_test_id("submit-program").click()
             log(f"{name} submitted")
         else:
             program_seat(page, name)
     page.get_by_test_id("replay-caption").wait_for(timeout=30000)
+    if renderer == "3d" and not page.get_by_test_id("follow-robot").is_disabled():
+        fail("a pass-and-play replay offers My racer, with no local player to lock onto")
     if shot:
         page.wait_for_timeout(2500)
         page.screenshot(path=os.path.join(out, f"{shot}-replay.png"))
