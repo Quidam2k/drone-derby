@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Astra racing bots (#7809) - contact sheet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%23e74736'/%3E%3C/svg%3E">
+<style>
+  body { margin: 0; background: #1b1f2a; color: #f2ead8; font: 14px system-ui, sans-serif; }
+  #grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px; }
+  .cell { background: #252b3a; border-radius: 8px; overflow: hidden; }
+  .cell canvas { display: block; width: 100%; height: 260px; }
+  .cap { padding: 6px 10px 10px; }
+  .cap b { font-size: 16px; }
+  .cap i { display: block; opacity: .8; }
+  .err { color: #ff8a7a; padding: 10px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/node_modules/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="grid"></div>
+<script type="module">
+import * as THREE from "three";
+const ids = ["rollo", "tack", "zephyr", "grudge", "sprig", "slip"];
+const grid = document.getElementById("grid");
+let done = 0;
+for (const id of ids) {
+  const cell = document.createElement("div"); cell.className = "cell"; grid.appendChild(cell);
+  try {
+    const mod = await import(`./bots/${id}.js`);
+    const canvas = document.createElement("canvas"); cell.appendChild(canvas);
+    const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    const w = 400, h = 260; r.setSize(w, h, false);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x252b3a);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, 1.4));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(3, 5, 4); scene.add(sun);
+    const bot = mod.build(THREE, {}); scene.add(bot);
+    const box = new THREE.Box3().setFromObject(bot);
+    const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    const rad = Math.max(size.x, size.y, size.z) || 1;
+    const cam = new THREE.PerspectiveCamera(35, w / h, rad / 100, rad * 100);
+    cam.position.set(c.x + rad * 1.4, c.y + rad * 0.8, c.z + rad * 1.9); cam.lookAt(c);
+    r.render(scene, cam);
+    const m = mod.meta || {};
+    const cap = document.createElement("div"); cap.className = "cap";
+    cap.innerHTML = `<b></b><i></i>`;
+    cap.querySelector("b").textContent = m.name || id;
+    cap.querySelector("i").textContent = m.tagline || "";
+    cell.appendChild(cap);
+  } catch (e) {
+    const d = document.createElement("div"); d.className = "err"; d.textContent = `${id}: ${e}`; cell.appendChild(d);
+  }
+  done++;
+}
+window.__ready = done === ids.length;
+</script>
+</body>
+</html>
