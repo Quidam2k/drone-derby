@@ -70,7 +70,10 @@ import {
  * that solves FRAMING (`fit()`, and so every pull-back) and the live one for
  * anything that reads the current PROJECTION (`pan()`).
  */
-const FOV = 20;
+// Glow-up 2 (#7970): 20 -> 27, with the default tilt 52 -> 42 (viewMath), for
+// a board that reads as a lit model on a table rather than a plan view. 27 is
+// still well short of the 34 that made a 17-row board's far rank unreadable.
+export const FOV = 27;
 /** Wider than a single event: "lock to my bot's *area*" wants the pushes and
  * the incoming lasers in frame too, not just the chassis. */
 export const ROBOT_RADIUS = 4.6;

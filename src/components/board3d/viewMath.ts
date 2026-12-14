@@ -35,7 +35,7 @@ export interface View {
 }
 
 /** 3D-1's fixed camera, and what ↺ returns to. */
-export const DEFAULT_VIEW: View = { yaw: 0, tilt: 52, zoom: 1 };
+export const DEFAULT_VIEW: View = { yaw: 0, tilt: 42, zoom: 1 };
 
 /** Below this you are inside the board; above it the lookAt gimbals. */
 export const TILT_MIN = 18;

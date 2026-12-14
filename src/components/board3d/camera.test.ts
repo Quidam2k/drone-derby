@@ -17,13 +17,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BoardDef } from '../../engine';
-import { CameraDirector, cellShot } from './camera';
+import { CameraDirector, FOV, cellShot } from './camera';
 import { WHIP_DISTANCE } from './directorMath';
 import { FOV_WIDEN_DEG, ORBIT_SECONDS } from './flourishMath';
 
 const FRAME = 1 / 60;
 /** The resting FOV, which camera.ts keeps private. */
-const REST_FOV = 20;
+const REST_FOV = FOV;
 
 function board(width = 12, height = 12): BoardDef {
   return {

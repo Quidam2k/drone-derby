@@ -1,0 +1,39 @@
+// Glow-up 2 (#7970): the old untouched 52-degree default moves to the new one;
+// a view the player actually chose stays theirs.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_VIEW } from '../components/board3d/viewMath';
+
+function storageWith(saved: object): void {
+  const data = new Map<string, string>([['dd-view', JSON.stringify(saved)]]);
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  });
+}
+
+async function freshView() {
+  vi.resetModules();
+  return (await import('./viewSettings')).getView();
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('saved camera view', () => {
+  it('moves an untouched old default (52, no yaw, no zoom) to the new default', async () => {
+    storageWith({ yaw: 0, tilt: 52, zoom: 1, follow: 'robot', renderer: '3d' });
+    const v = await freshView();
+    expect(v.tilt).toBe(DEFAULT_VIEW.tilt);
+    expect(v.follow).toBe('robot');
+  });
+
+  it('keeps a tilt the player chose', async () => {
+    storageWith({ yaw: 0, tilt: 61, zoom: 1, follow: 'action', renderer: '3d' });
+    expect((await freshView()).tilt).toBe(61);
+  });
+
+  it('keeps 52 when the player also turned or zoomed the view', async () => {
+    storageWith({ yaw: 30, tilt: 52, zoom: 1, follow: 'action', renderer: '3d' });
+    expect((await freshView()).tilt).toBe(52);
+  });
+});

@@ -66,6 +66,16 @@ let focusPlayer: PlayerId | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
+/**
+ * Glow-up 2 (#7970) lowered the default camera from 52 to 42 degrees. Every
+ * write stores the whole view, so a player who only ever flipped Follow or the
+ * renderer has the OLD default saved as if they had chosen it. An exact,
+ * unrotated, unzoomed 52 is that untouched default: it moves to the new one.
+ */
+function untouchedOldDefault(v: Partial<ViewSettings>): boolean {
+  return v?.tilt === 52 && (v.yaw ?? 0) === 0 && (v.zoom ?? 1) === 1;
+}
+
 function read(): ViewSettings {
   try {
     if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS };
@@ -73,7 +83,7 @@ function read(): ViewSettings {
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<ViewSettings>;
     return {
-      ...clampView(parsed),
+      ...clampView(untouchedOldDefault(parsed) ? { ...parsed, ...DEFAULT_VIEW } : parsed),
       follow: FOLLOW_MODES.includes(parsed?.follow as FollowMode)
         ? (parsed.follow as FollowMode)
         : 'action',

@@ -89,9 +89,9 @@ describe('composeDistance', () => {
 });
 
 describe('cameraOffset', () => {
-  it('reproduces 3D-1 exactly at the default view', () => {
+  it('reproduces 3D-1 exactly at its 52 degree view', () => {
     const d = 14.25;
-    const o = cameraOffset(DEFAULT_VIEW.yaw, DEFAULT_VIEW.tilt, d);
+    const o = cameraOffset(DEFAULT_VIEW.yaw, 52, d);
     expect(o.x).toBeCloseTo(0, 12);
     expect(o.y).toBeCloseTo(Math.sin(ELEVATION_3D1) * d, 12);
     expect(o.z).toBeCloseTo(Math.cos(ELEVATION_3D1) * d, 12);
@@ -123,8 +123,8 @@ describe('cameraOffset', () => {
 });
 
 describe('boardHalfExtents', () => {
-  it('reproduces 3D-1s framing terms at the default view', () => {
-    const { halfW, halfH } = boardHalfExtents(12, 17, DEFAULT_VIEW.yaw, DEFAULT_VIEW.tilt);
+  it('reproduces 3D-1s framing terms at its 52 degree view', () => {
+    const { halfW, halfH } = boardHalfExtents(12, 17, DEFAULT_VIEW.yaw, 52);
     expect(halfW).toBeCloseTo(12 / 2, 12);
     expect(halfH).toBeCloseTo((17 * Math.sin(ELEVATION_3D1)) / 2, 12);
   });
