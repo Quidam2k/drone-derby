@@ -83,6 +83,19 @@ class Mats:
         self.GLASS = mat('glass', srgb('#0e1420'), metallic=0.6, rough=0.16, coat=1.0)
         self.LAMP = mat('lamp', srgb('#4cc9f0'), emit=srgb('#4cc9f0'), emit_strength=5.0)
         self.THRUST = mat('thrust', srgb('#ff7a3d'), emit=srgb('#ff7a3d'), emit_strength=7.0)
+        # Glow-up 2 R2 (#7970): the eyes get a material of their own, named, so
+        # robots.ts can blink them without dimming the headlamps too.
+        self.EYE = mat('eye', srgb('#bff4ff'), emit=srgb('#8eeaff'), emit_strength=6.0)
+
+
+def head(pivot, objects):
+    """The sensor head: the one part every chassis swivels while it idles.
+
+    ONE `anim_group` call for all four chassis, so the parity test reads a
+    single `anim_head` (robots.ts `ANIM_PARTS`). The pivot is the vertical axis
+    the head turns about -- robots.ts yaws it about local +Y (Blender +Z).
+    """
+    return anim_group('head', pivot, objects)
 
 
 # ------------------------------------------------------- chassis 0: tracked
@@ -130,9 +143,23 @@ def chassis0(M):
 
     box('lamp_housing', (0, 0.29, 0.55), (0.29, 0.155, 0.06), M.DARK)
     box('lamp', (0, 0.29, 0.588), (0.235, 0.105, 0.022), M.LAMP, bevel=0.006)
+    # Sensor bar on a turret ring, eyes on its top face (a board camera looks
+    # down), whip mast at its back corner: the head that swivels at idle.
+    cylinder('turret', (0, -0.08, 0.785), 0.10, 0.04, 'z', M.DARK, verts=20)
+    parts = [
+        box('sensor_bar', (0, -0.06, 0.835), (0.30, 0.13, 0.07), M.BODY, bevel=0.02, segments=3),
+        box('sensor_glass', (0, -0.002, 0.835), (0.25, 0.02, 0.045), M.GLASS, bevel=0.006),
+        cylinder('mast', (0.12, -0.10, 0.94), 0.010, 0.18, 'z', M.STEEL, verts=12),
+        cylinder('mast_tip', (0.12, -0.10, 1.035), 0.018, 0.018, 'z', M.THRUST, verts=12, bevel=0.004),
+    ]
     for side in (-1, 1):
-        cylinder('eye', (0.105 * side, -0.03, 0.779), 0.032, 0.012, 'z', M.LAMP)
-    cylinder('mast', (0.155, -0.225, 0.85), 0.010, 0.22, 'z', M.STEEL, verts=12)
+        parts.append(cylinder('eye', (0.07 * side, -0.035, 0.873), 0.032, 0.012, 'z', M.EYE))
+    head((0, -0.08, 0.80), parts)
+    # Side armour with bolt heads, so the hull is not one smooth slab.
+    for side in (-1, 1):
+        box('armour', (0.302 * side, -0.02, 0.30), (0.02, 0.52, 0.14), M.DARK, bevel=0.008)
+        for by in (-0.20, 0.0, 0.20):
+            cylinder('bolt', (0.315 * side, by, 0.30), 0.016, 0.012, 'x', M.STEEL, verts=10)
 
 
 # ------------------------------------------------------- chassis 1: hexapod
@@ -142,7 +169,9 @@ def chassis1(M):
     cylinder('pod', (0, 0, 0.44), 0.30, 0.26, 'z', M.BODY, verts=8, bevel=0.03)
     cylinder('collar', (0, 0, 0.585), 0.235, 0.07, 'z', M.DARK, verts=8)
     dome('cap', (0, 0, 0.60), (0.20, 0.20, 0.135), M.BODY)
-    cylinder('sensor_ring', (0, 0, 0.735), 0.105, 0.045, 'z', M.GLASS, verts=20)
+    sensor = [cylinder('sensor_ring', (0, 0, 0.735), 0.105, 0.045, 'z', M.GLASS, verts=20)]
+    for side in (-1, 1):
+        sensor.append(cylinder('eye', (0.05 * side, 0.06, 0.762), 0.026, 0.012, 'z', M.EYE))
 
     # Six legs: hip out to a raised knee, then down to a foot on the ground.
     #
@@ -187,9 +216,19 @@ def chassis1(M):
     # vertices one export, 268 the next). Chassis 0's `mast` is the same rod at
     # 12 sides and has always been byte-stable. See also `common.dome`, which
     # is an icosphere for the same class of reason.
+    # The antennas stand on the cap and turn with the sensor ring, so the head
+    # swivel reads from above as two whips sweeping round. Moved in from
+    # x=0.115, y=-0.20 so they root on the cap rather than in mid-air.
     for side in (-1, 1):
-        cylinder('antenna', (0.115 * side, -0.20, 0.80), 0.009, 0.24, 'z', M.STEEL,
-                 verts=12, bevel=0.003)
+        sensor.append(cylinder('antenna', (0.07 * side, -0.07, 0.83), 0.009, 0.24, 'z', M.STEEL,
+                               verts=12, bevel=0.003))
+        sensor.append(cylinder('antenna_tip', (0.07 * side, -0.07, 0.955), 0.017, 0.017, 'z',
+                               M.THRUST, verts=12, bevel=0.004))
+    head((0, 0, 0.735), sensor)
+    # Hip caps where each thigh meets the pod.
+    for side in (-1, 1):
+        for ly in (0.24, 0.0, -0.24):
+            cylinder('hip_cap', (0.25 * side, ly, 0.42), 0.05, 0.04, 'x', M.STEEL, verts=12)
 
 
 # ---------------------------------------------------- chassis 2: hovercraft
@@ -222,6 +261,17 @@ def chassis2(M):
     box('lightbar', (0, 0.395, 0.445), (0.22, 0.10, 0.03), M.LAMP, bevel=0.01)
     for side in (-1, 1):
         box('strake', (0.285 * side, -0.02, 0.365), (0.08, 0.34, 0.045), M.STEEL, bevel=0.018)
+        # Intake grilles along the flanks.
+        for i in range(3):
+            box('grille', (0.30 * side, -0.10 + i * 0.06, 0.40), (0.05, 0.022, 0.012), M.DARK)
+    # Scanner dish on a stalk behind the canopy: the hovercraft's head.
+    cylinder('stalk_base', (0, -0.22, 0.43), 0.06, 0.05, 'z', M.DARK, verts=16)
+    dish = dome('dish', (0, -0.20, 0.56), (0.11, 0.035, 0.09), M.STEEL)
+    head((0, -0.22, 0.45), [
+        cylinder('stalk', (0, -0.22, 0.50), 0.016, 0.12, 'z', M.STEEL, verts=12),
+        dish,
+        cylinder('eye', (0, -0.164, 0.565), 0.028, 0.012, 'y', M.EYE, verts=16),
+    ])
 
 
 # ---------------------------------------------------- chassis 3: quad buggy
@@ -276,6 +326,16 @@ def chassis3(M):
     # alone are nearly edge-on to a board camera and vanish at tile size.
     box('nosebar', (0, 0.395, 0.325), (0.215, 0.085, 0.032), M.LAMP, bevel=0.01)
     box('rollbar_pad', (0, -0.135, 0.635), (0.20, 0.05, 0.045), M.DARK, bevel=0.014)
+    # Camera pod on a swivel on the roll bar, eyes on its top face.
+    cylinder('swivel', (0, -0.135, 0.665), 0.04, 0.03, 'z', M.STEEL, verts=14)
+    pod = [box('cam_pod', (0, -0.115, 0.71), (0.17, 0.10, 0.065), M.BODY, bevel=0.018, segments=3)]
+    for side in (-1, 1):
+        pod.append(cylinder('eye', (0.045 * side, -0.09, 0.745), 0.024, 0.012, 'z', M.EYE))
+    head((0, -0.135, 0.68), pod)
+    # Exhaust stacks behind the seat.
+    for side in (-1, 1):
+        cylinder('exhaust', (0.10 * side, -0.30, 0.36), 0.026, 0.14, 'z', M.STEEL, verts=12)
+        cylinder('exhaust_glow', (0.10 * side, -0.30, 0.432), 0.018, 0.008, 'z', M.THRUST, verts=12, bevel=0.002)
 
 
 CHASSIS = [chassis0, chassis1, chassis2, chassis3]

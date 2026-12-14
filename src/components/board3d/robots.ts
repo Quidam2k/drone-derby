@@ -32,10 +32,13 @@ import type { Direction, Position } from '../../engine';
 import { DIR_YAW } from './boardMesh';
 import { clamp01, DIR_STEP, edgeFall, pitFall, vecToDir } from './effectMath';
 import {
+  blinkLevel,
   bodyHop,
   gait,
   gaitPhase,
   hoverPose,
+  idleBob,
+  idleHeadYaw,
   motionEnvelope,
   thrustGlow,
   treadOffset,
@@ -65,6 +68,8 @@ export const ANIM_PARTS = [
   'anim_wheel_1',
   'anim_wheel_2',
   'anim_wheel_3',
+  // Glow-up 2 R2 (#7970): every chassis's sensor head, swivelled at idle.
+  'anim_head',
 ] as const;
 
 const ANIM_PREFIX = 'anim_';
@@ -225,6 +230,10 @@ const SPEED_TAU = 0.08;
  * At 0.01 tiles/s the tail is ~0.4s and nothing on screen is moving.
  */
 const SPEED_EPS = 0.01;
+/** Seconds for the idle life to fade in or out (~63%). */
+const IDLE_TAU = 0.35;
+/** Idle amplitude below which it counts as off and snaps to exactly zero. */
+const IDLE_EPS = 0.002;
 
 /** A finite number above zero: what a gait extra from a .glb must be to be used. */
 function positive(v: unknown): v is number {
@@ -271,6 +280,20 @@ export class RobotRig {
   private gaitLift = GAIT_LIFT;
   private gaitHop = 0;
   private readonly wheels: AnimPart[] = [];
+  /** The sensor head the idle look-around swivels, if this .glb has one. */
+  private head: AnimPart | null = null;
+  /** The `eye` materials, for the idle blink. */
+  private readonly eyes: { material: THREE.MeshStandardMaterial; intensity: number }[] = [];
+  /** Whether the scene wants idle life (its loop is awake anyway). */
+  private idle = false;
+  /** Eased 0..1 strength of the idle life; exactly 0 when off and settled. */
+  private idleAmp = 0;
+  /** Seconds of idle clock. */
+  private idleT = 0;
+  /** The body bob last applied, so it can be swapped rather than accumulated. */
+  private idleLift = 0;
+  /** Staggers the seats so the robots never look round in step. */
+  private readonly seed: number;
   /** The nozzle materials, by their Blender name, for the speed pulse. */
   private readonly thrusters: { material: THREE.MeshStandardMaterial; intensity: number }[] = [];
   /**
@@ -321,6 +344,7 @@ export class RobotRig {
 
   constructor(chassis: THREE.Group | null, seat: number, ghost = false) {
     const source = chassis ?? placeholder(seat);
+    this.seed = seat * 1.37;
     this.object = new THREE.Group();
     this.body = source.clone(true);
     this.object.add(this.body);
@@ -350,6 +374,9 @@ export class RobotRig {
         if (material.name === 'thrust') {
           this.thrusters.push({ material, intensity: material.emissiveIntensity });
         }
+        if (material.name === 'eye') {
+          this.eyes.push({ material, intensity: material.emissiveIntensity });
+        }
       }
       this.fades.push({
         material,
@@ -373,6 +400,7 @@ export class RobotRig {
         if (positive(u.gait_lift)) this.gaitLift = u.gait_lift;
         if (positive(u.gait_hop)) this.gaitHop = u.gait_hop;
       } else if (name.startsWith('anim_wheel')) this.wheels.push(part);
+      else if (name === 'anim_head') this.head = part;
     }
     this.hovers =
       this.thrusters.length > 0 &&
@@ -390,6 +418,17 @@ export class RobotRig {
     if (still === this.still) return;
     this.still = still;
     if (still) this.restPose();
+  }
+
+  /**
+   * Idle life on or off: the head look-around, the blink and the breathing bob.
+   * scene.ts turns it on only while its render loop is awake regardless
+   * (scrolling belts, or the couch TV), because unlike the gait its clock is
+   * wall time — on a sleeping board it would hold the loop open forever. Off
+   * fades it out rather than popping the head back.
+   */
+  setIdle(on: boolean): void {
+    this.idle = on;
   }
 
   setTarget(pos: Position, facing: Direction): void {
@@ -445,6 +484,7 @@ export class RobotRig {
       ...this.treads,
       ...this.tripods.map((t) => t.part),
       ...this.wheels,
+      ...(this.head ? [this.head] : []),
     ];
     return parts.map((p) => ({
       name: p.node.name,
@@ -611,7 +651,40 @@ export class RobotRig {
     this.applyTransform();
     // After applyTransform: the hovercraft's bob writes body-local values that
     // the transform above would otherwise clear.
-    return this.stepAnim(dt, this.pos.x - fromX, this.pos.z - fromZ) || moving;
+    moving = this.stepAnim(dt, this.pos.x - fromX, this.pos.z - fromZ) || moving;
+    return this.stepIdle(dt) || moving;
+  }
+
+  /**
+   * The idle life. Returns true only while it is FADING OUT, so a board that
+   * turns idle off settles cleanly; a running idle does not count as moving
+   * (scene.ts keeps its loop awake for the reasons it turned idle on).
+   */
+  private stepIdle(dt: number): boolean {
+    const want =
+      this.idle && !this.still && !this.poweredDown && !this.death && this.dropT < 0
+        ? 1 - motionEnvelope(this.speed)
+        : 0;
+    if (want === 0 && this.idleAmp === 0) return false;
+    this.idleAmp += (want - this.idleAmp) * (1 - Math.exp(-dt / IDLE_TAU));
+    if (want === 0 && this.idleAmp < IDLE_EPS) this.idleAmp = 0;
+    this.idleT += dt;
+    const a = this.idleAmp;
+
+    if (this.head) this.head.node.rotation.y = a * idleHeadYaw(this.idleT, this.seed);
+    const lift = a * idleBob(this.idleT, this.seed, this.hovers);
+    // The hover bob and the bounding gait write the body's height outright each
+    // frame (stepAnim, just before this), so there the idle lift goes on top;
+    // otherwise swap last frame's lift for this one's.
+    const motionOwnsY = this.hovers || (this.tripods.length > 0 && this.gaitHop > 0);
+    this.body.position.y += lift - (motionOwnsY ? 0 : this.idleLift);
+    this.idleLift = lift;
+    // stepFlash owns the emissives during a hit; asleep, the eyes are dark.
+    if (this.flash <= 0 && !this.poweredDown) {
+      const level = a > 0.5 ? blinkLevel(this.idleT, this.seed) : 1;
+      for (const e of this.eyes) e.material.emissiveIntensity = e.intensity * level;
+    }
+    return want === 0 && this.idleAmp > 0;
   }
 
   /**
@@ -691,7 +764,13 @@ export class RobotRig {
     }
     this.body.position.set(0, 0, 0);
     this.body.rotation.set(0, 0, 0);
+    if (this.head) this.head.node.rotation.set(0, 0, 0);
+    this.idleAmp = 0;
+    this.idleLift = 0;
     if (this.flash <= 0) {
+      for (const e of this.eyes) {
+        e.material.emissiveIntensity = this.poweredDown ? 0 : e.intensity;
+      }
       for (const t of this.thrusters) {
         t.material.emissiveIntensity = this.poweredDown ? 0 : t.intensity;
       }

@@ -754,6 +754,13 @@ export async function createBoardScene(
   let elapsed = 0;
   let disposed = false;
   const belts = () => meshes.animated && !prefersReducedMotion();
+  // Glow-up 2 R2 (#7970): the couch TV is a show piece on a mains-powered box,
+  // so its loop stays awake for the robots' idle life even on a beltless board.
+  const tvMode =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
+  const tvIdle = () => tvMode && !prefersReducedMotion();
+  /** Robots idle (look round, blink, breathe) only while the loop is awake anyway. */
+  const idleLife = () => belts() || tvIdle();
 
   /** The beam's opening punch: fat and bright, then its steady width. */
   function stepBeam(dt: number): boolean {
@@ -899,7 +906,7 @@ export async function createBoardScene(
     renderer.render(scene, director.camera);
     reportAnchors();
 
-    if (moving || belts()) raf = requestAnimationFrame(frame);
+    if (moving || belts() || tvIdle()) raf = requestAnimationFrame(frame);
     else {
       raf = 0;
       settled = true;
@@ -1080,6 +1087,7 @@ export async function createBoardScene(
       rig.setPoweredDown(r.poweredDown === true);
       // Treads, gait, wheels and the hover bob, or their rest poses.
       rig.setStill(still);
+      rig.setIdle(idleLife());
     });
 
     const marks = next.ghosts?.marks ?? [];

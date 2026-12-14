@@ -142,3 +142,50 @@ export function thrustGlow(speed: number, elapsed: number, base: number): number
   if (u <= 0 || !Number.isFinite(elapsed)) return base;
   return base * (1 + u * (0.7 + 0.3 * Math.sin(2 * Math.PI * FLICKER_HZ * elapsed)));
 }
+
+// ------------------------------------------------------------------ idle life
+// Glow-up 2 R2 (#7970): a robot waiting for its turn is not a statue. Its
+// sensor head looks around, its eyes blink, and the chassis breathes on its
+// suspension (the hovercraft floats). Unlike everything above, the clock here
+// IS time, so the rig only runs it while the scene's loop is awake anyway
+// (scrolling belts, or the couch TV) — see `RobotRig.setIdle` — and never under
+// reduced motion. `seed` staggers the seats so six robots never move in step.
+
+/** Radians the head sweeps either side of dead ahead, at most. */
+export const HEAD_SWEEP = 0.55;
+
+/**
+ * Where the sensor head points, in radians of yaw off the chassis's facing.
+ * Two incommensurate slow sines: a scan that never visibly repeats and never
+ * exceeds `HEAD_SWEEP`.
+ */
+export function idleHeadYaw(t: number, seed: number): number {
+  if (!Number.isFinite(t)) return 0;
+  return (
+    0.4 * Math.sin(2 * Math.PI * 0.11 * t + seed) +
+    0.15 * Math.sin(2 * Math.PI * 0.29 * t + 1.7 * seed)
+  );
+}
+
+/** Tiles of breathing bob: a grounded chassis settles on its springs, a hovercraft floats. */
+export function idleBob(t: number, seed: number, hovers: boolean): number {
+  if (!Number.isFinite(t)) return 0;
+  return hovers
+    ? 0.022 * (1 + Math.sin(2 * Math.PI * 0.55 * t + seed)) // never below rest: it can't sink into the deck
+    : 0.006 * Math.sin(2 * Math.PI * 0.35 * t + seed);
+}
+
+/** Seconds between blinks, and how long one lasts. */
+const BLINK_PERIOD = 3.7;
+const BLINK_SECONDS = 0.16;
+
+/**
+ * Eye brightness as a fraction of its modelled glow: 1 with the eyes open,
+ * dipping to 0.05 for a brief blink every few seconds.
+ */
+export function blinkLevel(t: number, seed: number): number {
+  if (!Number.isFinite(t)) return 1;
+  const u = (((t + seed * 0.83) % BLINK_PERIOD) + BLINK_PERIOD) % BLINK_PERIOD;
+  if (u >= BLINK_SECONDS) return 1;
+  return 1 - 0.95 * Math.sin((Math.PI * u) / BLINK_SECONDS);
+}
