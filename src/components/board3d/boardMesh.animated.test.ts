@@ -83,6 +83,14 @@ describe('boardMesh — event-driven elements never wake the render loop', () =>
     meshes.dispose();
   });
 
+  it('leaves a board with only checkpoint flags asleep (#7970)', () => {
+    const tiles = grid(3, 3);
+    tiles[1][1] = { kind: 'checkpoint', n: 1 };
+    const meshes = buildBoard(board(tiles));
+    expect(meshes.animated).toBe(false);
+    meshes.dispose();
+  });
+
   it('leaves a bare floor board asleep', () => {
     const meshes = buildBoard(board(grid(2, 2)));
     expect(meshes.animated).toBe(false);

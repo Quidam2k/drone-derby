@@ -47,7 +47,7 @@
 import * as THREE from 'three';
 import type { BoardDef, Position } from '../../engine';
 import { easeTau, MIN_RADIUS, type Shot } from './directorMath';
-import { ORBIT_SECONDS, flyoverOffset, FLYOVER_SECONDS, fovWiden, orbitYaw, tvSway } from './flourishMath';
+import { ORBIT_SECONDS, flyoverOffset, FLYOVER_SECONDS, fovWiden, orbitYaw, SWAY_DEG, tvSway } from './flourishMath';
 import {
   boardHalfExtents,
   cameraOffset,
@@ -351,13 +351,15 @@ export class CameraDirector {
   private wholeBoardDistance(): number {
     // Orbiting turns the board's diagonal toward the camera and tilting
     // foreshortens its depth, so both half-extents follow the live view.
-    const { halfW, halfH } = boardHalfExtents(
-      this.board.width,
-      this.board.height,
-      this.view.yaw,
-      this.view.tilt,
-    );
-    return this.fit(halfW, halfH + RIM);
+    const at = (yaw: number) => {
+      const { halfW, halfH } = boardHalfExtents(this.board.width, this.board.height, yaw, this.view.tilt);
+      return this.fit(halfW, halfH + RIM);
+    };
+    // The TV sway (#7970) turns the board up to SWAY_DEG either way; frame for
+    // the worst of the swing, a constant, so corners never clip at a peak and
+    // the camera doesn't breathe in and out with it.
+    if (!this.swayOn) return at(this.view.yaw);
+    return Math.max(at(this.view.yaw), at(this.view.yaw + SWAY_DEG), at(this.view.yaw - SWAY_DEG));
   }
 
   /** What the director wants, before the player's zoom. */

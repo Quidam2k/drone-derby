@@ -157,9 +157,12 @@ def chassis0(M):
     head((0, -0.08, 0.80), parts)
     # Side armour with bolt heads, so the hull is not one smooth slab.
     for side in (-1, 1):
-        box('armour', (0.302 * side, -0.02, 0.30), (0.02, 0.52, 0.14), M.DARK, bevel=0.008)
+        # On the hull flank ABOVE the tread band (pod tops out at 0.32, ribs at
+        # 0.3425); the hull's half-width is ~0.26 at z 0.39, so it sits flush.
+        box('armour', (0.265 * side, -0.02, 0.39), (0.014, 0.52, 0.09), M.DARK, bevel=0.005)
         for by in (-0.20, 0.0, 0.20):
-            cylinder('bolt', (0.315 * side, by, 0.30), 0.016, 0.012, 'x', M.STEEL, verts=10)
+            cylinder('bolt', (0.274 * side, by, 0.39), 0.014, 0.008, 'x', M.STEEL, verts=10,
+                     bevel=0.002)
 
 
 # ------------------------------------------------------- chassis 1: hexapod
@@ -194,6 +197,10 @@ def chassis1(M):
                 box('foot', (foot[0], foot[1], 0.022), (0.10, 0.13, 0.045), M.RUBBER, bevel=0.018),
             ]
             tripods['a' if (i + (0 if side < 0 else 1)) % 2 == 0 else 'b'] += leg
+            # A hip cap at the thigh root, in the leg's own tripod so it walks
+            # with it (#7970). Just outside the pod's flat (r cos 22.5 = 0.277).
+            tripods['a' if (i + (0 if side < 0 else 1)) % 2 == 0 else 'b'].append(
+                cylinder('hip_cap', (0.285 * side, ly, 0.42), 0.05, 0.03, 'x', M.STEEL, verts=12))
     anim_group('tripod_a', (0, 0, 0.42), tripods['a'])
     anim_group('tripod_b', (0, 0, 0.42), tripods['b'])
 
@@ -225,10 +232,6 @@ def chassis1(M):
         sensor.append(cylinder('antenna_tip', (0.07 * side, -0.07, 0.955), 0.017, 0.017, 'z',
                                M.THRUST, verts=12, bevel=0.004))
     head((0, 0, 0.735), sensor)
-    # Hip caps where each thigh meets the pod.
-    for side in (-1, 1):
-        for ly in (0.24, 0.0, -0.24):
-            cylinder('hip_cap', (0.25 * side, ly, 0.42), 0.05, 0.04, 'x', M.STEEL, verts=12)
 
 
 # ---------------------------------------------------- chassis 2: hovercraft
@@ -263,9 +266,11 @@ def chassis2(M):
         box('strake', (0.285 * side, -0.02, 0.365), (0.08, 0.34, 0.045), M.STEEL, bevel=0.018)
         # Intake grilles along the flanks.
         for i in range(3):
-            box('grille', (0.30 * side, -0.10 + i * 0.06, 0.40), (0.05, 0.022, 0.012), M.DARK)
+            box('grille', (0.30 * side, -0.10 + i * 0.06, 0.40), (0.05, 0.022, 0.012), M.DARK,
+                bevel=0.003, segments=1)
     # Scanner dish on a stalk behind the canopy: the hovercraft's head.
-    cylinder('stalk_base', (0, -0.22, 0.43), 0.06, 0.05, 'z', M.DARK, verts=16)
+    # Tall enough to root in the hull top (z 0.375) behind the collar.
+    cylinder('stalk_base', (0, -0.22, 0.41), 0.06, 0.09, 'z', M.DARK, verts=16)
     dish = dome('dish', (0, -0.20, 0.56), (0.11, 0.035, 0.09), M.STEEL)
     head((0, -0.22, 0.45), [
         cylinder('stalk', (0, -0.22, 0.50), 0.016, 0.12, 'z', M.STEEL, verts=12),

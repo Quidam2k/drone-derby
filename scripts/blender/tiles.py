@@ -497,7 +497,8 @@ def wall_barrier():
     for x in (-0.42, 0.0, 0.42):
         part(box('wall_post', (x, -0.02, -0.005), (0.075, 0.075, 0.33), PBR,
                  bevel=0.012, segments=2), C.STEEL_DARK)
-        part(box('wall_reflector', (x, 0.019, 0.135), (0.045, 0.006, 0.03), PBR,
+        # On the post's open back face: the front is behind the beams (#7970 review).
+        part(box('wall_reflector', (x, -0.061, 0.135), (0.045, 0.006, 0.03), PBR,
                  bevel=0.003, segments=1), C.CHECK_W)
     for z in (0.025, 0.115):
         part(box('wall_beam', (0, 0.035, z), (0.97, 0.07, 0.075), PBR, bevel=0.022, segments=3),
@@ -841,8 +842,10 @@ def flag_pole():
          C.STEEL_DARK)
     part(cylinder('pole_shaft', (0, 0, 0.39), 0.016, 0.76, 'z', PBR, verts=10, bevel=0.003),
          C.STEEL)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.032, segments=12, ring_count=8,
-                                         location=(0, 0, 0.785))
+    # Ico, not UV: UV-sphere triangulation is what broke byte-stable exports
+    # (see common.dome).
+    bpy.ops.mesh.primitive_ico_sphere_add(radius=0.032, subdivisions=2,
+                                          location=(0, 0, 0.785))
     ball = bpy.context.active_object
     ball.name = 'pole_ball'
     ball.data.materials.append(PBR)
@@ -882,7 +885,9 @@ def conveyor_curve_led():
         w = 2 * r * math.sin(math.radians(90 / segs / 2)) + 0.004
         for k in range(segs):
             a = math.radians(180 + (k + 0.5) * 90 / segs)
-            led = box('curve_led', (0, 0, 0.058), (0.032, w, 0.008), GLOW, bevel=0.002, segments=1)
+            # Baked at the origin: `box` bakes its centre, and `location` below
+            # already lifts it to the lip (#7970 review: it sat at twice the height).
+            led = box('curve_led', (0, 0, 0), (0.032, w, 0.008), GLOW, bevel=0.002, segments=1)
             led.location = (cx + r * math.cos(a), cy + r * math.sin(a), 0.058)
             led.rotation_euler = (0, 0, a)
             part(led, C.GLOW)

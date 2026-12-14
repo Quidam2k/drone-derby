@@ -483,6 +483,18 @@ export async function createBoardScene(
   }
   aimLights();
 
+  /**
+   * The opening flyover (#7970 R4b), once per board per page. Called after the
+   * init `director.snap()` (which would otherwise cancel it before the first
+   * frame) and after an in-scene board switch.
+   */
+  function flyIfNew(): void {
+    if (prefersReducedMotion() || flownBoards.has(board.name)) return;
+    flownBoards.add(board.name);
+    director.introFlyover();
+    requestFrame();
+  }
+
   function rebuildBoard(next: BoardDef): void {
     // The checkpoint flare borrows the board's own ring geometry, which is about
     // to be disposed — and the flame flare holds an instance index into a mesh
@@ -909,7 +921,8 @@ export async function createBoardScene(
     moving = stepFlame(dt, prefersReducedMotion()) || moving;
     moving = stepElements(dt) || moving;
     moving = phaseMarks.step(dt) || moving;
-    if (belts()) meshes.tick(elapsed);
+    // Flags ride the same tick, so on the TV they wave even on a beltless board.
+    if (belts() || tvIdle()) meshes.tick(elapsed);
 
     renderer.render(scene, director.camera);
     reportAnchors();
@@ -1085,12 +1098,11 @@ export async function createBoardScene(
 
   function update(next: BoardSceneInput): void {
     current = next;
-    if (next.board !== board) rebuildBoard(next.board);
-    const still = prefersReducedMotion();
-    if (!still && !flownBoards.has(board.name)) {
-      flownBoards.add(board.name);
-      director.introFlyover();
+    if (next.board !== board) {
+      rebuildBoard(next.board);
+      flyIfNew();
     }
+    const still = prefersReducedMotion();
     director.setSway(tvIdle());
 
     next.visual.robots.forEach((r, seat) => {
@@ -1185,6 +1197,7 @@ export async function createBoardScene(
   update(first);
   resize();
   director.snap();
+  flyIfNew();
 
   // Tooltip picking (#16450): a ray from the camera onto the deck plane.
   const deckPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

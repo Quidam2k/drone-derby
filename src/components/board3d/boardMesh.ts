@@ -1351,9 +1351,11 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
 
   return {
     group,
-    // Flags wave too (#7970): every builtin board already has belts, so this
-    // keeps no board awake that wasn't; see the note on `animated`.
-    animated: chevMeshes.length > 0 || swirls.length > 0 || flagCloths.count > 0,
+    // Flags deliberately NOT here (#7970 review): every board has checkpoints,
+    // so a waving flag in `animated` would keep every beltless board awake
+    // forever. They wave whenever the loop ticks for another reason (belts,
+    // the couch TV) and hang still otherwise, as under reduced motion.
+    animated: chevMeshes.length > 0 || swirls.length > 0,
     tick,
     flameAt(x, y, scale) {
       const i = flameIndex.get(`${x},${y}`);

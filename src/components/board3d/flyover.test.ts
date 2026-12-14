@@ -81,6 +81,11 @@ describe('CameraDirector TV sway', () => {
     const d = settledDirector();
     const rest = d.camera.position.clone();
     d.setSway(true);
+    // Switching it on eases the pull-back out once (framing for the swing);
+    // after that the drift itself never counts as motion.
+    let ease = 0;
+    while (d.step(FRAME) && ease < 600) ease++;
+    expect(ease).toBeLessThan(600);
     let moved = 0;
     for (let i = 0; i < 60 * 12; i++) {
       expect(d.step(FRAME)).toBe(false);
@@ -88,8 +93,19 @@ describe('CameraDirector TV sway', () => {
     }
     expect(moved).toBeGreaterThan(0.5);
     d.setSway(false);
-    d.step(FRAME);
+    for (let i = 0; i < 600 && d.step(FRAME); i++);
     expect(d.camera.position.distanceTo(rest)).toBeLessThan(1e-9);
+  });
+
+  it('frames for the whole swing, so the pull-back is wider with it on (#7970 review)', () => {
+    const off = settledDirector();
+    const on = settledDirector();
+    on.setSway(true);
+    for (let i = 0; i < 600; i++) on.step(FRAME);
+    const target = { x: 6, y: 0, z: 6 };
+    const dist = (d: CameraDirector) =>
+      Math.hypot(d.camera.position.x - target.x, d.camera.position.y - target.y, d.camera.position.z - target.z);
+    expect(dist(on)).toBeGreaterThan(dist(off) * 1.01);
   });
 
   it('is refused under reduced motion', () => {
