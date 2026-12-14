@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { addGroundShadow } from './stage';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { detectQuality, QUALITY } from './quality';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
 import { logFlowEvent } from '../../services/telemetry';
@@ -361,7 +362,11 @@ export async function createBoardScene(
   const groundShadow = addGroundShadow(scene);
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
+  const quality = detectQuality();
+  const tier = QUALITY[quality];
+  key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
+  key.shadow.radius = tier.shadowRadius;
   key.shadow.bias = -0.0015;
   key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
@@ -453,7 +458,8 @@ export async function createBoardScene(
     const cx = board.width / 2;
     const cz = board.height / 2;
     key.target.position.set(cx, 0, cz);
-    key.position.set(cx - span * 0.6, span * 1.15, cz + span * 0.5);
+    // #7970: lower than the old 1.15 so pieces throw readable shadows.
+    key.position.set(cx - span * 0.6, span * 0.78, cz + span * 0.5);
     const half = span * 0.75;
     const cam = key.shadow.camera;
     cam.left = -half;
@@ -631,8 +637,15 @@ export async function createBoardScene(
         if (fixed) effects.repair(cellCentre(fixed.pos, tmpPos));
         break;
       }
+      case 'robot-moved':
+        // #7970: dust off a driven step (a push gets the pusher's own beat).
+        if (!still && !e.pushed) {
+          effects.kick(cellCentre(e.from, tmpPos), { x: Math.sign(e.to.x - e.from.x), z: Math.sign(e.to.y - e.from.y) });
+        }
+        break;
       case 'robot-blocked':
         effects.bump(cellCentre(e.at, tmpPos), DIR_STEP[e.dir]);
+        if (!still) effects.sparks(cellCentre(e.at, tmpPos), DIR_STEP[e.dir]);
         rigs.get(e.player)?.recoil(e.dir, still);
         break;
       case 'pusher-fired':

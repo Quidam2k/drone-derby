@@ -495,6 +495,45 @@ export class EffectField {
     });
   }
 
+  /**
+   * Glow-up 2 (#7970): a step's kick-up. Two soft puffs left behind the
+   * chassis at deck height, drifting back and up, so a drive across the deck
+   * leaves a trail instead of gliding.
+   */
+  kick(at: THREE.Vector3, dir: { x: number; z: number }): void {
+    for (const side of [-1, 1]) {
+      this.start(this.take(this.puffs), {
+        at: new THREE.Vector3(at.x - dir.x * 0.3 + dir.z * side * 0.2, 0.08, at.z - dir.z * 0.3 - dir.x * side * 0.2),
+        life: 0.42,
+        r0: 0.12,
+        r1: 0.38,
+        color: COLOR.smoke,
+        peak: 0.32,
+        spin: side * 0.9,
+        drift: new THREE.Vector3(-dir.x * 0.25, 0.16, -dir.z * 0.25),
+      });
+    }
+  }
+
+  /**
+   * Glow-up 2 (#7970): sparks off a wall slam, three hot flecks thrown back
+   * from the point of contact on top of `bump`'s ring.
+   */
+  sparks(at: THREE.Vector3, dir: { x: number; z: number }): void {
+    for (let i = 0; i < 3; i++) {
+      const spread = (i - 1) * 0.35;
+      this.start(this.take(this.puffs), {
+        at: new THREE.Vector3(at.x + dir.x * 0.42, 0.22, at.z + dir.z * 0.42),
+        life: 0.26 + i * 0.04,
+        r0: 0.1,
+        r1: 0.04,
+        color: COLOR.ember,
+        flash: true,
+        drift: new THREE.Vector3(-dir.x * 0.4 + dir.z * spread, 0.3 + i * 0.08, -dir.z * 0.4 - dir.x * spread),
+      });
+    }
+  }
+
   /** Respawn touchdown: a ring of dust kicked out from under the chassis. */
   land(at: THREE.Vector3): void {
     this.start(this.take(this.rings), {

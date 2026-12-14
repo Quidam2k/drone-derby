@@ -171,6 +171,29 @@ function labelTexture(text: string, color: string): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * Glow-up 2 (#7970): a soft radial falloff for the fake-glow halos. Bloom was
+ * measured and rejected in Phase 48; an additive halo on the few things that
+ * emit light gets the read for a handful of quads.
+ */
+function haloTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** A flat chevron band pointing north, lying in the XZ plane. */
 function chevronGeometry(): THREE.BufferGeometry {
   const w = 0.3;
@@ -303,6 +326,31 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     materials.push(m);
     return m;
   }
+  /** Seconds, written by tick(); the flag shader reads it. */
+  const flagTime = { value: 0 };
+  /**
+   * Glow-up 2 (#7970): the flag flies. A clone of the cloth's material whose
+   * vertex shader bends each vertex by how far it is from the pole (local +X),
+   * so the hoist stays put and the fly end ripples. Only tick() moves it, and
+   * scene.ts does not tick under reduced motion: the flag then hangs still.
+   */
+  function wavingCloth(base: THREE.Material): THREE.Material {
+    const m = mat(base.clone());
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uFlagTime = flagTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uFlagTime;')
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          float flagX = max(transformed.x, 0.0);
+          transformed.z += sin(flagX * 16.0 - uFlagTime * 5.0) * flagX * 0.2;
+          transformed.y += sin(flagX * 8.0 - uFlagTime * 3.1) * flagX * 0.04;`,
+        );
+    };
+    m.customProgramCacheKey = () => 'dd-flag-wave';
+    return m;
+  }
   function add(mesh: THREE.Object3D | null): void {
     if (mesh) group.add(mesh);
   }
@@ -345,6 +393,9 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     { disc: number; teethStart: number; teeth: number; centre: THREE.Vector3 }
   >();
   const flagPoles = new Batch();
+  /** Flat additive halos on the deck: green under checkpoints, red under laser muzzles. */
+  const checkHalos = new Batch();
+  const laserHalos = new Batch();
   const flagCloths = new Batch();
   const beltLeds = new Batch();
   const curveLeds = new Batch();
@@ -435,6 +486,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
    * (drawn in front of it from the default camera) is never hidden.
    */
   function addFlag(x: number, y: number) {
+    checkHalos.add({ pos: centre(x, y, 0.03), scale: new THREE.Vector3(1.25, 1, 1.25) });
     const foot = new THREE.Vector3(x + 0.15, 0.025, y + 0.15);
     flagPoles.add({ pos: foot, scale: FLAG_SCALE });
     flagCloths.add({ pos: foot, scale: FLAG_SCALE });
@@ -702,6 +754,10 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     // Placed by the same function scene.ts starts the beam from, so the two
     // cannot disagree about where the muzzle is.
     emitterLenses.add({ pos: laserMuzzle(l), yaw: DIR_YAW[l.facing] });
+    laserHalos.add({
+      pos: laserMuzzle(l).setY(0.03).addScaledVector(DIR_VEC[l.facing], 0.12),
+      scale: new THREE.Vector3(0.7, 1, 0.7),
+    });
   }
 
   for (const p of board.pushers ?? []) {
@@ -994,6 +1050,31 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   add(pusherOddMesh);
   add(pusherEvenMesh);
 
+  if (checkHalos.count || laserHalos.count) {
+    const halo = geom(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+    const map = haloTexture();
+    // dispose() below frees each material's map, so the shared texture goes too.
+    const haloMat = (color: number, opacity: number) =>
+      mat(
+        new THREE.MeshBasicMaterial({
+          color,
+          map,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+    for (const [batch, color, opacity] of [
+      [checkHalos, C.checkpointLit, 0.38],
+      [laserHalos, C.danger, 0.55],
+    ] as const) {
+      const mesh = batch.build(halo, haloMat(color, opacity));
+      if (mesh) mesh.renderOrder = 1;
+      add(mesh);
+    }
+  }
+
   // Glow-up 2 (#7970). Unlit materials for the two light pieces, so the
   // per-instance tint IS the glow (an emissive colour ignores instance tints).
   const glowMat = mat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -1021,7 +1102,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   add(
     flagCloths.build(
       pieceGeom(kit?.flag_cloth, () => new THREE.BoxGeometry(0.31, 0.21, 0.008).translate(0.175, 0.655, 0)),
-      kit?.flag_cloth?.material ?? mat(new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.7 })),
+      wavingCloth(kit?.flag_cloth?.material ?? new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.7 })),
       { cast: true },
     ),
   );
@@ -1247,6 +1328,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
 
   function tick(elapsed: number): void {
     tickPortals(elapsed);
+    flagTime.value = elapsed;
     for (const { mesh, items } of chevMeshes) {
       items.forEach((c, i) => {
         // Chevrons cycle within their own tile; neighbours share the phase, so
@@ -1269,7 +1351,9 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
 
   return {
     group,
-    animated: chevMeshes.length > 0 || swirls.length > 0,
+    // Flags wave too (#7970): every builtin board already has belts, so this
+    // keeps no board awake that wasn't; see the note on `animated`.
+    animated: chevMeshes.length > 0 || swirls.length > 0 || flagCloths.count > 0,
     tick,
     flameAt(x, y, scale) {
       const i = flameIndex.get(`${x},${y}`);

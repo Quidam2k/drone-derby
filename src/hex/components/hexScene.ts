@@ -12,6 +12,7 @@
 // Render-on-demand: the rAF loop runs only while something is moving.
 
 import * as THREE from 'three';
+import { detectQuality, QUALITY } from '../../components/board3d/quality';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
@@ -669,7 +670,10 @@ export async function createHexScene(
   const groundShadow = addGroundShadow(scene, 0.28);
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  // #7970: the shared quality tier, as the classic scene uses it.
+  const tier = QUALITY[detectQuality()];
+  key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
+  key.shadow.radius = tier.shadowRadius;
   key.shadow.bias = -0.0015;
   key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
