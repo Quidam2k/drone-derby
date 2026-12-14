@@ -79,3 +79,51 @@ export function fovWiden(travel: number): number {
   if (!Number.isFinite(travel) || travel <= 0) return 0;
   return FOV_WIDEN_DEG * Math.min(1, travel / WHIP_DISTANCE);
 }
+
+// --------------------------------------------------- opening flyover (#7970)
+// Glow-up 2 R4b: the first time a board appears on this page the camera swoops
+// in from high, wide and round to one side, and settles on the player's own
+// view. Additive, like the win sweep: it never touches the persisted view.
+
+/** Seconds the opening flyover takes. */
+export const FLYOVER_SECONDS = 2.6;
+/** Where it starts, as offsets from the player's view. */
+const FLY_YAW_DEG = -64;
+const FLY_TILT_DEG = 24;
+/** Extra pull-back at the start, as a fraction of the settled distance. */
+const FLY_PULL = 0.7;
+
+/**
+ * How much of the flyover is left: 1 at the start, exactly 0 from
+ * FLYOVER_SECONDS on. Ease-in-out, so it leaves gently and lands softly.
+ */
+export function flyoverWeight(t: number): number {
+  if (!Number.isFinite(t) || t >= FLYOVER_SECONDS) return 0;
+  if (t <= 0) return 1;
+  const u = t / FLYOVER_SECONDS;
+  const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  return 1 - e;
+}
+
+/** The flyover's offsets at `t`: yaw and tilt in DEGREES, pull as a distance fraction. */
+export function flyoverOffset(t: number): { yaw: number; tilt: number; pull: number } {
+  const w = flyoverWeight(t);
+  return { yaw: FLY_YAW_DEG * w, tilt: FLY_TILT_DEG * w, pull: FLY_PULL * w };
+}
+
+// ------------------------------------------------------ TV attract sway (#7970)
+/** Degrees the couch TV's camera drifts either side, and the seconds per swing. */
+export const SWAY_DEG = 14;
+const SWAY_PERIOD = 46;
+const SWAY_FADE_SECONDS = 4;
+
+/**
+ * The couch TV's slow attract drift, in DEGREES of yaw. A sway, not an orbit,
+ * for the win sweep's reason: a full turn shows the backs of tiles. Fades in
+ * so switching it on never jumps.
+ */
+export function tvSway(t: number): number {
+  if (!Number.isFinite(t) || t <= 0) return 0;
+  const fade = Math.min(1, t / SWAY_FADE_SECONDS);
+  return SWAY_DEG * fade * Math.sin((2 * Math.PI * t) / SWAY_PERIOD);
+}

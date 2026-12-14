@@ -286,6 +286,14 @@ const REDUCED_MOTION =
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null;
 
+/**
+ * Boards that have already had their opening flyover on this page (#7970 R4b).
+ * Module-level so it survives the screen remounts between programming, replay
+ * and the next turn: the swoop is a "here is the board" moment, once, not a
+ * tax on every turn.
+ */
+const flownBoards = new Set<string>();
+
 function prefersReducedMotion(): boolean {
   return REDUCED_MOTION?.matches ?? false;
 }
@@ -1079,6 +1087,11 @@ export async function createBoardScene(
     current = next;
     if (next.board !== board) rebuildBoard(next.board);
     const still = prefersReducedMotion();
+    if (!still && !flownBoards.has(board.name)) {
+      flownBoards.add(board.name);
+      director.introFlyover();
+    }
+    director.setSway(tvIdle());
 
     next.visual.robots.forEach((r, seat) => {
       const rig = rigFor(r, seat);

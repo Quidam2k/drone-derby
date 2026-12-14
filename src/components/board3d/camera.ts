@@ -47,13 +47,15 @@
 import * as THREE from 'three';
 import type { BoardDef, Position } from '../../engine';
 import { easeTau, MIN_RADIUS, type Shot } from './directorMath';
-import { ORBIT_SECONDS, fovWiden, orbitYaw } from './flourishMath';
+import { ORBIT_SECONDS, flyoverOffset, FLYOVER_SECONDS, fovWiden, orbitYaw, tvSway } from './flourishMath';
 import {
   boardHalfExtents,
   cameraOffset,
   composeDistance,
   DEFAULT_VIEW,
   panOffset,
+  TILT_MAX,
+  TILT_MIN,
   wrapYaw,
   type View,
 } from './viewMath';
@@ -183,6 +185,13 @@ export class CameraDirector {
    * Additive and separate from `view.yaw` on purpose; see the module header.
    */
   private flourishYaw = 0;
+  /** Seconds into the opening flyover (#7970 R4b), or null. Additive, like the sweep. */
+  private flyT: number | null = null;
+  private readonly fly = { yaw: 0, tilt: 0, pull: 0 };
+  /** The couch TV's attract drift: on/off, its clock, and the degrees it adds. */
+  private swayOn = false;
+  private swayT = 0;
+  private swayYaw = 0;
 
   constructor(board: BoardDef, aspect: number) {
     this.board = board;
@@ -262,6 +271,8 @@ export class CameraDirector {
     this.still = still;
     if (still) {
       this.clearFlourish();
+      this.swayOn = false;
+      this.swayYaw = 0;
       this.focus(null);
     }
   }
@@ -285,6 +296,37 @@ export class CameraDirector {
   private clearFlourish(): void {
     this.orbitT = null;
     this.flourishYaw = 0;
+    this.flyT = null;
+    this.fly.yaw = this.fly.tilt = this.fly.pull = 0;
+  }
+
+  /**
+   * The opening flyover: swoop in from high, wide and round to one side, and
+   * land on the player's view. Like the win sweep it is a layer on top — the
+   * player's yaw/tilt/zoom never move — and reduced motion skips it.
+   */
+  introFlyover(): void {
+    if (this.still) return;
+    this.flyT = 0;
+    Object.assign(this.fly, flyoverOffset(0));
+  }
+
+  /** True while the opening flyover is playing. For probes. */
+  flyingIn(): boolean {
+    return this.flyT !== null;
+  }
+
+  /**
+   * The couch TV's slow attract drift (#7970 R4b). It does NOT count as
+   * motion in `step()` — scene.ts keeps the TV's loop awake for its own
+   * reasons — and switching it off drops it at once (only reduced motion or an
+   * unmount does).
+   */
+  setSway(on: boolean): void {
+    if (on === this.swayOn) return;
+    this.swayOn = on && !this.still;
+    this.swayT = 0;
+    this.swayYaw = 0;
   }
 
   /** The framed cell, in board coordinates. */
@@ -404,7 +446,7 @@ export class CameraDirector {
     const scale = 2 * this.distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     // Plus the flourish, for the same reason: during a win sweep the board is
     // rotated on screen, and a drag has to follow the finger through it.
-    const d = panOffset(this.view.yaw + this.flourishYaw, dxFrac, dyFrac, scale);
+    const d = panOffset(this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw, dxFrac, dyFrac, scale);
     // A tile of slack past the rim, so the board can be pushed to an edge but
     // not flung into empty space.
     this.wanted.x = THREE.MathUtils.clamp(this.wanted.x + d.x, -1, this.board.width + 1);
@@ -418,7 +460,13 @@ export class CameraDirector {
     // `view.yaw` is the player's; `flourishYaw` is the win sweep layered on top
     // and is zero at rest, so this is bit-identical to the pre-49 pose whenever
     // nothing is performing.
-    const off = cameraOffset(this.view.yaw + this.flourishYaw, this.view.tilt, this.distance);
+    // R4b (#7970): the opening flyover and the TV sway layer on the same way;
+    // all three are zero at rest.
+    const off = cameraOffset(
+      this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw,
+      THREE.MathUtils.clamp(this.view.tilt + this.fly.tilt, TILT_MIN, TILT_MAX),
+      this.distance * (1 + this.fly.pull),
+    );
     this.camera.position.set(
       this.target.x + off.x,
       this.target.y + off.y,
@@ -462,7 +510,19 @@ export class CameraDirector {
     this.flourishYaw =
       this.orbitT === null ? 0 : THREE.MathUtils.radToDeg(orbitYaw(this.orbitT));
 
+    // The opening flyover, on the same clock and with the same NaN guard.
+    if (this.flyT !== null) {
+      if (Number.isFinite(dt)) this.flyT += dt;
+      if (!(this.flyT < FLYOVER_SECONDS)) this.flyT = null;
+    }
+    Object.assign(this.fly, flyoverOffset(this.flyT ?? FLYOVER_SECONDS));
+    if (this.swayOn && Number.isFinite(dt)) {
+      this.swayT += dt;
+      this.swayYaw = tvSway(this.swayT);
+    }
+
     const moving =
+      this.flyT !== null ||
       this.orbitT !== null ||
       this.target.distanceToSquared(this.wanted) > 1e-6 ||
       Math.abs(wantedBase - this.base) > 1e-3 ||
