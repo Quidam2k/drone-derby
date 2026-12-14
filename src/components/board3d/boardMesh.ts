@@ -21,6 +21,18 @@ import { isAltDeckZone } from '../board/deckZone';
 /** index.css custom properties, as hex. Keep in sync with :root there. */
 /** Multiplier for the alternate deck blocks (see board/deckZone.ts). */
 const ALT_DECK_TINT = 0xb8c4d6;
+/**
+ * Glow-up 2 (#7970): a gear is coloured by the way it turns, in the colours of
+ * the cards that turn you the same way: amber = Turn Left (counter-clockwise),
+ * violet = Turn Right (clockwise). Instance tints over a pale kit gear.
+ */
+export const GEAR_TINT = { cw: 0xa07cf6, ccw: 0xf2a53a } as const;
+/** Belt rail light strips: steel-blue on a normal belt, cyan on an express. */
+export const BELT_LED = { normal: 0x9fb4e0, express: 0x4cc9f0 } as const;
+/** The ember at the bottom of a pit (an unlit colour, so kept dim). */
+const PIT_GLOW = 0x7a240c;
+/** Flags are modelled at 0.78 tall; 1.2 reads at TV distance on a 12x12 board. */
+const FLAG_SCALE = 1.2;
 
 const C = {
   panel: 0x1f2230, //  --panel      floor
@@ -33,8 +45,6 @@ const C = {
   danger: 0xf25c54, //  --danger     laser emitters
   checkpoint: 0x43aa8b, //  CheckpointSprite
   checkpointLit: 0x6fe3bd,
-  gear: 0xc88f3c, //  GearSprite
-  gearDark: 0x8a5f22,
   pit: 0x04050a, //  PitSprite core
   dim: 0x9aa0b8, //  --text-dim   spawn pips
 };
@@ -293,18 +303,6 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     materials.push(m);
     return m;
   }
-  /**
-   * Glow-up G1b (#7555): a warm ember in the kit's gear so the factory is not
-   * monochrome. A clone, because the kit material is shared by every piece;
-   * the emissive is uniform, so it only suits a piece that is orange anyway.
-   */
-  function warmGlow(m: THREE.Material): THREE.Material {
-    if (!(m instanceof THREE.MeshStandardMaterial)) return m;
-    const c = mat(m.clone());
-    c.emissive = new THREE.Color(0xff8a1e);
-    c.emissiveIntensity = 0.16;
-    return c;
-  }
   function add(mesh: THREE.Object3D | null): void {
     if (mesh) group.add(mesh);
   }
@@ -346,6 +344,11 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     string,
     { disc: number; teethStart: number; teeth: number; centre: THREE.Vector3 }
   >();
+  const flagPoles = new Batch();
+  const flagCloths = new Batch();
+  const beltLeds = new Batch();
+  const curveLeds = new Batch();
+  const pitGlows = new Batch();
   const rings = new Batch();
   /** Cell key -> its instance index in the checkpoint ring batch. */
   const ringIndex = new Map<string, number>();
@@ -426,9 +429,21 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     labels.push(mesh);
   }
 
+  /**
+   * Glow-up 2 (#7970): a chequered flag on a pole in the cell's NW corner,
+   * flying east along the north edge, so a robot standing on the checkpoint
+   * (drawn in front of it from the default camera) is never hidden.
+   */
+  function addFlag(x: number, y: number) {
+    const foot = new THREE.Vector3(x + 0.15, 0.025, y + 0.15);
+    flagPoles.add({ pos: foot, scale: FLAG_SCALE });
+    flagCloths.add({ pos: foot, scale: FLAG_SCALE });
+  }
+
   function addTile(def: TileDef, x: number, y: number) {
     if (def.kind === 'pit') {
       pitFloors.add({ pos: centre(x, y, -SLAB - 0.12) });
+      pitGlows.add({ pos: centre(x, y, -SLAB - 0.12) });
       pitRims.add({ pos: centre(x, y, -0.02) });
       // A drain is a pit wearing a grate. The kit's grate is the whole
       // opening in one piece; the primitive is a single bar, so it takes five
@@ -448,12 +463,19 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     }
     bodies.add({ pos: centre(x, y, -SLAB / 2) });
     if (def.kind === 'conveyor' && def.curve) {
-      curveDecks.add({
+      const curve = {
         pos: centre(x, y, -0.015),
         yaw: DIR_YAW[def.curve === 'cw' ? def.dir : rotate(def.dir, -1)],
-      });
+      };
+      curveDecks.add(curve);
+      curveLeds.add({ ...curve, color: def.express ? BELT_LED.express : BELT_LED.normal });
     } else if (def.kind === 'conveyor') {
       beltDecks.add({ pos: centre(x, y, -0.015), yaw: DIR_YAW[def.dir] });
+      beltLeds.add({
+        pos: centre(x, y, -0.015),
+        yaw: DIR_YAW[def.dir],
+        color: def.express ? BELT_LED.express : BELT_LED.normal,
+      });
     } else {
       // Second floor tone (#16456): every other 4×4 block a cooler, darker
       // steel. Instance colour multiplies the plate's own colour/texture.
@@ -494,7 +516,8 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
           centre: centre(x, y, 0.04),
         };
         gearIndex.set(`${x},${y}`, gearHandle);
-        gearDiscs.add({ pos: centre(x, y, 0.04) });
+        const tint = def.cw ? GEAR_TINT.cw : GEAR_TINT.ccw;
+        gearDiscs.add({ pos: centre(x, y, 0.04), color: tint });
         // The kit's gear is one toothed wheel; the primitive disc needs its
         // eight teeth bolted on as their own instances.
         for (let i = 0; !kit?.gear && i < 8; i++) {
@@ -503,6 +526,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
           gearTeeth.add({
             pos: new THREE.Vector3(x + 0.5 + Math.sin(a) * 0.42, 0.04, y + 0.5 - Math.cos(a) * 0.42),
             yaw: -a,
+            color: tint,
           });
         }
         // Two tangential chevrons showing which way the gear turns.
@@ -516,6 +540,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         break;
       }
       case 'checkpoint':
+        addFlag(x, y);
         ringIndex.set(`${x},${y}`, rings.count);
         rings.add({ pos: centre(x, y, 0.05) });
         addLabel(x, y, def.n, '#6fe3bd', 0.44);
@@ -618,6 +643,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   // Flags standing on belts/gears/etc.: the square keeps its own tile above,
   // the flag ring and number ride on top.
   for (const f of board.flags ?? []) {
+    addFlag(f.pos.x, f.pos.y);
     ringIndex.set(`${f.pos.x},${f.pos.y}`, rings.count);
     rings.add({ pos: centre(f.pos.x, f.pos.y, 0.05) });
     addLabel(f.pos.x, f.pos.y, f.n, '#6fe3bd', 0.44);
@@ -733,10 +759,10 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       emissiveIntensity: 0.6, // glow-up G1b (#7555), was 0.45
     }),
   );
+  // White, so the per-instance direction tint (GEAR_TINT) is the colour.
   const gearMat = mat(
-    new THREE.MeshStandardMaterial({ color: C.gear, roughness: 0.5, metalness: 0.5 }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.5 }),
   );
-  const gearDarkMat = mat(new THREE.MeshStandardMaterial({ color: C.gearDark, roughness: 0.7 }));
   const checkMat = mat(
     new THREE.MeshStandardMaterial({
       color: C.checkpoint,
@@ -906,7 +932,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   );
   const gearDiscMesh = gearDiscs.build(
     pieceGeom(kit?.gear, () => new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20)),
-    kit?.gear ? warmGlow(kit.gear.material) : gearMat,
+    kit?.gear?.material ?? gearMat,
     { cast: true, receive: true },
   );
   add(gearDiscMesh);
@@ -967,6 +993,38 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   const pusherEvenMesh = pusherPlatesEven.build(pusherPlateGeom, pusherEvenMat, { cast: true });
   add(pusherOddMesh);
   add(pusherEvenMesh);
+
+  // Glow-up 2 (#7970). Unlit materials for the two light pieces, so the
+  // per-instance tint IS the glow (an emissive colour ignores instance tints).
+  const glowMat = mat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  add(
+    beltLeds.build(
+      pieceGeom(kit?.conveyor_led, () => new THREE.BoxGeometry(0.85, 0.01, 0.94)),
+      glowMat,
+    ),
+  );
+  // No primitive for the curve strips: a flat-deck fallback curve has no rails.
+  if (kit?.conveyor_curve_led) add(curveLeds.build(kit.conveyor_curve_led.geometry, glowMat));
+  add(
+    pitGlows.build(
+      pieceGeom(kit?.pit_glow, () => new THREE.BoxGeometry(0.78, 0.01, 0.78).translate(0, 0.045, 0)),
+      mat(new THREE.MeshBasicMaterial({ color: PIT_GLOW })),
+    ),
+  );
+  add(
+    flagPoles.build(
+      pieceGeom(kit?.flag_pole, () => new THREE.CylinderGeometry(0.016, 0.016, 0.78, 8).translate(0, 0.39, 0)),
+      kit?.flag_pole?.material ?? mat(new THREE.MeshStandardMaterial({ color: 0x8e97a6, metalness: 0.6, roughness: 0.4 })),
+      { cast: true },
+    ),
+  );
+  add(
+    flagCloths.build(
+      pieceGeom(kit?.flag_cloth, () => new THREE.BoxGeometry(0.31, 0.21, 0.008).translate(0.175, 0.655, 0)),
+      kit?.flag_cloth?.material ?? mat(new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.7 })),
+      { cast: true },
+    ),
+  );
 
   // Expansion elements. Six of the fourteen keep a CODE material even with the
   // kit loaded — waste/teleporter-core/repulsor-core because the emissive
@@ -1092,7 +1150,8 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   // Chevrons: one instanced mesh per speed class so express keeps its accent
   // colour, both re-placed every frame by tick().
   const chevGeom = pieceGeom(kit?.chevron, chevronGeometry);
-  add(gearArrows.build(chevGeom, gearDarkMat, {}));
+  // Pale, unlit arrows: they have to read on an amber gear and a violet one.
+  add(gearArrows.build(chevGeom, mat(new THREE.MeshBasicMaterial({ color: 0xf3f5fb })), {}));
 
   const normal = chevrons.filter((c) => c.speed < 0.2);
   const express = chevrons.filter((c) => c.speed >= 0.2);

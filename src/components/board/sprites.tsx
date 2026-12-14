@@ -531,7 +531,14 @@ export function GearSprite({ cw }: { cw: boolean }) {
     <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true">
       {/* drawn CW; mirrored horizontally for CCW (the gear is symmetric) */}
       <g transform={cw ? undefined : 'matrix(-1 0 0 1 52 0)'}>
-        <polygon points={GEAR_OUTLINE} fill="#c88f3c" stroke="#8a5f22" strokeWidth="1.5" />
+        {/* Glow-up 2 (#7970): coloured by turn, as the 3D board's GEAR_TINT is —
+            violet = Turn Right (clockwise), amber = Turn Left. */}
+        <polygon
+          points={GEAR_OUTLINE}
+          fill={cw ? '#a07cf6' : '#f2a53a'}
+          stroke={cw ? '#5b3fb0' : '#9a6420'}
+          strokeWidth="1.5"
+        />
         <circle cx="26" cy="26" r="6" fill="rgba(0, 0, 0, 0.45)" />
         <path
           d="M 26 15 A 11 11 0 1 1 15 26"

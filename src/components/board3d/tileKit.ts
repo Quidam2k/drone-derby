@@ -48,6 +48,13 @@ export const PIECE_NAMES = [
   'crusher_post',
   'crusher_head',
   'flamer_nozzle',
+  // Glow-up 2 (#7970): a real flag on each checkpoint, light strips along the
+  // belt rails, and an ember at the bottom of every pit.
+  'flag_pole',
+  'flag_cloth',
+  'conveyor_led',
+  'conveyor_curve_led',
+  'pit_glow',
 ] as const;
 
 export type PieceName = (typeof PIECE_NAMES)[number];

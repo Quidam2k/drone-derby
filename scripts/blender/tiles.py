@@ -105,8 +105,14 @@ class C:
     ROLLER = '#6b7280'
     HAZARD_Y = '#e8b830'
     HAZARD_K = '#20232b'
-    GEAR_BODY = '#c88f3c'
-    GEAR_DARK = '#7d5620'
+    # Glow-up 2 (#7970): gears are tinted per instance by turn direction (amber
+    # left, violet right, the Turn Left / Turn Right card colours), so the kit's
+    # gear is a pale neutral the tint multiplies into.
+    GEAR_BODY = '#e4e7ee'
+    GEAR_DARK = '#7d8394'
+    LASER_RED = '#c8323a'
+    CHECK_K = '#1c1f27'
+    CHECK_W = '#eef1f6'
     PIT = '#0a0b11'
     DOCK = '#93a0bd'
     GLOW = '#ffffff'
@@ -480,23 +486,29 @@ def wrench_hatch():
 
 
 def wall_barrier():
-    """Hazard barrier on a cell edge. Long in X, thin in Y, 0.34 tall.
+    """Crash barrier on a cell edge. Long in X, thin in Y, z -0.17..0.19.
 
-    Yellow stays the wall colour it is on the DOM board -- black uprights
-    give it the hazard read without spending the cue that says "wall".
+    Glow-up 2 (#7970): a racetrack guard rail -- two ribbed yellow beams on
+    steel posts -- in place of the striped hazard panel. Yellow stays the wall
+    colour it is on the DOM board; the shape says "barrier" on its own.
     """
-    part(box('wall_foot', (0, 0, -0.14), (0.98, 0.17, 0.06), PBR, bevel=0.010, segments=2),
+    part(box('wall_foot', (0, 0, -0.145), (0.98, 0.17, 0.05), PBR, bevel=0.010, segments=2),
          C.STEEL_DARK)
-    part(box('wall_panel', (0, 0, 0.005), (0.90, 0.10, 0.27), PBR, bevel=0.014, segments=3),
+    for x in (-0.42, 0.0, 0.42):
+        part(box('wall_post', (x, -0.02, -0.005), (0.075, 0.075, 0.33), PBR,
+                 bevel=0.012, segments=2), C.STEEL_DARK)
+        part(box('wall_reflector', (x, 0.019, 0.135), (0.045, 0.006, 0.03), PBR,
+                 bevel=0.003, segments=1), C.CHECK_W)
+    for z in (0.025, 0.115):
+        part(box('wall_beam', (0, 0.035, z), (0.97, 0.07, 0.075), PBR, bevel=0.022, segments=3),
+             C.HAZARD_Y)
+        part(box('wall_rib', (0, 0.068, z), (0.97, 0.012, 0.022), PBR, bevel=0.004, segments=1),
+             C.HAZARD_Y)
+    part(box('wall_groove', (0, 0.02, 0.07), (0.97, 0.05, 0.03), PBR, bevel=0.006, segments=1),
+         C.STEEL_DARK)
+    # Yellow on top too: from the default camera the cap is most of what shows.
+    part(box('wall_cap', (0, 0.0, 0.17), (0.98, 0.12, 0.035), PBR, bevel=0.012, segments=2),
          C.HAZARD_Y)
-    for x in (-0.29, -0.09, 0.11, 0.31):
-        part(box('wall_stripe', (x, 0, 0.005), (0.075, 0.116, 0.27), PBR,
-                 bevel=0.006, segments=1), C.HAZARD_K)
-    for i in (-1, 1):
-        part(box('wall_post', (0.455 * i, 0, 0.0), (0.09, 0.17, 0.34), PBR,
-                 bevel=0.012, segments=3), C.STEEL_DARK)
-    part(box('wall_rail', (0, 0, 0.155), (0.94, 0.15, 0.045), PBR, bevel=0.012, segments=3),
-         C.STEEL)
 
 
 def laser_housing():
@@ -511,7 +523,7 @@ def laser_housing():
     part(box('laser_case', (0, -0.02, 0), (0.19, 0.28, 0.16), PBR, bevel=0.018, segments=3),
          C.DECK_DARK)
     part(box('laser_warn', (0, -0.02, 0.082), (0.13, 0.20, 0.014), PBR, bevel=0.005, segments=1),
-         C.HAZARD_Y)
+         C.LASER_RED)
     for i in range(3):
         part(box('laser_fin', (0, -0.10 + i * 0.06, 0.095), (0.20, 0.022, 0.05), PBR,
                  bevel=0.005, segments=1), C.STEEL)
@@ -816,6 +828,73 @@ def flamer_nozzle():
                       0.021, 0.016, 'z', PBR, verts=8, bevel=0.003), C.GRIME)
 
 
+# --------------------------------------------- glow-up 2 (#7970) additions
+
+
+def flag_pole():
+    """A checkpoint flag's pole, standing at the origin, 0.78 tall (z up).
+
+    The board plants it in a corner of the checkpoint cell so a robot on the
+    flag is never hidden behind it.
+    """
+    part(cylinder('pole_foot', (0, 0, 0.012), 0.07, 0.024, 'z', PBR, verts=16, bevel=0.006),
+         C.STEEL_DARK)
+    part(cylinder('pole_shaft', (0, 0, 0.39), 0.016, 0.76, 'z', PBR, verts=10, bevel=0.003),
+         C.STEEL)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.032, segments=12, ring_count=8,
+                                         location=(0, 0, 0.785))
+    ball = bpy.context.active_object
+    ball.name = 'pole_ball'
+    ball.data.materials.append(PBR)
+    bpy.ops.object.shade_smooth()
+    part(ball, C.STEEL)
+
+
+def flag_cloth():
+    """The chequered pennant: 6 x 4 squares, hung from the pole at x = 0 and
+    flying along +X, top edge at z = 0.76. Thin boxes, not planes, so the
+    back face shows under backface culling. Its columns are what the wave
+    bends, so each square is its own little slab.
+    """
+    cols, rows, cell, t = 6, 4, 0.052, 0.008
+    for i in range(cols):
+        for j in range(rows):
+            c = C.CHECK_K if (i + j) % 2 == 0 else C.CHECK_W
+            part(box('flag_sq', (0.02 + cell * (i + 0.5), 0, 0.76 - cell * (j + 0.5)),
+                     (cell, t, cell), PBR, bevel=0.0, segments=1), c)
+
+
+def conveyor_led():
+    """Light strips along a straight belt's two rail lips (belt runs +Y).
+
+    Emissive, tinted from code: normal belts cool steel-blue, express cyan, so
+    the speed reads down the whole channel and not only on the arrows.
+    """
+    for side in (-1, 1):
+        part(box('led', (0.405 * side, 0, 0.058), (0.032, 0.94, 0.008), GLOW,
+                 bevel=0.002, segments=1), C.GLOW)
+
+
+def conveyor_curve_led():
+    """The same strips swept along the curved bed's two rails (CW frame)."""
+    cx = cy = 0.5
+    for r, segs in ((0.095, 3), (0.905, 6)):
+        w = 2 * r * math.sin(math.radians(90 / segs / 2)) + 0.004
+        for k in range(segs):
+            a = math.radians(180 + (k + 0.5) * 90 / segs)
+            led = box('curve_led', (0, 0, 0.058), (0.032, w, 0.008), GLOW, bevel=0.002, segments=1)
+            led.location = (cx + r * math.cos(a), cy + r * math.sin(a), 0.058)
+            led.rotation_euler = (0, 0, a)
+            part(led, C.GLOW)
+
+
+def pit_glow():
+    """An ember glow on the shaft floor, so a pit reads as a drop with a
+    bottom far below rather than a black square. Tinted from code."""
+    part(box('pit_ember', (0, 0, 0.045), (0.78, 0.78, 0.01), GLOW, bevel=0.0, segments=1),
+         C.GLOW)
+
+
 PIECES = [
     ('floor', floor_plate),
     ('conveyor', conveyor_bed),
@@ -846,6 +925,11 @@ PIECES = [
     ('crusher_post', crusher_post),
     ('crusher_head', crusher_head),
     ('flamer_nozzle', flamer_nozzle),
+    ('flag_pole', flag_pole),
+    ('flag_cloth', flag_cloth),
+    ('conveyor_led', conveyor_led),
+    ('conveyor_curve_led', conveyor_curve_led),
+    ('pit_glow', pit_glow),
 ]
 
 

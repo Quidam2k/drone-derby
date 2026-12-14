@@ -102,8 +102,21 @@ def classic_gameover(page, base: str) -> None:
     page.wait_for_timeout(1400)
 
 
+def classic_close(page, base: str) -> None:
+    """Round 2 (#7970): the camera locked to my robot, a low close look at the pieces."""
+    classic(page, base)
+    page.get_by_test_id("follow-robot").click()
+    page.wait_for_timeout(2500)
+
+
 SCENES = {"landing": landing, "lobby": lobby, "classic": classic, "hex": hexgame,
-          "classic-replay": classic_replay, "hex-replay": hex_replay, "classic-gameover": classic_gameover}
+          "classic-replay": classic_replay, "hex-replay": hex_replay, "classic-gameover": classic_gameover,
+          "classic-close": classic_close}
+
+# Round 2 (#7970): scenes shot as the board alone (an element crop), and the sizes they use.
+# 1920x1080 stands in for the couch TV.
+BOARD_ONLY = {"classic-close"}
+SCENE_SIZES = {"classic-close": [(1920, 1080), (1280, 900)]}
 
 
 def main() -> int:
@@ -119,13 +132,16 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         for name in args.only.split(","):
-            for w, h in SIZES:
+            for w, h in SCENE_SIZES.get(name, SIZES):
                 ctx = browser.new_context(viewport={"width": w, "height": h})
                 page = ctx.new_page()
                 page.on("pageerror", lambda e, n=name: errors.append(f"{n}: {e}"))
                 SCENES[name](page, args.base)
                 path = os.path.join(args.out, f"{args.tag}-{name}-w{w}.png")
-                page.screenshot(path=path, full_page=args.full)
+                if name in BOARD_ONLY:
+                    page.get_by_test_id("board-3d").screenshot(path=path)
+                else:
+                    page.screenshot(path=path, full_page=args.full)
                 print(path, flush=True)
                 ctx.close()
         browser.close()
