@@ -255,6 +255,54 @@ interface Death {
   base: THREE.Vector3;
 }
 
+/**
+ * The headlight (12/15 playtest: "make sure it's super obvious which is
+ * front"). A soft additive wedge on the floor from the robot's nose, fading out
+ * after ~1.5 cells. One shared gradient texture; null where there is no canvas
+ * (the unit tests), in which case a robot simply has no beam.
+ */
+const BEAM_WIDTH = 1.0;
+const BEAM_LENGTH = 1.5;
+const BEAM_NOSE = 0.34;
+let beamTexture: THREE.Texture | null | undefined;
+function headlightTexture(): THREE.Texture | null {
+  if (beamTexture !== undefined) return beamTexture;
+  beamTexture = null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 128;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    // Narrow at the lamp (bottom), wide and faded at the far end (top).
+    const fade = g.createLinearGradient(0, 128, 0, 0);
+    fade.addColorStop(0, 'rgba(255, 244, 190, 0.8)');
+    fade.addColorStop(1, 'rgba(255, 244, 190, 0)');
+    g.fillStyle = fade;
+    g.beginPath();
+    g.moveTo(25, 128);
+    g.lineTo(39, 128);
+    g.lineTo(64, 0);
+    g.lineTo(0, 0);
+    g.closePath();
+    g.fill();
+    // Feather the long edges.
+    g.globalCompositeOperation = 'destination-in';
+    const side = g.createLinearGradient(0, 0, 64, 0);
+    side.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    side.addColorStop(0.3, 'rgba(0, 0, 0, 1)');
+    side.addColorStop(0.7, 'rgba(0, 0, 0, 1)');
+    side.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = side;
+    g.fillRect(0, 0, 64, 128);
+    beamTexture = new THREE.CanvasTexture(c);
+    beamTexture.colorSpace = THREE.SRGBColorSpace;
+  } catch {
+    beamTexture = null;
+  }
+  return beamTexture;
+}
+
 /** One robot on the 3D board: eased position, shortest-path facing, hit flash. */
 export class RobotRig {
   readonly object: THREE.Group;
@@ -267,6 +315,8 @@ export class RobotRig {
    * respawn drop, opacity, visibility, dispose — still owns `object`.
    */
   private readonly body: THREE.Group;
+  /** The headlight wedge, hidden while powered down. */
+  private readonly beam: THREE.Mesh | null = null;
   private readonly treads: AnimPart[] = [];
   /** Each tripod with its offset into the gait cycle: 0 and pi. */
   private readonly tripods: { part: AnimPart; phase: number }[] = [];
@@ -348,6 +398,23 @@ export class RobotRig {
     this.object = new THREE.Group();
     this.body = source.clone(true);
     this.object.add(this.body);
+    const tex = ghost ? null : headlightTexture();
+    if (tex) {
+      const material = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      });
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(BEAM_WIDTH, BEAM_LENGTH).rotateX(-Math.PI / 2), material);
+      // Plane +Y becomes -Z, the chassis's front; the near edge starts at the nose.
+      beam.position.set(0, 0.07, -(BEAM_NOSE + BEAM_LENGTH / 2));
+      beam.renderOrder = 2;
+      this.object.add(beam);
+      this.beam = beam;
+      this.fades.push({ material, opacity: 1, transparent: true });
+    }
     // Clone materials so a damage flash (or the ghost's transparency) touches
     // this robot only — Object3D.clone() shares material references.
     this.body.traverse((o) => {
@@ -515,6 +582,7 @@ export class RobotRig {
   setPoweredDown(down: boolean): void {
     if (down === this.poweredDown) return;
     this.poweredDown = down;
+    if (this.beam) this.beam.visible = !down;
     if (this.flash > 0) return; // stepFlash's restore applies the new state
     for (const e of this.emissives) {
       e.material.emissiveIntensity = down ? 0 : e.intensity;

@@ -657,9 +657,31 @@ select:focus {
    three-quarter view spends part of its height on the robot's actual height.
    Still under 100%, so a rotating robot can't reach into a neighbouring tile. */
 .robot-body {
+  position: relative;
   width: 88%;
   height: 88%;
   transition: transform 0.32s ease;
+}
+
+/* Headlight (12/15 playtest: "make sure it's super obvious which is front").
+   .robot-body rotates with the robot and the sprite faces up, so a wedge above
+   the sprite is always the nose. The 3D board has the same beam on the floor. */
+.robot-headlight {
+  position: absolute;
+  left: 50%;
+  bottom: 78%;
+  width: 90%;
+  height: 80%;
+  transform: translateX(-50%);
+  clip-path: polygon(40% 100%, 60% 100%, 100% 0, 0 0);
+  background: linear-gradient(to top, rgb(255 244 190 / 75%), rgb(255 244 190 / 0%));
+  pointer-events: none;
+}
+.robot.powered-down .robot-headlight {
+  display: none;
+}
+@media (forced-colors: active) {
+  .robot-headlight { display: none; }
 }
 
 .laser-beam {

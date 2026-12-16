@@ -232,6 +232,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
                   style={{ transform: `translate(${cellPx(r.pos.x)}, ${cellPx(r.pos.y)})` }}
                 >
                   <div className="robot-body" style={robotBodyStyle(angles[r.player])}>
+                    <span className="robot-headlight" aria-hidden="true" />
                     <RobotSprite seat={seat} />
                   </div>
                 </div>
