@@ -46,14 +46,6 @@ function robotBodyStyle(angle: number): CSSProperties {
   return { transform: `rotate(${angle}deg)` };
 }
 
-/**
- * Tile size that fits the whole board in the viewport (52px cap = the
- * desktop size, unchanged there), floored at 24px so tall composed boards
- * stay legible on phones — past the floor, the board pans inside
- * `.board-viewport` instead of shrinking further. Exported so the editor
- * can put the same value on its wrapper, keeping the hit layer aligned
- * with the tiles.
- */
 /** Compass letters of the orthogonal neighbours that are the same pit/oil kind as (x, y), or ''. */
 export function likeNeighbours(board: { tiles: TileDef[][] }, x: number, y: number): string {
   const me = board.tiles[y]?.[x];
@@ -68,6 +60,14 @@ export function likeNeighbours(board: { tiles: TileDef[][] }, x: number, y: numb
   return out;
 }
 
+/**
+ * Tile size that fits the whole board in the viewport (52px cap = the
+ * desktop size, unchanged there), floored at 24px so tall composed boards
+ * stay legible on phones — past the floor, the board pans inside
+ * `.board-viewport` instead of shrinking further. Exported so the editor
+ * can put the same value on its wrapper, keeping the hit layer aligned
+ * with the tiles.
+ */
 export function tileFit(board: { width: number; height: number }): string {
   // The --fit-* vars are unset everywhere except the TV screen (#7127), which
   // budgets its own chrome and lifts the 52px cap so the board fills a TV.

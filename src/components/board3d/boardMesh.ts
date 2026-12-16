@@ -495,7 +495,11 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   /** Does an orthogonal neighbour of (x, y) have the same tile kind? Pits and
    * oil read as one pool, not a row of separate holes (12/15 playtest). */
   function hasLikeNeighbour(kind: TileDef['kind'], x: number, y: number): boolean {
-    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => board.tiles[y + dy]?.[x + dx]?.kind === kind);
+    // Drains stay apart from plain pits: their grate wants its own rim (as on the DOM board).
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+      const t = board.tiles[y + dy]?.[x + dx];
+      return t?.kind === kind && !(t.kind === 'pit' && t.style === 'drain');
+    });
   }
 
   function addTile(def: TileDef, x: number, y: number) {
@@ -503,7 +507,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       pitFloors.add({ pos: centre(x, y, -SLAB - 0.12) });
       pitGlows.add({ pos: centre(x, y, -SLAB - 0.12) });
       // A pit next to another pit is one hole: only a lone pit wears the round rim.
-      if (!hasLikeNeighbour('pit', x, y)) pitRims.add({ pos: centre(x, y, -0.02) });
+      if (def.style === 'drain' || !hasLikeNeighbour('pit', x, y)) pitRims.add({ pos: centre(x, y, -0.02) });
       // A drain is a pit wearing a grate. The kit's grate is the whole
       // opening in one piece; the primitive is a single bar, so it takes five
       // placements — chord-scaled, because the primitive rim is a torus.

@@ -246,11 +246,9 @@ export function setViewTarget(player: PlayerId | null): void {
   notify();
 }
 
-/** Point the camera at one robot: follow it until a follow mode is chosen again. */
+/** Point the camera at one robot until a follow mode is chosen again. Not saved: the saved follow mode is untouched. */
 export function focusRobot(player: PlayerId): void {
   setViewTarget(player);
-  if (state.follow === 'robot') notify();
-  else setView({ follow: 'robot' });
 }
 
 /** Subscribe to any change above. Returns the unsubscribe. */

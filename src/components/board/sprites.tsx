@@ -125,7 +125,6 @@ export function RadiationSprite() {
   );
 }
 
-/** Oil slick (house rule): a glossy black splat with a sheen. */
 /**
  * A pit or oil square that touches another of its kind (12/15 playtest: "they
  * need to look as if they are part of a long pool"). The art runs edge to edge
@@ -175,6 +174,7 @@ export function PoolSprite({ kind, joined }: { kind: 'pit' | 'oil'; joined: stri
   );
 }
 
+/** Oil slick (house rule): a glossy black splat with a sheen. */
 export function OilSprite() {
   return (
     <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true">

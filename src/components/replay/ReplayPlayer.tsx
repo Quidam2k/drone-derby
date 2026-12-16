@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { playForEvent, isMuted, setMuted } from '../../services/audio';
-import { getView, setView } from '../../services/viewSettings';
+import { getView, REPLAY_SPEEDS, setView } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { PlayerStrip } from '../board/PlayerStrip';
 import { caption, eventDuration } from './eventPresentation';
@@ -17,7 +17,7 @@ import { initialVisual, visualAt } from './visualState';
 import { ReasonButton } from '../ReasonButton';
 import { continueLabel, REPLAY_STILL_PLAYING } from './continueLabel';
 
-const SPEEDS = [0.5, 1, 2, 4] as const;
+const SPEEDS = REPLAY_SPEEDS;
 
 interface ReplayPlayerProps {
   /** State the turn started from; the replay folds events on top of it. */

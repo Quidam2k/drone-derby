@@ -61,12 +61,13 @@ describe('replay speed (12/15 playtest: remember the last speed)', () => {
     expect(m.getView().replaySpeed).toBe(4);
   });
 
-  it('focusRobot follows that robot until a follow mode is chosen again', async () => {
+  it('focusRobot targets that robot until reset or a follow button, without rewriting the saved follow mode', async () => {
     storageWith({});
     vi.resetModules();
     const m = await import('./viewSettings');
+    const saved = m.getView().follow;
     m.focusRobot('Player 2');
-    expect(m.getView().follow).toBe('robot');
+    expect(m.getView().follow).toBe(saved); // transient: the saved follow mode is not rewritten
     expect(m.getViewTarget()).toBe('Player 2');
     m.resetView();
     expect(m.getViewTarget()).toBeNull();

@@ -19,6 +19,7 @@ import { logFlowEvent } from '../../services/telemetry';
 import {
   getFocusPlayer,
   getViewTarget,
+  setViewTarget,
   getView,
   resetView,
   setView,
@@ -1004,15 +1005,20 @@ export async function createBoardScene(
    * hard cut on a beat boundary. See `BoardSceneInput.reel`.
    */
   function refocus(): void {
-    const mode = getView().follow;
+    // A robot picked by clicking its player card overrides the saved follow mode
+    // without rewriting it.
+    const target = getViewTarget();
+    const mode = target ? 'robot' : getView().follow;
     // Reduced motion pins the whole-board framing whatever the mode says.
     director.setStill(prefersReducedMotion());
     const modeChanged = mode !== lastMode;
     lastMode = mode;
     if (mode === 'free') return;
     if (mode === 'robot') {
-      const me = getViewTarget() ?? getFocusPlayer();
-      const robot = me ? current.visual.robots.find((r) => r.player === me) : undefined;
+      const find = (who: PlayerId | null) =>
+        who ? current.visual.robots.find((r) => r.player === who) : undefined;
+      // A stale or missing target falls back to "my robot".
+      const robot = find(target) ?? find(getFocusPlayer());
       // A wider radius than a single event: "my bot's area" has to keep the
       // pushes and the incoming lasers in frame, not just the chassis. The
       // planner is bypassed entirely — the player has said what to look at.
@@ -1079,6 +1085,7 @@ export async function createBoardScene(
       director.pan(dx, dy);
       // Panning is the one gesture that takes the subject off the director,
       // so say so out loud instead of leaving a mysteriously stuck camera.
+      setViewTarget(null); // a card-click focus gives way to the pan too
       setView({ follow: 'free' });
       requestFrame();
     },
@@ -1260,6 +1267,7 @@ export async function createBoardScene(
       if (raf) cancelAnimationFrame(raf);
       controls.dispose();
       unsubscribe();
+      setViewTarget(null); // a card-click focus never outlives its board
       observer.disconnect();
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);

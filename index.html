@@ -48,6 +48,8 @@
         }, true);
         window.addEventListener('vite:preloadError', show);
         document.getElementById('boot-reload').addEventListener('click', function () {
+          var reloaded = false;
+          function reload() { if (!reloaded) { reloaded = true; location.reload(); } }
           var jobs = [];
           try {
             if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations)
@@ -59,8 +61,8 @@
                 return Promise.all(ks.map(function (k) { return caches.delete(k); }));
               }));
           } catch (err) {}
-          Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
-          setTimeout(function () { location.reload(); }, 3000);
+          Promise.all(jobs).catch(function () {}).then(reload);
+          setTimeout(reload, 3000);
         });
       })();
     </script>
