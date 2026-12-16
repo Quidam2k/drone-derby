@@ -15,7 +15,7 @@ import { PlayerStrip } from '../board/PlayerStrip';
 import { CARD_HELP, CARD_LABEL, CARD_MOTION, cardTitle } from '../cards';
 import { CardArt, cardFamily } from '../cardArt/CardArt';
 import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
-import { TurnsHelp } from '../help/HelpPanels';
+import { TurnOrderHelp, TurnsHelp } from '../help/HelpPanels';
 import { initialVisual } from '../replay/visualState';
 import { ghostMarks } from '../board/ghosts';
 import { ReasonButton } from '../ReasonButton';
@@ -291,6 +291,7 @@ export function ProgrammingView({
           )}
 
           <TurnsHelp game="classic" handSize={hand.length} />
+          <TurnOrderHelp />
 
           <p className="registers-label" data-testid="registers-label">
             Your program: one card per register. Registers 1–5 are the five phases of this turn and

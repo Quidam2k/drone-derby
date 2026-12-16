@@ -31,3 +31,23 @@ export function turnLines(game: GameKind, handSize: number): string[] {
       : '10 damage, or a pit, costs one of your 3 lives.',
   ];
 }
+
+/**
+ * The order things happen inside EACH of the five registers (classic rules,
+ * engine/execute.ts "Resolution order per register"), as a reference card.
+ * Hedgerow Hustle runs its own order, so this card is classic only.
+ */
+export const TURN_ORDER_CLASSIC: string[] = [
+  'Cards: every robot plays this register\'s card, the highest priority number first.',
+  'Express belts carry 1 square, then every belt carries 1 (so an express belt moves you 2 in all).',
+  'Pushers shove, on the registers printed on them.',
+  'Gears turn.',
+  'Crushers slam, on the registers printed on them.',
+  'Lasers fire: board lasers and robot lasers together.',
+  'Toxic waste burns whoever ended the register on it (radiation only after register 5).',
+  'Flags and wrenches: you claim the next flag only if you END the register on it.',
+];
+
+/** What happens once, after register 5. */
+export const AFTER_REGISTERS_CLASSIC =
+  'After register 5: robots on a wrench or flag repair 1 damage, destroyed robots return, and everyone is dealt a new hand.';

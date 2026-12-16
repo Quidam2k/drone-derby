@@ -7,7 +7,7 @@ import { emptyBoard, setTile } from '../../engine/board';
 import { card, eventsOf, makeState, prog, robot, robotOf, run } from '../../engine/__tests__/helpers';
 import { markTurnsHelpSeen, turnsHelpSeen } from './HelpPanels';
 import { PIECE_ORDER, PIECE_TIP, piecesOn, tileTitle } from './pieces';
-import { FLAG_RULE, turnLines } from './turnsText';
+import { FLAG_RULE, TURN_ORDER_CLASSIC, turnLines } from './turnsText';
 
 const flagBoard = () => {
   const b = emptyBoard('cp', 10, 10);
@@ -87,5 +87,31 @@ describe('turns panel first-turn memory', () => {
     markTurnsHelpSeen('classic', storage);
     expect(turnsHelpSeen('classic', storage)).toBe(true);
     expect(turnsHelpSeen('hex', storage)).toBe(false);
+  });
+});
+
+describe('the teleporter and repulsor lines (12/15 playtest, #8182)', () => {
+  it('engine: Move 1 played on a teleporter lands 3 squares on, as the tip says', () => {
+    const b = emptyBoard('t', 10, 10);
+    setTile(b, 5, 5, { kind: 'teleporter' });
+    const r = run(makeState(b, [robot('a', 5, 5, 'N')]), { a: prog(card('move1', 500)) });
+    expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 2 });
+    expect(PIECE_TIP.teleporter).toContain('Move 1 lands 3 on');
+  });
+
+  it('engine: Move 2 into a repulsor bounces 2 back and loses the rest, as the tip says', () => {
+    const b = emptyBoard('r', 10, 10);
+    setTile(b, 5, 4, { kind: 'repulsor' });
+    const r = run(makeState(b, [robot('a', 5, 5, 'N')]), { a: prog(card('move2', 500)) });
+    expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 7 });
+    expect(PIECE_TIP.repulsor).toContain('Move 2 = 2 back');
+  });
+});
+
+describe('the turn-order card', () => {
+  it('lists the engine order: cards, belts, pushers, gears, crushers, lasers, waste, flags', () => {
+    const words = ['Cards', 'belts', 'Pushers', 'Gears', 'Crushers', 'Lasers', 'waste', 'Flags'];
+    expect(TURN_ORDER_CLASSIC).toHaveLength(words.length);
+    words.forEach((w, i) => expect(TURN_ORDER_CLASSIC[i]).toContain(w));
   });
 });

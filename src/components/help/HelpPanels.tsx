@@ -8,7 +8,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { PIECE_TIP, type PieceKey } from './pieces';
-import { turnLines, type GameKind } from './turnsText';
+import { AFTER_REGISTERS_CLASSIC, TURN_ORDER_CLASSIC, turnLines, type GameKind } from './turnsText';
 
 const seenKey = (game: GameKind) => `dd.turnsHelpSeen.${game}`;
 
@@ -58,6 +58,21 @@ export function TurnsHelp({ game, handSize }: { game: GameKind; handSize: number
           <li key={line}>{line}</li>
         ))}
       </ol>
+    </details>
+  );
+}
+
+/** Reference card: what happens, in order, inside every register (classic). */
+export function TurnOrderHelp() {
+  return (
+    <details className="help-panel turn-order-help" data-testid="turn-order-help">
+      <summary>Turn order: what happens in each register</summary>
+      <ol>
+        {TURN_ORDER_CLASSIC.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ol>
+      <p className="hint">{AFTER_REGISTERS_CLASSIC}</p>
     </details>
   );
 }

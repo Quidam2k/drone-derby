@@ -2667,7 +2667,7 @@ html.tv-mode {
     flex-direction: column;
   }
   /* The first-turn help is long: keep it BELOW the cards, which must stay in view. */
-  .programming-screen.split .programming-program-col .turns-help {
+  .programming-screen.split .programming-program-col :is(.turns-help, .turn-order-help) {
     order: 10;
     margin-top: 0.75rem;
   }
@@ -2682,6 +2682,15 @@ html.tv-mode {
   .programming-screen.split .hand-card {
     width: 74px;
   }
+}
+
+/* iOS Safari: a long press on the board would open the system callout / text
+   selection and cancel the pointer stream, taking the tooltip with it
+   (12/15 playtest, Jessica's iPad). The tooltip host opts out of both. */
+.board-tooltip-host {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* ---- board stage (glow-up G1, #7555) ------------------------------------

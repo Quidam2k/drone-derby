@@ -26,6 +26,7 @@ export function BoardTooltip({ tipsAt, children }: {
   const pressTimer = useRef<number | undefined>(undefined);
   const hideTimer = useRef<number | undefined>(undefined);
   const lastLongPress = useRef<number | null>(null);
+  const lastTouchDown = useRef<number | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number; above: boolean } | null>(null);
 
@@ -96,6 +97,7 @@ export function BoardTooltip({ tipsAt, children }: {
       hide();
       return;
     }
+    lastTouchDown.current = Date.now();
 
     // A stationary touch or pen press uses the original contact point.
     const start = {
@@ -159,9 +161,19 @@ export function BoardTooltip({ tipsAt, children }: {
         press.current = null;
         window.clearTimeout(pressTimer.current);
         window.clearTimeout(hoverTimer.current);
+        // iOS Safari cancels the pointer stream when a long press turns into
+        // its own gesture; the tip that press just opened must survive that.
+        const fired = lastLongPress.current;
+        if (fired !== null && Date.now() - fired <= 1500) return;
         hide();
       }}
       onContextMenu={(event) => {
+        // Touch and pen presses get no system context menu on the board: the
+        // long press is ours (the mouse keeps its right-click menu).
+        if (lastTouchDown.current !== null && Date.now() - lastTouchDown.current <= 2000) {
+          event.preventDefault();
+          return;
+        }
         const fired = lastLongPress.current;
         if (fired !== null && (tip?.kind === 'long-press' || Date.now() - fired <= 800)) {
           event.preventDefault();

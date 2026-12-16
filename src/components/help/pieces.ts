@@ -43,10 +43,10 @@ export type PieceKey = (typeof PIECE_ORDER)[number];
 export const PIECE_TIP: Record<PieceKey, string> = {
   checkpoint:
     'Flag: end a register ON the next flag, in number order, to claim it — passing over it mid-move does not count. Any flag you stop on becomes your respawn point.',
-  wrench: 'Wrench: end the turn here to repair 1 damage. It also becomes your respawn point.',
+  wrench: 'Wrench (not a flag): end the turn here to repair 1 damage. It also becomes your respawn point, but it is not one of the flags you race to.',
   spawn: 'Start square: where you begin, and your respawn point until you stop on a flag or wrench.',
   conveyor: 'Belt: carries you 1 space every register, after the cards. Curved belts turn you.',
-  express: 'Express belt: carries you 2 spaces every register.',
+  express: 'Express belt: the fast belt, carries you 2 spaces every register (a plain belt carries 1).',
   gear: 'Gear: turns you on the spot every register, after the belts.',
   pit: 'Pit: fall in — walking, pushed or carried — and you lose a life.',
   drain: 'Drain: a pit with a grate on it. Still a pit.',
@@ -58,8 +58,9 @@ export const PIECE_TIP: Record<PieceKey, string> = {
   radiation: 'Radiation: end the turn here and take 1 damage.',
   waste: 'Toxic waste: end any register here and take 1 damage.',
   portal: 'Portal: step in and come out of the same-colour twin, still moving.',
-  teleporter: 'Teleporter: play a move card standing here and you jump the card\'s spaces + 2 straight ahead.',
-  repulsor: 'Repulsor: run into it and it flings you straight back.',
+  teleporter:
+    'Teleporter: play a move card while standing here and you jump the card\'s spaces + 2, straight ahead, over whatever is between (Move 1 lands 3 on; Back Up jumps 2 forward). A robot on the landing square cancels the jump.',
+  repulsor: 'Repulsor: a move card that runs into it bounces you straight back as many squares as the card says (Move 2 = 2 back), and the rest of that move is lost.',
   oil: 'Oil: end a move card here and you slide on, the same way.',
   water: 'Water: a move card started here goes 1 space less. An arrow is a current that carries you like a belt.',
   whirlpool: 'Whirlpool: turns you like a gear, and ending a register here costs 1 damage.',
