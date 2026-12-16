@@ -2617,6 +2617,73 @@ html.tv-mode {
   }
 }
 
+/* ---- landscape split (playtest 12/15, #8182) ----------------------------
+   On a wide landscape screen (desktop, iPad on its side) the programming
+   screen puts the board on the left and the registers + hand on the right, so
+   both are on screen with no scrolling between them. Portrait and narrow
+   landscape (a phone on its side, couch controller) keep the stacked layout.
+   The board's size budget is the screen height minus the header and the
+   player row under it, and the screen width minus the cards column. */
+@media (orientation: landscape) and (min-width: 900px) {
+  .programming-screen.split {
+    --fit-w: 33rem;
+    --fit-h: 16rem;
+    max-width: min(98vw, 2400px);
+    padding-bottom: 0.5rem;
+  }
+  .programming-screen.split .programming-body {
+    display: flex;
+    gap: 1.25rem;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .programming-screen.split .programming-board-col {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .programming-screen.split .programming-board-col .game-layout {
+    flex-direction: column;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+  /* Player cards in a row under the board, as on a phone. */
+  .programming-screen.split .player-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    min-width: 0;
+    gap: 0.5rem;
+  }
+  .programming-screen.split .player-card {
+    flex: 1 1 9rem;
+  }
+  .programming-screen.split .programming-program-col {
+    flex: 0 0 26rem;
+    max-height: calc(100dvh - 5rem);
+    overflow-y: auto;
+    position: sticky;
+    top: 0.5rem;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The first-turn help is long: keep it BELOW the cards, which must stay in view. */
+  .programming-screen.split .programming-program-col .turns-help {
+    order: 10;
+    margin-top: 0.75rem;
+  }
+  .programming-screen.split .register-slot {
+    width: 74px;
+    height: 104px;
+  }
+  .programming-screen.split .registers {
+    gap: 0.4rem;
+    margin-top: 0.4rem;
+  }
+  .programming-screen.split .hand-card {
+    width: 74px;
+  }
+}
+
 /* ---- board stage (glow-up G1, #7555) ------------------------------------
    The 3D canvases are transparent; these paint what sits behind the board so
    it stands on a lit stage instead of floating in the page colour. CSS, not a

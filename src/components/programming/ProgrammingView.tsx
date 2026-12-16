@@ -228,7 +228,7 @@ export function ProgrammingView({
   }
 
   return (
-    <div className="screen programming-screen">
+    <div className={`screen programming-screen${boardOpen && programOpen ? ' split' : ''}`}>
       <header className="programming-header">
         <h2>
           <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
@@ -238,6 +238,11 @@ export function ProgrammingView({
         {boardToggle}
       </header>
 
+      {/* Wide landscape screens (12/15 playtest) put the board and the cards
+          side by side via .programming-screen.split; everywhere else the two
+          columns simply stack as before. */}
+      <div className="programming-body">
+      <div className="programming-board-col">
       <div className="game-layout">
         {boardOpen && (
           <BoardView
@@ -254,9 +259,10 @@ export function ProgrammingView({
       </div>
       {compactBoard && couchView === 'board' && <p className="hint couch-board-hint">{COUCH_BOARD_HINT}</p>}
       {boardOpen && <ClassicBoardLegend board={game.board} />}
+      </div>
 
       {programOpen && (
-        <>
+        <div className="programming-program-col">
           {choosingFacing && (
             <div className="respawn-facing-row" data-testid="respawn-facing">
               <span className="respawn-facing-label">Back in play — face:</span>
@@ -372,8 +378,9 @@ export function ProgrammingView({
               ⏻ Power down next turn{powerDown ? ' ✓' : ''}
             </button>
           </div>
-        </>
+        </div>
       )}
+      </div>
     </div>
   );
 }
