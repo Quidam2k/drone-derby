@@ -46,7 +46,12 @@ export interface ViewSettings extends View {
    * screen. Per device, default off.
    */
   controllerMode: boolean;
+  /** Replay speed the player last chose (12/15 playtest: it should be remembered). */
+  replaySpeed: number;
 }
+
+/** The speeds the replay offers; anything else read from storage is ignored. */
+export const REPLAY_SPEEDS = [0.5, 1, 2, 4] as const;
 
 const KEY = 'dd-view';
 const FOLLOW_MODES: readonly FollowMode[] = ['action', 'robot', 'free'];
@@ -59,7 +64,11 @@ export const DEFAULT_SETTINGS: ViewSettings = {
   follow: 'action',
   renderer: '3d',
   controllerMode: false,
+  replaySpeed: 1,
 };
+
+const validSpeed = (v: unknown): number =>
+  (REPLAY_SPEEDS as readonly unknown[]).includes(v) ? (v as number) : 1;
 
 let state: ViewSettings = read();
 let focusPlayer: PlayerId | null = null;
@@ -91,6 +100,7 @@ function read(): ViewSettings {
         ? (parsed.renderer as Renderer)
         : DEFAULT_SETTINGS.renderer,
       controllerMode: parsed?.controllerMode === true,
+      replaySpeed: validSpeed(parsed?.replaySpeed),
     };
   } catch {
     // Unparseable or unreadable — the default view is always safe.
@@ -140,11 +150,14 @@ export function setView(patch: Partial<ViewSettings>): void {
     patch.renderer && RENDERERS.includes(patch.renderer) ? patch.renderer : state.renderer;
   const controllerMode =
     typeof patch.controllerMode === 'boolean' ? patch.controllerMode : state.controllerMode;
+  const replaySpeed =
+    patch.replaySpeed === undefined ? state.replaySpeed : validSpeed(patch.replaySpeed);
   const next: ViewSettings = {
     ...clampView({ ...state, ...patch }),
     follow,
     renderer,
     controllerMode,
+    replaySpeed,
   };
   // Every field, by name — a field missing from this guard is a change that
   // silently never reaches localStorage or the subscribers.
@@ -154,7 +167,8 @@ export function setView(patch: Partial<ViewSettings>): void {
     next.zoom === state.zoom &&
     next.follow === state.follow &&
     next.renderer === state.renderer &&
-    next.controllerMode === state.controllerMode
+    next.controllerMode === state.controllerMode &&
+    next.replaySpeed === state.replaySpeed
   ) {
     return;
   }
@@ -169,7 +183,13 @@ export function setView(patch: Partial<ViewSettings>): void {
  * bouncing a player who chose the DOM board back into 3D is not "reset view".
  */
 export function resetView(): void {
-  setView({ ...DEFAULT_SETTINGS, renderer: state.renderer, controllerMode: state.controllerMode });
+  setView({
+    ...DEFAULT_SETTINGS,
+    renderer: state.renderer,
+    controllerMode: state.controllerMode,
+    replaySpeed: state.replaySpeed,
+  });
+  setViewTarget(null);
 }
 
 /**
@@ -208,6 +228,29 @@ export function setFocusPlayer(player: PlayerId | null): void {
   if (player === focusPlayer) return;
   focusPlayer = player;
   notify();
+}
+
+/**
+ * A robot the player asked to look at by clicking its player card (12/15
+ * playtest). Beats "my robot" while set; cleared by choosing a follow mode.
+ */
+let viewTarget: PlayerId | null = null;
+
+export function getViewTarget(): PlayerId | null {
+  return viewTarget;
+}
+
+export function setViewTarget(player: PlayerId | null): void {
+  if (player === viewTarget) return;
+  viewTarget = player;
+  notify();
+}
+
+/** Point the camera at one robot: follow it until a follow mode is chosen again. */
+export function focusRobot(player: PlayerId): void {
+  setViewTarget(player);
+  if (state.follow === 'robot') notify();
+  else setView({ follow: 'robot' });
 }
 
 /** Subscribe to any change above. Returns the unsubscribe. */

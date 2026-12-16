@@ -37,3 +37,38 @@ describe('saved camera view', () => {
     expect((await freshView()).tilt).toBe(52);
   });
 });
+
+describe('replay speed (12/15 playtest: remember the last speed)', () => {
+  it('reads a saved speed, and falls back to 1x for anything the replay does not offer', async () => {
+    storageWith({ replaySpeed: 4 });
+    expect((await freshView()).replaySpeed).toBe(4);
+    storageWith({ replaySpeed: 3 });
+    expect((await freshView()).replaySpeed).toBe(1);
+    storageWith({});
+    expect((await freshView()).replaySpeed).toBe(1);
+  });
+
+  it('setView stores a valid speed and ignores an invalid one; reset keeps it', async () => {
+    storageWith({});
+    vi.resetModules();
+    const m = await import('./viewSettings');
+    m.setView({ replaySpeed: 2 });
+    expect(m.getView().replaySpeed).toBe(2);
+    m.setView({ replaySpeed: 7 });
+    expect(m.getView().replaySpeed).toBe(1); // invalid -> default, never a bad speed
+    m.setView({ replaySpeed: 4 });
+    m.resetView();
+    expect(m.getView().replaySpeed).toBe(4);
+  });
+
+  it('focusRobot follows that robot until a follow mode is chosen again', async () => {
+    storageWith({});
+    vi.resetModules();
+    const m = await import('./viewSettings');
+    m.focusRobot('Player 2');
+    expect(m.getView().follow).toBe('robot');
+    expect(m.getViewTarget()).toBe('Player 2');
+    m.resetView();
+    expect(m.getViewTarget()).toBeNull();
+  });
+});

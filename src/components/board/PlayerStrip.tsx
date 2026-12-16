@@ -1,5 +1,6 @@
 import { lockedRegisterCount } from '../../engine';
 import type { VisualState } from '../replay/visualState';
+import { focusRobot } from '../../services/viewSettings';
 
 interface PlayerStripProps {
   visual: VisualState;
@@ -16,6 +17,17 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat }: PlayerStri
         <div
           key={r.player}
           className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}`}
+          // 12/15 playtest: click a player to zoom to that robot (3D board).
+          role="button"
+          tabIndex={0}
+          title={`Show ${r.player}'s robot on the board`}
+          data-testid={`player-card-${seat}`}
+          onClick={() => focusRobot(r.player)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            focusRobot(r.player);
+          }}
         >
           <div className="player-name">
             <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />

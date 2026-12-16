@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { playForEvent, isMuted, setMuted } from '../../services/audio';
+import { getView, setView } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { PlayerStrip } from '../board/PlayerStrip';
 import { caption, eventDuration } from './eventPresentation';
@@ -44,7 +45,7 @@ export function ReplayPlayer({
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<number>(1);
+  const [speed, setSpeed] = useState<number>(() => getView().replaySpeed);
   const [muted, setMutedLocal] = useState(() => isMuted());
   const [reelOpen, setReelOpen] = useState(false);
 
@@ -175,17 +176,21 @@ export function ReplayPlayer({
             setCursor(0);
             setPlaying(true);
           }}
-          title="watch again"
+          className={atEnd ? 'watch-again-ready' : ''}
+          title="watch this turn again"
           data-testid="watch-again"
         >
-          ↺
+          ↺ Watch again
         </button>
         <span className="speed-buttons">
           {SPEEDS.map((s) => (
             <button
               key={s}
               className={speed === s ? 'selected' : ''}
-              onClick={() => setSpeed(s)}
+              onClick={() => {
+                setSpeed(s);
+                setView({ replaySpeed: s }); // remembered for the next replay
+              }}
             >
               {s}×
             </button>

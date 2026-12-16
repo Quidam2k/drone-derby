@@ -331,8 +331,15 @@ export function NudgeButton({ g }: { g: GameView }) {
         onClick={() => {
           setNote(null);
           nudge({ gameId: g.gameId, client: clientStamp() })
-            .then(() => setNote('Nudge sent!'))
-            .catch((e: unknown) => setNote(errorMessage(e)));
+            .then(() =>
+              setNote(g.waitingOn.length ? `Nudge sent to ${g.waitingOn.join(', ')}.` : 'Nudge sent.'),
+            )
+            .catch((e: unknown) => {
+              const msg = errorMessage(e);
+              // Said plainly: a nudge that finds nobody waiting is "not needed",
+              // not a silent nothing (12/15 playtest).
+              setNote(/nobody to nudge/i.test(msg) ? 'Not needed: everyone has already submitted.' : msg);
+            });
         }}
       >
         👉 Nudge {coolingDown ? '(sent)' : ''}
@@ -369,7 +376,8 @@ function WaitingView({
       <p className="waiting-note" data-testid="waiting-note">
         {g.waitingOn.length > 0 ? (
           <>
-            Waiting on {g.waitingOn.join(', ')} — the replay starts as soon as everyone's in.{' '}
+            ✓ Your program is in. Waiting for {g.waitingOn.join(', ')} — the replay starts as soon as
+            everyone's in.{' '}
             <NudgeButton g={g} />
           </>
         ) : (

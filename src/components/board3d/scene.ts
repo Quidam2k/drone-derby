@@ -18,6 +18,7 @@ import type { RobotVisual, VisualState } from '../replay/visualState';
 import { logFlowEvent } from '../../services/telemetry';
 import {
   getFocusPlayer,
+  getViewTarget,
   getView,
   resetView,
   setView,
@@ -1010,7 +1011,7 @@ export async function createBoardScene(
     lastMode = mode;
     if (mode === 'free') return;
     if (mode === 'robot') {
-      const me = getFocusPlayer();
+      const me = getViewTarget() ?? getFocusPlayer();
       const robot = me ? current.visual.robots.find((r) => r.player === me) : undefined;
       // A wider radius than a single event: "my bot's area" has to keep the
       // pushes and the incoming lasers in frame, not just the chassis. The

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import {
   getFocusPlayer,
+  setViewTarget,
   getView,
   resetView,
   setView,
@@ -66,7 +67,10 @@ export function ViewControls({ piece = 'robot' }: { piece?: FollowPiece }) {
               aria-pressed={follow === mode}
               title={title}
               data-testid={`follow-${mode}`}
-              onClick={() => setView({ follow: mode })}
+              onClick={() => {
+                setViewTarget(null);
+                setView({ follow: mode });
+              }}
             >
               {label}
             </button>
