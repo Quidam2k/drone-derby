@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { inviteCodeFrom, parseHash } from './route';
+import { inviteCodeFrom, isLocalHost, parseHash } from './route';
+
+describe('isLocalHost (12/15 playtest: a localhost join link reached nobody)', () => {
+  it('flags this machine and home-network addresses', () => {
+    for (const h of ['localhost', 'LOCALHOST', '127.0.0.1', '[::1]', '::1', '192.168.1.20', '10.0.0.5', '172.20.1.1', 'solace.local'])
+      expect(isLocalHost(h), h).toBe(true);
+  });
+  it('leaves public hosts alone', () => {
+    for (const h of ['drone-derby.pages.dev', 'abc.drone-derby.pages.dev', '172.32.0.1', '8.8.8.8', 'localhost.example.com'])
+      expect(isLocalHost(h), h).toBe(false);
+  });
+});
 
 describe('parseHash', () => {
   it('parses every route', () => {

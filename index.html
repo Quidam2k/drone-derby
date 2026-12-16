@@ -15,6 +15,55 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--
+      Boot fallback (12/15 playtest: iPad Safari showed a blank page until a
+      manual refresh). If the app has not drawn anything after 8 s, or a
+      script fails to load (a stale cached copy), offer a reload that also
+      drops the cached copy. Plain script on purpose: it must run even when
+      the module bundle never does.
+    -->
+    <div id="boot-fallback" style="position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:1rem;background:#14161f;color:#e6e8ef;font:16px system-ui,sans-serif;text-align:center;padding:1.5rem">
+      <p style="margin:0">Drone Derby is taking a while to load.</p>
+      <button id="boot-reload" type="button" style="font:inherit;padding:0.7rem 1.4rem;border-radius:10px;border:0;background:#4f8cff;color:#fff">Tap to reload</button>
+    </div>
+    <script>
+      (function () {
+        var shown = false;
+        function show() {
+          var root = document.getElementById('root');
+          if (shown || (root && root.childElementCount > 0)) return;
+          shown = true;
+          var box = document.getElementById('boot-fallback');
+          if (box) box.style.display = 'flex';
+          // A slow load that finishes after all takes the offer away again.
+          if (root && window.MutationObserver)
+            new MutationObserver(function (_, obs) {
+              if (root.childElementCount > 0 && box) { box.style.display = 'none'; obs.disconnect(); }
+            }).observe(root, { childList: true });
+        }
+        setTimeout(show, 8000);
+        window.addEventListener('error', function (e) {
+          var t = e && e.target;
+          if (t && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) show();
+        }, true);
+        window.addEventListener('vite:preloadError', show);
+        document.getElementById('boot-reload').addEventListener('click', function () {
+          var jobs = [];
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations)
+              jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+                return Promise.all(rs.map(function (r) { return r.unregister(); }));
+              }));
+            if (window.caches && caches.keys)
+              jobs.push(caches.keys().then(function (ks) {
+                return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+              }));
+          } catch (err) {}
+          Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+          setTimeout(function () { location.reload(); }, 3000);
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

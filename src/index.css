@@ -1464,6 +1464,16 @@ button.quiet {
   display: flex;
   gap: 0.5rem;
 }
+.invite-local-warning {
+  margin: 0;
+  max-width: 32rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d29922;
+  border-radius: var(--radius);
+  background: rgba(210, 153, 34, 0.12);
+  font-size: 0.9rem;
+  text-align: center;
+}
 .invite-code-line {
   font-size: 0.85rem;
   color: var(--muted, #8b93a7);

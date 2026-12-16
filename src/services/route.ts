@@ -67,6 +67,25 @@ export function inviteUrl(code: string): string {
   return `${location.origin}${location.pathname}#/join/${code}`;
 }
 
+/** Where friends on other devices play (the deployed site). */
+export const PUBLIC_SITE = 'https://drone-derby.pages.dev/';
+
+/**
+ * True when this page is served from this machine or the home network
+ * (playtest.bat's localhost copy, a LAN address). A join link from such a
+ * page cannot reach a friend's device, and the game lives on the local dev
+ * backend, so it can't be rewritten to the public site either (12/15
+ * playtest: Jessica got "couldn't connect" from a localhost link).
+ */
+export function isLocalHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '::1') return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 /**
  * The invite code in whatever a player typed or pasted: a bare code, or a
  * whole join / TV link (#16315: a pasted link used to be cut to 12 characters
