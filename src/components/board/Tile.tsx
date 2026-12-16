@@ -8,6 +8,7 @@ import {
   FlamerSprite,
   GearSprite,
   OilSprite,
+  PoolSprite,
   PitSprite,
   PortalSprite,
   PusherSprite,
@@ -48,9 +49,13 @@ interface TileProps {
   flag?: number;
   /** The register playing now (1-5), or null outside a replay: lights the pieces due on it. */
   register?: number | null;
+  /** Compass letters of the orthogonal neighbours of the same pit/oil kind ("NE"): drawn as one pool. */
+  joined?: string;
 }
 
-function tileContent(def: TileDef) {
+function tileContent(def: TileDef, joined = '') {
+  if (joined && ((def.kind === 'pit' && def.style !== 'drain') || def.kind === 'oil'))
+    return <PoolSprite kind={def.kind} joined={joined} />;
   switch (def.kind) {
     case 'floor':
       return null;
@@ -87,15 +92,15 @@ function tileContent(def: TileDef) {
   }
 }
 
-export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag, register = null, altZone = false }: TileProps) {
+export function Tile({ def, walls, emitterFacings, pushers, crushers, flamers, flag, register = null, altZone = false, joined = '' }: TileProps) {
   // The static twin of the pre-activation tell (#16452/#16453): a piece due
   // on the register now playing gets `phase-armed` — a glow ring that stays
   // under reduced motion; the quiver on top is CSS motion only.
   const armed = (rs: number[]) => (isArmed(rs, register) ? ' phase-armed' : '');
   const tileArmed = def.kind === 'trapdoor' ? armed(def.registers) : '';
   return (
-    <div className={`tile tile-${def.kind}${tileArmed}${altZone ? ' zone-alt' : ''}`} title={tileTitle(def)}>
-      {tileContent(def)}
+    <div className={`tile tile-${def.kind}${tileArmed}${altZone ? ' zone-alt' : ''}${joined ? ' pool-joined' : ''}`} title={tileTitle(def)}>
+      {tileContent(def, joined)}
       {flag !== undefined && (
         <div className="flag-overlay" title={tileTitle({ kind: 'checkpoint', n: flag })} data-flag={flag}>
           <CheckpointSprite n={flag} />

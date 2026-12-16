@@ -5,7 +5,7 @@
 // render as overlays keyed off the current replay event.
 
 import { useEffect, useRef, type CSSProperties } from 'react';
-import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
+import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position, TileDef } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
 import type { GhostMark } from './ghosts';
 import { Tile, type WallSeg } from './Tile';
@@ -54,6 +54,20 @@ function robotBodyStyle(angle: number): CSSProperties {
  * can put the same value on its wrapper, keeping the hit layer aligned
  * with the tiles.
  */
+/** Compass letters of the orthogonal neighbours that are the same pit/oil kind as (x, y), or ''. */
+export function likeNeighbours(board: { tiles: TileDef[][] }, x: number, y: number): string {
+  const me = board.tiles[y]?.[x];
+  if (!me || !((me.kind === 'pit' && me.style !== 'drain') || me.kind === 'oil')) return '';
+  const same = (t: TileDef | undefined) =>
+    !!t && t.kind === me.kind && (t.kind !== 'pit' || t.style !== 'drain');
+  let out = '';
+  if (same(board.tiles[y - 1]?.[x])) out += 'N';
+  if (same(board.tiles[y]?.[x + 1])) out += 'E';
+  if (same(board.tiles[y + 1]?.[x])) out += 'S';
+  if (same(board.tiles[y]?.[x - 1])) out += 'W';
+  return out;
+}
+
 export function tileFit(board: { width: number; height: number }): string {
   // The --fit-* vars are unset everywhere except the TV screen (#7127), which
   // budgets its own chrome and lifts the 52px cap so the board fills a TV.
@@ -198,6 +212,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               crushers={crushersByCell.get(`${x},${y}`)}
               flamers={flamersByCell.get(`${x},${y}`)}
               flag={flagsByCell.get(`${x},${y}`)}
+              joined={likeNeighbours(board, x, y)}
               register={liveRegister(visual.register, currentEvent)}
               altZone={isAltDeckZone(x, y)}
             />

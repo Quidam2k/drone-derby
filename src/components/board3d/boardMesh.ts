@@ -492,11 +492,18 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     flagCloths.add({ pos: foot, scale: FLAG_SCALE });
   }
 
+  /** Does an orthogonal neighbour of (x, y) have the same tile kind? Pits and
+   * oil read as one pool, not a row of separate holes (12/15 playtest). */
+  function hasLikeNeighbour(kind: TileDef['kind'], x: number, y: number): boolean {
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => board.tiles[y + dy]?.[x + dx]?.kind === kind);
+  }
+
   function addTile(def: TileDef, x: number, y: number) {
     if (def.kind === 'pit') {
       pitFloors.add({ pos: centre(x, y, -SLAB - 0.12) });
       pitGlows.add({ pos: centre(x, y, -SLAB - 0.12) });
-      pitRims.add({ pos: centre(x, y, -0.02) });
+      // A pit next to another pit is one hole: only a lone pit wears the round rim.
+      if (!hasLikeNeighbour('pit', x, y)) pitRims.add({ pos: centre(x, y, -0.02) });
       // A drain is a pit wearing a grate. The kit's grate is the whole
       // opening in one piece; the primitive is a single bar, so it takes five
       // placements — chord-scaled, because the primitive rim is a torus.
@@ -581,12 +588,15 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
             color: tint,
           });
         }
-        // Two tangential chevrons showing which way the gear turns.
-        for (const side of [1, -1]) {
+        // Three tangential chevrons round the rim: a pinwheel that reads as the
+        // way this gear turns from any camera angle (12/15 playtest: the two
+        // small chevrons were not enough). yaw = quarter-turn(cw/ccw) - t.
+        for (let k = 0; k < 3; k++) {
+          const t = (k * Math.PI * 2) / 3 + Math.PI / 2;
           gearArrows.add({
-            pos: new THREE.Vector3(x + 0.5 + side * 0.2, 0.1, y + 0.5),
-            yaw: (def.cw ? side : -side) * (Math.PI / 2),
-            scale: 0.62,
+            pos: new THREE.Vector3(x + 0.5 + 0.25 * Math.cos(t), 0.12, y + 0.5 + 0.25 * Math.sin(t)),
+            yaw: (def.cw ? Math.PI / 2 : -Math.PI / 2) - t,
+            scale: 0.85,
           });
         }
         break;
@@ -632,7 +642,8 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         oilPatches.add({
           pos: centre(x, y, 0.025),
           yaw: ((x * 5 + y * 11) % 8) * (Math.PI / 8),
-          scale: new THREE.Vector3(1, 1, 0.78),
+          // Oil beside oil spreads wide enough that the patches run together.
+          scale: hasLikeNeighbour('oil', x, y) ? new THREE.Vector3(1.22, 1, 1.22) : new THREE.Vector3(1, 1, 0.78),
         });
         break;
       case 'water':

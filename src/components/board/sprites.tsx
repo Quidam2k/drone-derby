@@ -126,6 +126,55 @@ export function RadiationSprite() {
 }
 
 /** Oil slick (house rule): a glossy black splat with a sheen. */
+/**
+ * A pit or oil square that touches another of its kind (12/15 playtest: "they
+ * need to look as if they are part of a long pool"). The art runs edge to edge
+ * on the joined sides, and only the exposed sides get an outline and rounded
+ * corners, so a row of pits reads as one trench and oil as one slick.
+ * `joined` holds the compass letters of the like neighbours, e.g. "NE".
+ */
+export function PoolSprite({ kind, joined }: { kind: 'pit' | 'oil'; joined: string }) {
+  const n = joined.includes('N'), e = joined.includes('E'), s = joined.includes('S'), w = joined.includes('W');
+  const pad = 4;
+  const r = 12;
+  const x0 = w ? 0 : pad, x1 = e ? 52 : 52 - pad, y0 = n ? 0 : pad, y1 = s ? 52 : 52 - pad;
+  // A corner rounds only when both of its sides are exposed.
+  const rTL = !n && !w ? r : 0, rTR = !n && !e ? r : 0, rBR = !s && !e ? r : 0, rBL = !s && !w ? r : 0;
+  const body =
+    `M ${x0 + rTL} ${y0} L ${x1 - rTR} ${y0} ` + (rTR ? `A ${rTR} ${rTR} 0 0 1 ${x1} ${y0 + rTR} ` : '') +
+    `L ${x1} ${y1 - rBR} ` + (rBR ? `A ${rBR} ${rBR} 0 0 1 ${x1 - rBR} ${y1} ` : '') +
+    `L ${x0 + rBL} ${y1} ` + (rBL ? `A ${rBL} ${rBL} 0 0 1 ${x0} ${y1 - rBL} ` : '') +
+    `L ${x0} ${y0 + rTL} ` + (rTL ? `A ${rTL} ${rTL} 0 0 1 ${x0 + rTL} ${y0} ` : '') + 'Z';
+  const pit = kind === 'pit';
+  // The outline is drawn only along exposed sides.
+  const edges: string[] = [];
+  if (!n) edges.push(`M ${x0 + rTL} ${y0} L ${x1 - rTR} ${y0}`);
+  if (!e) edges.push(`M ${x1} ${y0 + rTR} L ${x1} ${y1 - rBR}`);
+  if (!s) edges.push(`M ${x0 + rBL} ${y1} L ${x1 - rBR} ${y1}`);
+  if (!w) edges.push(`M ${x0} ${y0 + rTL} L ${x0} ${y1 - rBL}`);
+  return (
+    <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true" data-pool={joined}>
+      <path d={body} fill={pit ? '#04050a' : '#121216'} />
+      {edges.length > 0 && (
+        <path
+          d={edges.join(' ')}
+          fill="none"
+          stroke={pit ? 'var(--wall)' : '#3a3a48'}
+          strokeWidth={pit ? 3 : 2}
+          strokeDasharray={pit ? '5.2 6' : undefined}
+          strokeLinecap="round"
+          opacity={pit ? 0.55 : 1}
+        />
+      )}
+      {pit ? (
+        <circle cx="26" cy="26" r="8" fill="#000" opacity="0.5" />
+      ) : (
+        <path d="M 17 22 C 21 17, 29 16, 33 19" fill="none" stroke="#6a6f8a" strokeWidth="2" strokeLinecap="round" opacity="0.7" />
+      )}
+    </svg>
+  );
+}
+
 export function OilSprite() {
   return (
     <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true">
@@ -540,14 +589,24 @@ export function GearSprite({ cw }: { cw: boolean }) {
           strokeWidth="1.5"
         />
         <circle cx="26" cy="26" r="6" fill="rgba(0, 0, 0, 0.45)" />
+        {/* 12/15 playtest: the turn arrow was too faint to read. A pale arc and
+            head over a dark underlay read on both the violet and the amber. */}
         <path
-          d="M 26 15 A 11 11 0 1 1 15 26"
+          d="M 26 14.5 A 11.5 11.5 0 1 1 14.5 26"
           fill="none"
-          stroke="rgba(0, 0, 0, 0.55)"
-          strokeWidth="3.5"
+          stroke="rgba(20, 16, 40, 0.75)"
+          strokeWidth="8"
           strokeLinecap="round"
         />
-        <polygon points="15,18.5 10.8,27 19.2,27" fill="rgba(0, 0, 0, 0.55)" />
+        <polygon points="14.5,15 8,27.5 21,27.5" fill="rgba(20, 16, 40, 0.75)" stroke="rgba(20, 16, 40, 0.75)" strokeWidth="3" strokeLinejoin="round" />
+        <path
+          d="M 26 14.5 A 11.5 11.5 0 1 1 14.5 26"
+          fill="none"
+          stroke="#f6f7fb"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+        />
+        <polygon points="14.5,17 10,26.5 19,26.5" fill="#f6f7fb" />
       </g>
     </svg>
   );

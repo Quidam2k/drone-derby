@@ -402,6 +402,15 @@ select:focus {
   background: #171a24;
 }
 
+/* A pit/oil square inside a pool: no grid line or inner shadow where it joins
+   its neighbour (the sprite draws the outline on the exposed sides only). */
+.tile.pool-joined {
+  box-shadow: none;
+}
+.tile-oil.pool-joined {
+  background: transparent;
+}
+
 .tile-radiation {
   background: #232a18;
 }
