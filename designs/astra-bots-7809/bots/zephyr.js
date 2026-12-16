@@ -2,8 +2,8 @@ export const meta = {
   id: "zephyr",
   name: "Zephyr",
   tagline: "Why take the corners?",
-  silhouette: "Two oversized circular lift fans flank a narrow dart-shaped fuselage with a single swept tail fin.",
-  parts: ["rotor_L", "rotor_R", "head"]
+  silhouette: "A low racing dart with four exposed slicks, a luminous nose, a tiny pilot helmet and a swept shark fin.",
+  parts: ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR", "head"]
 };
 
 export function build(THREE, opts = {}) {
@@ -11,15 +11,19 @@ export function build(THREE, opts = {}) {
   root.name = meta.id;
 
   const PI = Math.PI;
+  const V = THREE.Vector3;
   const material = (color, metalness = 0.12, roughness = 0.36) =>
     new THREE.MeshStandardMaterial({ color, metalness, roughness });
 
-  const paint = material(opts.color ?? 0x238dde);
-  const trim = material(opts.accent ?? 0xffedc4);
-  const rubber = material(0x222735, 0.04, 0.76);
-  const steel = material(0x91a5af, 0.68, 0.29);
-  const glass = material(0x102536, 0.32, 0.19);
-  const light = material(0x91fff0, 0.08, 0.21);
+  const paint = material(opts.color ?? 0x00b8c8, 0.28, 0.26);
+  const trim = material(opts.accent ?? 0xeaff54, 0.16, 0.28);
+  const rubber = material(0x191f2b, 0.04, 0.78);
+  const carbon = material(0x303a49, 0.22, 0.48);
+  const steel = material(0xa3b6c5, 0.72, 0.25);
+  const glass = material(0x0b2036, 0.38, 0.14);
+  const light = material(0xd4ffff, 0.08, 0.18);
+  light.emissive.setHex(0x80faff);
+  light.emissiveIntensity = 1.65;
 
   function mesh(p, g, m, x, y, z) {
     const o = new THREE.Mesh(g, m);
@@ -42,150 +46,165 @@ export function build(THREE, opts = {}) {
     return o;
   }
 
-  function drum(p, m, x, y, z, top, bottom, h) {
-    return mesh(p, new THREE.CylinderGeometry(top, bottom, h, 32),
-      m, x, y, z);
+  function axle(p, m, x, y, z, r, length) {
+    const g = new THREE.CylinderGeometry(r, r, length, 32);
+    return mesh(p, g.rotateZ(PI / 2), m, x, y, z);
   }
 
-  function horizontal(points, h, bevel = 0) {
-    const shape = new THREE.Shape(
-      points.map(([x, z]) => new THREE.Vector2(x, -z))
-    );
+  function plate(points, depth, bevel = 0) {
+    const shape = new THREE.Shape();
+    points.forEach(([x, y], i) => {
+      if (i === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    });
+    shape.closePath();
 
     const g = new THREE.ExtrudeGeometry(shape, {
-      depth: h,
-      bevelEnabled: bevel > 0,
-      bevelSize: bevel,
-      bevelThickness: bevel,
-      bevelSegments: 2
+      depth, bevelEnabled: bevel > 0,
+      bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3
     });
-
-    return g.rotateX(-PI / 2);
+    return g.translate(0, 0, -depth / 2);
   }
 
-  mesh(root, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 64),
-    rubber, 0, 0.03, 0);
+  function deck(m, points, y, depth, bevel, rake = 0) {
+    const g = plate(points, depth, bevel);
+    return mesh(root, g.rotateX(PI / 2 - rake), m, 0, y, 0);
+  }
 
-  const ring = new THREE.TorusGeometry(0.476, 0.006, 6, 64, 2 * PI - 0.4);
-  ring.rotateZ(PI / 2 + 0.2).rotateX(PI / 2);
-  mesh(root, ring, paint, 0, 0.06, 0);
+  function rod(m, a, b, r) {
+    const start = new V(...a);
+    const end = new V(...b);
+    const mid = start.clone().lerp(end, 0.5);
+    const g = new THREE.CylinderGeometry(r, r, start.distanceTo(end), 12);
+    const o = mesh(root, g, m, mid.x, mid.y, mid.z);
+    o.quaternion.setFromUnitVectors(new V(0, 1, 0), end.sub(start).normalize());
+  }
 
-  mesh(root, horizontal([
-    [0, 0.486], [0.061, 0.410],
-    [0, 0.429], [-0.061, 0.410]
-  ], 0.012), trim, 0, 0.06, 0);
+  // Rounded racing slicks with recessed rims and five rotating spokes.
+  function wheel(name, s, x, z, r, w) {
+    const hub = joint(root, name, s * x, r, z);
+    const profile = [
+      [0, -1], [0.76, -1], [0.89, -0.96], [0.97, -0.81],
+      [1, -0.61], [1, -0.31], [0.975, -0.27], [0.975, -0.22],
+      [1, -0.18], [1, 0.18], [0.975, 0.22], [0.975, 0.27],
+      [1, 0.31], [1, 0.61], [0.97, 0.81], [0.89, 0.96],
+      [0.76, 1], [0, 1]
+    ].map(([a, b]) => new THREE.Vector2(a * r, b * w));
 
-  // A recessed display support gives the craft a hovering stance.
-  drum(root, rubber, 0, 0.088, -0.023, 0.101, 0.139, 0.056);
-  drum(root, steel, 0, 0.194, -0.023, 0.054, 0.07, 0.17);
-  drum(root, light, 0, 0.258, -0.023, 0.078, 0.078, 0.019);
+    const tire = new THREE.LatheGeometry(profile, 48);
+    mesh(hub, tire.rotateZ(-PI / 2), rubber, 0, 0, 0);
 
-  const wing = horizontal([
-    [-0.258, 0.013], [0.258, 0.013],
-    [0.258, -0.082], [-0.258, -0.082]
-  ], 0.038, 0.009);
+    axle(hub, steel, s * w, 0, 0, r * 0.68, 0.009);
+    axle(hub, glass, s * (w + 0.005), 0, 0, r * 0.57, 0.006);
 
-  mesh(root, wing, steel, 0, 0.273, 0);
+    const rim = new THREE.TorusGeometry(r * 0.73, 0.004, 8, 40);
+    mesh(hub, rim.rotateY(PI / 2), trim, s * w, 0, 0);
 
-  // A closed lathed profile gives the ducts a molded rolled lip.
-  const section = [
-    [0.133, -0.057],
-    [0.181, -0.057],
-    [0.202, -0.031],
-    [0.207, 0.016],
-    [0.195, 0.054],
-    [0.184, 0.064],
-    [0.145, 0.064],
-    [0.133, 0.047],
-    [0.133, -0.057]
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-
-  const duct = new THREE.LatheGeometry(section, 40);
-  const lip = new THREE.TorusGeometry(0.174, 0.006, 6, 40);
-  lip.rotateX(PI / 2);
-
-  for (const s of [-1, 1]) {
-    const x = s * 0.235;
-    const z = -0.044;
-
-    mesh(root, duct, paint, x, 0.348, z);
-    mesh(root, lip, trim, x, 0.414, z);
-
-    drum(root, rubber, x, 0.311, z, 0.048, 0.058, 0.071);
-
-    const rotor = joint(root, s > 0 ? "rotor_L" : "rotor_R",
-      x, 0.361, z);
-
-    // Mirrored blade sweep suggests counter-rotating fans.
-    const blade = horizontal([
-      [s * 0.021, -0.016],
-      [s * 0.096, -0.044],
-      [s * 0.123, -0.017],
-      [s * 0.115, 0.011],
-      [s * 0.037, 0.021]
-    ], 0.014, 0.002);
-
-    for (let i = 0; i < 6; i++) {
-      const b = mesh(rotor, blade, paint, 0, 0, 0);
-      b.rotation.y = i * PI / 3;
+    const spoke = new THREE.BoxGeometry(0.008, r * 0.49, r * 0.115);
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2 * PI / 5;
+      const o = mesh(hub, spoke, paint, s * (w + 0.009),
+        r * 0.34 * Math.cos(a), r * 0.34 * Math.sin(a));
+      o.rotation.x = a + s * 0.23;
     }
 
-    drum(rotor, steel, 0, 0.016, 0, 0.042, 0.051, 0.035);
-    oval(rotor, trim, 0, 0.036, 0, 0.035, 0.021, 0.035);
+    axle(hub, trim, s * (w + 0.012), 0, 0, r * 0.19, 0.009);
+    axle(hub, steel, s * (w + 0.017), 0, 0, r * 0.095, 0.005);
   }
-
-  const hull = [
-    [0, 0.38],
-    [0.088, 0.222],
-    [0.115, -0.064],
-    [0.059, -0.25],
-    [0.047, -0.349],
-    [-0.047, -0.349],
-    [-0.059, -0.25],
-    [-0.115, -0.064],
-    [-0.088, 0.222]
-  ];
-
-  mesh(root, horizontal(hull, 0.081, 0.014),
-    paint, 0, 0.314, 0);
-
-  oval(root, paint, 0, 0.399, 0.044, 0.109, 0.069, 0.223);
-
-  // A narrow ivory nose flashes ahead of the fan circles.
-  mesh(root, horizontal([
-    [0, 0.373], [0.033, 0.289], [-0.033, 0.289]
-  ], 0.009, 0.002), trim, 0, 0.404, 0);
-
-  // Build the tail fin in the ZY plane.
-  const finShape = new THREE.Shape();
-  finShape.moveTo(-0.115, 0);
-  finShape.lineTo(-0.301, 0.172);
-  finShape.lineTo(-0.365, 0.172);
-  finShape.lineTo(-0.323, 0);
-  finShape.closePath();
-
-  const fin = new THREE.ExtrudeGeometry(finShape, {
-    depth: 0.027,
-    bevelEnabled: true,
-    bevelSize: 0.006,
-    bevelThickness: 0.006,
-    bevelSegments: 2
-  });
-
-  fin.translate(0, 0, -0.0135).rotateY(-PI / 2);
-  mesh(root, fin, paint, 0, 0.391, 0);
-
-  const head = joint(root, "head", 0, 0.431, 0.133);
-
-  oval(head, paint, 0, 0.042, 0, 0.123, 0.11, 0.135);
-  oval(head, glass, 0, 0.036, 0.092, 0.111, 0.055, 0.056);
 
   for (const s of [-1, 1]) {
-    oval(head, light, s * 0.046, 0.041, 0.143,
-      0.021, 0.029, 0.011);
+    const side = s < 0 ? "L" : "R";
+    wheel("wheel_F" + side, s, 0.307, -0.285, 0.118, 0.054);
+    wheel("wheel_R" + side, s, 0.317, 0.287, 0.146, 0.064);
+
+    // Exposed triangular suspension arms.
+    for (const z of [-0.365, -0.155]) {
+      rod(steel, [s * 0.095, 0.121, z], [s * 0.277, 0.118, -0.285], 0.012);
+    }
+    for (const z of [0.145, 0.365]) {
+      rod(carbon, [s * 0.135, 0.142, z], [s * 0.278, 0.146, 0.287], 0.018);
+    }
   }
 
-  oval(head, trim, 0, 0.139, -0.012, 0.019, 0.015, 0.076);
+  // A narrow, forward-raked monocoque over a dark undertray.
+  const hull = [
+    [-0.067, -0.444], [0.067, -0.444], [0.122, -0.296],
+    [0.195, -0.055], [0.199, 0.139], [0.139, 0.338],
+    [0.062, 0.421], [-0.062, 0.421], [-0.139, 0.338],
+    [-0.199, 0.139], [-0.195, -0.055], [-0.122, -0.296]
+  ];
+
+  deck(carbon, hull, 0.109, 0.055, 0.009, 0.055);
+  deck(paint, hull, 0.170, 0.106, 0.016, 0.105);
+
+  // Low front splitter and swept side fairings.
+  deck(carbon, [
+    [-0.215, -0.386], [-0.102, -0.468], [0.102, -0.468],
+    [0.215, -0.386], [0.205, -0.354], [-0.205, -0.354]
+  ], 0.079, 0.018, 0.005);
+
+  for (const s of [-1, 1]) {
+    deck(trim, [
+      [s * 0.091, -0.461], [s * 0.211, -0.388],
+      [s * 0.205, -0.366], [s * 0.087, -0.435]
+    ], 0.094, 0.008, 0.003);
+
+    deck(paint, [
+      [s * 0.136, -0.168], [s * 0.298, 0.071],
+      [s * 0.282, 0.112], [s * 0.157, 0.127]
+    ], 0.151, 0.071, 0.012, 0.09);
+
+    deck(trim, [
+      [s * 0.177, -0.096], [s * 0.286, 0.076],
+      [s * 0.266, 0.092], [s * 0.193, 0.014]
+    ], 0.202, 0.005, 0.002, 0.09);
+  }
+
+  // A bold forward-pointing chevron follows the slope of the hood.
+  deck(trim, [
+    [0, -0.421], [0.083, -0.214], [0.062, -0.157],
+    [0, -0.294], [-0.062, -0.157], [-0.083, -0.214]
+  ], 0.241, 0.005, 0.002, 0.105);
+
+  // The headlight sits in a raised, upward-tilted nose housing.
+  const lamp = joint(root, "headlight", 0, 0.153, -0.449);
+  lamp.rotation.x = 0.36;
+  const bezel = [
+    [-0.095, 0.023], [-0.071, -0.032], [0.071, -0.032],
+    [0.095, 0.023], [0.067, 0.036], [-0.067, 0.036]
+  ];
+  mesh(lamp, plate(bezel, 0.049, 0.009), carbon, 0, 0, 0);
+  mesh(lamp, plate(bezel, 0.009, 0.003), steel, 0, 0, -0.033)
+    .scale.set(0.87, 0.80, 1);
+  mesh(lamp, plate(bezel, 0.008, 0.003), light, 0, 0, -0.041)
+    .scale.set(0.76, 0.61, 1);
+
+  // A swept vertical tail carries a contrasting leading edge.
+  const fin = plate([
+    [0.133, 0.244], [0.394, 0.458], [0.470, 0.473],
+    [0.397, 0.274], [0.329, 0.239]
+  ], 0.032, 0.007);
+  mesh(root, fin.rotateY(-PI / 2), paint, 0, 0, 0);
+
+  const flash = plate([
+    [0.238, 0.329], [0.396, 0.461], [0.468, 0.476],
+    [0.453, 0.436], [0.385, 0.426]
+  ], 0.048, 0.002);
+  mesh(root, flash.rotateY(-PI / 2), trim, 0, 0, 0);
+
+  // The pilot swivels around local Y independently of the chassis.
+  oval(root, carbon, 0, 0.241, 0.009, 0.153, 0.046, 0.163);
+  const head = joint(root, "head", 0, 0.267, 0.003);
+
+  oval(head, paint, 0, 0.048, 0, 0.127, 0.107, 0.121);
+  oval(head, glass, 0, 0.044, -0.073, 0.119, 0.063, 0.069);
+  oval(head, trim, 0, 0.147, 0.008, 0.023, 0.015, 0.071);
+
+  for (const s of [-1, 1]) {
+    oval(head, light, s * 0.047, 0.045, -0.135, 0.021, 0.027, 0.009);
+    axle(head, carbon, s * 0.121, 0.044, 0.004, 0.041, 0.014);
+    axle(head, trim, s * 0.131, 0.044, 0.004, 0.027, 0.009);
+  }
 
   return root;
 }
