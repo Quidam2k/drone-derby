@@ -1,0 +1,147 @@
+import * as THREE from 'three';
+import { buildAstra } from '/src/components/board3d/astra/index.ts';
+import { SEAT_COLORS, SEATS } from '/src/components/board3d/robots.ts';
+
+declare global {
+  interface Window {
+    __astraSprites?: { sprites: string[]; hero: string };
+    __astraSpritesError?: string;
+  }
+}
+
+const RENDER_SIZE = 384; // supersampled render size
+const SPRITE_SIZE = 192; // final sprite size
+const HALF_SIZE = 0.56; // ortho frustum half-size (1.12 tiles across)
+const ELEVATION = THREE.MathUtils.degToRad(66);
+const DISTANCE = 4;
+const AIM = new THREE.Vector3(0, 0.34, 0);
+
+const HERO_W = 1200;
+const HERO_H = 260;
+
+/** Dispose geometries, materials and any textures held by materials. */
+function disposeObject(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (!mat) return;
+    for (const m of Array.isArray(mat) ? mat : [mat]) {
+      for (const value of Object.values(m)) {
+        if (value instanceof THREE.Texture) value.dispose();
+      }
+      m.dispose();
+    }
+  });
+}
+
+/** Add a directional light positioned relative to the aim point, aimed at it. */
+function addDirectional(
+  scene: THREE.Scene,
+  color: number,
+  intensity: number,
+  offset: THREE.Vector3,
+): void {
+  const light = new THREE.DirectionalLight(color, intensity);
+  light.position.copy(AIM).add(offset);
+  light.target.position.copy(AIM);
+  scene.add(light.target); // target must be in the scene for its matrix to update
+  scene.add(light);
+}
+
+function buildScene(): THREE.Scene {
+  const scene = new THREE.Scene(); // no background, no ground, no shadows
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4050, 1.3));
+  // Key is kept high so the highlight doesn't swing when the sprite is CSS-rotated.
+  addDirectional(scene, 0xffffff, 2.4, new THREE.Vector3(-1.3, 2.8, -0.9));
+  addDirectional(scene, 0xb8ccff, 0.8, new THREE.Vector3(1.9, 1.4, 0.6)); // fill
+  addDirectional(scene, 0xb3dbff, 1.2, new THREE.Vector3(0.5, 1.9, 2.0)); // rim
+  return scene;
+}
+
+async function main(): Promise<void> {
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    preserveDrawingBuffer: true,
+  });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = buildScene();
+
+  // ---- Per-seat sprites ----
+  const camera = new THREE.OrthographicCamera(-HALF_SIZE, HALF_SIZE, HALF_SIZE, -HALF_SIZE, 0.1, 20);
+  // Behind the robot (+Z side) so its nose (-Z) points up the image.
+  camera.position.set(
+    AIM.x,
+    AIM.y + DISTANCE * Math.sin(ELEVATION),
+    AIM.z + DISTANCE * Math.cos(ELEVATION),
+  );
+  camera.lookAt(AIM);
+
+  const out = document.createElement('canvas');
+  out.width = SPRITE_SIZE;
+  out.height = SPRITE_SIZE;
+  const ctx = out.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  const sprites: string[] = [];
+  renderer.setSize(RENDER_SIZE, RENDER_SIZE, false);
+  for (let seat = 0; seat < SEATS; seat++) {
+    const bot = buildAstra(seat, SEAT_COLORS[seat]);
+    scene.add(bot);
+    renderer.render(scene, camera);
+    ctx.clearRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+    ctx.drawImage(renderer.domElement, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
+    sprites.push(out.toDataURL('image/png'));
+    scene.remove(bot);
+    disposeObject(bot);
+  }
+
+  // ---- Hero strip (review contact sheet) ----
+  const SPACING = 1.05;
+  const bots: THREE.Group[] = [];
+  for (let seat = 0; seat < SEATS; seat++) {
+    const bot = buildAstra(seat, SEAT_COLORS[seat]);
+    // The camera looks along +Z, so +X is screen LEFT: negate to put seat 0 on the left.
+    bot.position.x = -(seat - (SEATS - 1) / 2) * SPACING;
+    // Bots face -Z; a +35 degree yaw swings the nose toward -X, i.e. toward
+    // the front-left camera below.
+    bot.rotation.y = THREE.MathUtils.degToRad(35);
+    scene.add(bot);
+    bots.push(bot);
+  }
+
+  const heroCam = new THREE.PerspectiveCamera(30, HERO_W / HERO_H, 0.1, 50);
+  const heroTarget = new THREE.Vector3(0, 0.35, 0);
+  // Square-on to the row from the front (-Z) and a little above, so the six
+  // stand in one straight line; each bot's own yaw gives the 3/4 view.
+  const viewDir = new THREE.Vector3(0, 0.35, -1).normalize();
+  heroCam.position.copy(heroTarget).addScaledVector(viewDir, 2.9);
+  heroCam.lookAt(heroTarget);
+
+  // A review sheet, not a game asset: an opaque dark backdrop reads better.
+  renderer.setClearColor(0x1b1f2a, 1);
+  renderer.setSize(HERO_W, HERO_H, false);
+  renderer.render(scene, heroCam);
+  const hero = renderer.domElement.toDataURL('image/png');
+
+  for (const bot of bots) {
+    scene.remove(bot);
+    disposeObject(bot);
+  }
+  renderer.dispose();
+
+  window.__astraSprites = { sprites, hero };
+}
+
+main().catch((err) => {
+  window.__astraSpritesError = String(err);
+});

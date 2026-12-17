@@ -28,7 +28,7 @@ let done = 0;
 for (const id of ids) {
   const cell = document.createElement("div"); cell.className = "cell"; grid.appendChild(cell);
   try {
-    const mod = await import(`./bots/${id}.js`);
+    const mod = await import(`/src/components/board3d/astra/${id}.js`);
     const canvas = document.createElement("canvas"); cell.appendChild(canvas);
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     const w = 400, h = 260; r.setSize(w, h, false);

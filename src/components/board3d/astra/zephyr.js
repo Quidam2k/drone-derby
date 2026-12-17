@@ -24,6 +24,7 @@ export function build(THREE, opts = {}) {
   const light = material(0xd4ffff, 0.08, 0.18);
   light.emissive.setHex(0x80faff);
   light.emissiveIntensity = 1.65;
+  light.name = "eye"; // blinks and powers down with the game rig
 
   function mesh(p, g, m, x, y, z) {
     const o = new THREE.Mesh(g, m);

@@ -76,15 +76,17 @@ the setup-screen thumbnails and the editor look like a different game to the
 one you play. That is expected. If the `.glb` is missing the board falls back
 to the old procedural primitives and logs one warning.
 
-The robots are modelled and **animated** the same way, from
-`public/models/robot-*.glb` (rebuild with `npm run art -- --glb`). Treads
-roll, the hexapod walks a gait cycle, the wheeler's wheels spin and the
-hover bobs. The animation clock is **distance travelled, not time**, so a
-robot's parts move exactly as far as the robot does and everything stops
-dead the moment the board settles — a still board is a still board, right
-down to the treads. Same fallback contract as the tiles: a missing or stale
-`.glb` drops back to the primitive chassis piece by piece, so the worst case
-is a robot that doesn't animate, never a board that doesn't load.
+The six robots are the **Astra racing bots** — Rollo, Grudge, Tack, Slip,
+Sprig and Zephyr, one per seat colour — built in the browser from their
+three.js modules (`src/components/board3d/astra/`), and **animated**: Rollo's
+one big tyre and Grudge's axles roll, Tack walks a tripod gait, Slip skates,
+Sprig bounces on its pogo, Zephyr's four slicks spin, and every head looks
+round while idle. The animation clock is **distance travelled, not time**, so
+a robot's parts move exactly as far as the robot does and everything stops
+dead the moment the board settles. A bot that fails to build shows as a plain
+box; the board always loads. The flat board's robot pictures
+(`public/robots/robot-N.png`) are rendered from the same modules with
+`npm run art` (needs `npm run dev` running).
 
 Camera, on both the programming screen and the replay:
 

@@ -1,4 +1,9 @@
-"""Drone Derby -- the four robot chassis, modelled and rendered in Blender.
+"""RETIRED (#8197): the seat robots are now the Astra bots, three.js modules in
+src/components/board3d/astra/, and their sprites come from `npm run art`.
+Nothing in the game loads this script's output any more; it is kept as
+history. Running it would overwrite the Astra sprites in public/robots/.
+
+Drone Derby -- the four robot chassis, modelled and rendered in Blender.
 
 Run headless (never opens a window):
 

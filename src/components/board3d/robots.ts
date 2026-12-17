@@ -1,6 +1,8 @@
-// The four Blender chassis as meshes, and the rig that eases one around the
-// board. Same models the sprites are rendered from — scripts/blender/robots.py
-// `build(seat)` — exported by `npm run art -- --glb`.
+// The six seat robots as meshes, and the rig that eases one around the board.
+// Since #8197 the seats are the Astra racing bots, built at runtime from their
+// three.js modules by ./astra (the same modules the sprites are rendered from,
+// `npm run art`). The hex racers still arrive as Blender .glb files and go
+// through the same mergeByMaterial + RobotRig below.
 //
 // Phase 47 makes the chassis MOVE — rolling treads, an alternating tripod
 // gait, spinning wheels, a hovercraft bob. Three rules keep that honest:
@@ -26,9 +28,9 @@
 //     (which is also what makes scrubbing backwards safe).
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Direction, Position } from '../../engine';
+import { buildAstra } from './astra';
 import { DIR_YAW } from './boardMesh';
 import { clamp01, DIR_STEP, edgeFall, pitFall, vecToDir } from './effectMath';
 import {
@@ -45,19 +47,17 @@ import {
   wheelSpin,
 } from './robotAnim';
 
-export const SEATS = 6; // #7127: seats 5-6 are chassis 0-1 recoloured
+export const SEATS = 6;
 
 /** --player-0..5 from index.css, as hex. Shared with the beam colour. */
 export const SEAT_COLORS = [0xf94144, 0xf9c74f, 0x43aa8b, 0x9d6bf2, 0xdfe3ea, 0x3a86ff];
 
 /**
- * Node names in the .glb that the rig animates, each written by an
- * `anim_group(...)` call in scripts/blender/robots.py. Nothing links the two
- * lists, and drift in either direction is silent — so ./robotAnim.parity.test.ts
- * reads the Python and asserts they agree.
+ * Node names the rig animates. The seat bots get them from the table in
+ * ./astra/index.ts and the hex racers from `anim_group(...)` calls in
+ * scripts/blender/critters.py; ./robotAnim.parity.test.ts checks the bots.
  *
- * The hovercraft is deliberately absent: its bob IS the whole body, so it needs
- * no sub-part at all.
+ * A hovercraft needs none: its bob IS the whole body.
  */
 export const ANIM_PARTS = [
   'anim_tread_l',
@@ -74,8 +74,6 @@ export const ANIM_PARTS = [
 
 const ANIM_PREFIX = 'anim_';
 
-const modelUrl = (seat: number) => `/models/robot-${seat}.glb`;
-
 /** The nearest `anim_*` ancestor of a node, or null if it is static geometry. */
 function animOwner(o: THREE.Object3D): THREE.Object3D | null {
   for (let n: THREE.Object3D | null = o; n; n = n.parent) {
@@ -86,7 +84,12 @@ function animOwner(o: THREE.Object3D): THREE.Object3D | null {
 
 /** Collapse one bucket of same-material geometries into as few meshes as possible. */
 function emitMerged(target: THREE.Object3D, byMaterial: Map<THREE.Material, THREE.BufferGeometry[]>): void {
-  for (const [material, geoms] of byMaterial) {
+  for (const [material, list] of byMaterial) {
+    // mergeGeometries needs all-indexed or all-not. A .glb is all indexed; the
+    // procedural bots mix spheres (indexed) with extrusions (not).
+    const mixed = list.some((g) => g.index) && list.some((g) => !g.index);
+    const geoms = mixed ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list;
+    if (mixed) for (const g of list) if (g.index) g.dispose();
     const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
     if (!merged) {
       // mergeGeometries returns null on mismatched attributes — keep the parts
@@ -142,6 +145,8 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   });
 
   const group = new THREE.Group();
+  // Whole-chassis extras (a pogo's hop) ride along like a part's do.
+  group.userData = { ...root.userData };
   for (const [owner, byMaterial] of buckets) {
     if (!owner) {
       emitMerged(group, byMaterial);
@@ -162,20 +167,20 @@ export function mergeByMaterial(root: THREE.Object3D): THREE.Group {
   return group;
 }
 
-/** Loads every seat's chassis. A model that fails to load resolves to null. */
+/**
+ * Every seat's chassis, merged for drawing. A bot that fails to build resolves
+ * to null (the rig then shows the placeholder box), never breaks the board.
+ * Async only for the callers' sake: it used to fetch .glb files.
+ */
 export async function loadChassis(): Promise<(THREE.Group | null)[]> {
-  const loader = new GLTFLoader();
-  return Promise.all(
-    Array.from({ length: SEATS }, (_, seat) =>
-      loader
-        .loadAsync(modelUrl(seat))
-        .then((gltf) => mergeByMaterial(gltf.scene))
-        .catch((err) => {
-          console.warn(`[board3d] chassis ${seat} failed to load`, err);
-          return null;
-        }),
-    ),
-  );
+  return Array.from({ length: SEATS }, (_, seat) => {
+    try {
+      return mergeByMaterial(buildAstra(seat, SEAT_COLORS[seat]));
+    } catch (err) {
+      console.warn(`[board3d] chassis ${seat} failed to build`, err);
+      return null;
+    }
+  });
 }
 
 /** Fallback body so a failed .glb load still shows something on the board. */
@@ -216,7 +221,7 @@ const TREAD_SPACING = 0.067;
 const GAIT_STRIDE = 0.085;
 /** Tiles a swinging tripod clears the deck by. */
 const GAIT_LIFT = 0.07;
-/** The buggy's modelled tyre radius. */
+/** Tyre radius for a wheel part without a `wheel_radius` extra. */
 const WHEEL_RADIUS = 0.175;
 /** Seconds for the smoothed travel speed to cover ~63% of a change. */
 const SPEED_TAU = 0.08;
@@ -244,6 +249,8 @@ function positive(v: unknown): v is number {
 interface AnimPart {
   node: THREE.Object3D;
   rest: THREE.Vector3;
+  /** Wheels only: tyre radius in world tiles. */
+  radius?: number;
 }
 
 interface Death {
@@ -263,7 +270,10 @@ interface Death {
  */
 const BEAM_WIDTH = 1.0;
 const BEAM_LENGTH = 1.5;
+/** Where the wedge starts ahead of the robot's centre, at least; a longer nose pushes it out. */
 const BEAM_NOSE = 0.34;
+/** Gap left between the chassis's front-most point and the wedge. */
+const BEAM_GAP = 0.02;
 let beamTexture: THREE.Texture | null | undefined;
 function headlightTexture(): THREE.Texture | null {
   if (beamTexture !== undefined) return beamTexture;
@@ -303,6 +313,17 @@ function headlightTexture(): THREE.Texture | null {
   return beamTexture;
 }
 
+/**
+ * How far ahead of the robot's centre its headlight wedge starts: BEAM_NOSE,
+ * or just past the chassis's front-most point if that reaches further (Zephyr's
+ * splitter) — plus `reach`, how far a striding leg swings past its rest pose —
+ * so no part of a long or striding racer pokes through the floor wedge.
+ */
+export function headlightNose(body: THREE.Object3D, reach = 0): number {
+  // Precise: per vertex, not a box around each rotated part.
+  return Math.max(BEAM_NOSE, -new THREE.Box3().setFromObject(body, true).min.z + reach + BEAM_GAP);
+}
+
 /** One robot on the 3D board: eased position, shortest-path facing, hit flash. */
 export class RobotRig {
   readonly object: THREE.Group;
@@ -315,16 +336,23 @@ export class RobotRig {
    * respawn drop, opacity, visibility, dispose — still owns `object`.
    */
   private readonly body: THREE.Group;
+  /**
+   * Tiles ahead of the robot's centre where the headlight wedge begins (its
+   * near edge, toward -Z). Kept even where there is no canvas for the wedge,
+   * so the tests can check nothing on the chassis reaches into it.
+   */
+  readonly headlightStart: number;
   /** The headlight wedge, hidden while powered down. */
   private readonly beam: THREE.Mesh | null = null;
   private readonly treads: AnimPart[] = [];
   /** Each tripod with its offset into the gait cycle: 0 and pi. */
   private readonly tripods: { part: AnimPart; phase: number }[] = [];
   /**
-   * The walk, in WORLD tiles: the hexapod's constants unless the .glb's tripod
-   * empty carries `gait_stride` / `gait_lift` / `gait_hop` extras (the
-   * woodland racers, scripts/blender/critters.py). `hop` bobs the whole body
-   * once per step, for the hare's and squirrel's bound.
+   * The walk, in WORLD tiles: the hexapod's constants unless the chassis root
+   * or a tripod carries `gait_stride` / `gait_lift` / `gait_hop` extras (the
+   * woodland racers, scripts/blender/critters.py; the Astra skater and pogo).
+   * `hop` bobs the whole body once per step — the hare's and squirrel's bound,
+   * and the pogo's, which has no legs at all and bounds on the hop alone.
    */
   private gaitStride = GAIT_STRIDE;
   private gaitLift = GAIT_LIFT;
@@ -408,8 +436,9 @@ export class RobotRig {
         toneMapped: false,
       });
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(BEAM_WIDTH, BEAM_LENGTH).rotateX(-Math.PI / 2), material);
-      // Plane +Y becomes -Z, the chassis's front; the near edge starts at the nose.
-      beam.position.set(0, 0.07, -(BEAM_NOSE + BEAM_LENGTH / 2));
+      // Plane +Y becomes -Z, the chassis's front. Placed along Z once the
+      // moving parts are known, below: see `headlightStart`.
+      beam.position.y = 0.07;
       beam.renderOrder = 2;
       this.object.add(beam);
       this.beam = beam;
@@ -452,7 +481,10 @@ export class RobotRig {
       });
     });
 
-    // The moving parts, if this .glb has them. A name that isn't there just
+    // Whole-chassis gait extras first; a tripod's own extras override them.
+    this.readGait(source.userData as Record<string, unknown>);
+
+    // The moving parts, if this chassis has them. A name that isn't there just
     // leaves its list empty and that part of the chassis stays static.
     for (const name of ANIM_PARTS) {
       const node = this.body.getObjectByName(name);
@@ -462,18 +494,29 @@ export class RobotRig {
       else if (name.startsWith('anim_tripod')) {
         // Half a cycle apart — that IS the alternating tripod gait.
         this.tripods.push({ part, phase: name.endsWith('_b') ? Math.PI : 0 });
-        const u = node.userData as Record<string, unknown>;
-        if (positive(u.gait_stride)) this.gaitStride = u.gait_stride;
-        if (positive(u.gait_lift)) this.gaitLift = u.gait_lift;
-        if (positive(u.gait_hop)) this.gaitHop = u.gait_hop;
-      } else if (name.startsWith('anim_wheel')) this.wheels.push(part);
-      else if (name === 'anim_head') this.head = part;
+        this.readGait(node.userData as Record<string, unknown>);
+      } else if (name.startsWith('anim_wheel')) {
+        const r = (node.userData as Record<string, unknown>).wheel_radius;
+        part.radius = positive(r) ? r : WHEEL_RADIUS;
+        this.wheels.push(part);
+      } else if (name === 'anim_head') this.head = part;
     }
     this.hovers =
       this.thrusters.length > 0 &&
       this.treads.length === 0 &&
       this.tripods.length === 0 &&
       this.wheels.length === 0;
+    // A striding tripod swings up to one stride ahead of its rest pose.
+    this.headlightStart = chassis
+      ? headlightNose(this.body, this.tripods.length ? this.gaitStride : 0)
+      : BEAM_NOSE;
+    this.beam?.position.setZ(-(this.headlightStart + BEAM_LENGTH / 2));
+  }
+
+  private readGait(u: Record<string, unknown>): void {
+    if (positive(u.gait_stride)) this.gaitStride = u.gait_stride;
+    if (positive(u.gait_lift)) this.gaitLift = u.gait_lift;
+    if (positive(u.gait_hop)) this.gaitHop = u.gait_hop;
   }
 
   /**
@@ -744,7 +787,7 @@ export class RobotRig {
     // The hover bob and the bounding gait write the body's height outright each
     // frame (stepAnim, just before this), so there the idle lift goes on top;
     // otherwise swap last frame's lift for this one's.
-    const motionOwnsY = this.hovers || (this.tripods.length > 0 && this.gaitHop > 0);
+    const motionOwnsY = this.hovers || this.gaitHop > 0;
     this.body.position.y += lift - (motionOwnsY ? 0 : this.idleLift);
     this.idleLift = lift;
     // stepFlash owns the emissives during a hit; asleep, the eyes are dark.
@@ -783,7 +826,7 @@ export class RobotRig {
       const off = treadOffset(this.dist, TREAD_SPACING);
       for (const t of this.treads) t.node.position.set(t.rest.x, t.rest.y, t.rest.z - off);
     }
-    if (this.tripods.length) {
+    if (this.tripods.length || this.gaitHop > 0) {
       // Phase from world distance and world stride, so the planted feet never
       // skate; the offsets go into the body's own (possibly scaled) frame.
       const phase = gaitPhase(this.dist, this.gaitStride);
@@ -804,8 +847,7 @@ export class RobotRig {
     if (this.wheels.length) {
       // Negative: rotating about +X swings the top of a wheel toward +Z, and
       // forward is -Z.
-      const angle = -wheelSpin(this.dist, WHEEL_RADIUS);
-      for (const w of this.wheels) w.node.rotation.x = angle;
+      for (const w of this.wheels) w.node.rotation.x = -wheelSpin(this.dist, w.radius ?? WHEEL_RADIUS);
     }
     if (this.hovers) {
       const pose = hoverPose(this.speed, this.animT);

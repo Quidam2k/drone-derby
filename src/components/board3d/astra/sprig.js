@@ -20,7 +20,12 @@ export function build(THREE, opts = {}) {
   const rubber = material(0x222735, 0.04, 0.76);
   const steel = material(0x91a5af, 0.68, 0.29);
   const glass = material(0x102536, 0.32, 0.19);
+  // Named "eye" and self-lit so the game rig can blink it and darken it on
+  // power-down (src/components/board3d/robots.ts).
   const light = material(0x91fff0, 0.08, 0.21);
+  light.name = "eye";
+  light.emissive.setHex(0x91fff0);
+  light.emissiveIntensity = 0.9;
 
   function mesh(p, g, m, x, y, z) {
     const o = new THREE.Mesh(g, m);
@@ -54,24 +59,28 @@ export function build(THREE, opts = {}) {
     return mesh(p, g, m, 0, 0, 0);
   }
 
-  mesh(root, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 64),
-    rubber, 0, 0.03, 0);
+  // The display base and direction marker: a contact-sheet prop. The game
+  // board passes base: false and draws its own headlight for "front".
+  if (opts.base !== false) {
+    mesh(root, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 64),
+      rubber, 0, 0.03, 0);
 
-  const ring = new THREE.TorusGeometry(0.476, 0.006, 6, 64, 2 * PI - 0.4);
-  ring.rotateZ(PI / 2 + 0.2).rotateX(PI / 2);
-  mesh(root, ring, paint, 0, 0.06, 0);
+    const ring = new THREE.TorusGeometry(0.476, 0.006, 6, 64, 2 * PI - 0.4);
+    ring.rotateZ(PI / 2 + 0.2).rotateX(PI / 2);
+    mesh(root, ring, paint, 0, 0.06, 0);
 
-  const arrow = new THREE.Shape();
-  arrow.moveTo(0, -0.486);
-  arrow.lineTo(0.061, -0.410);
-  arrow.lineTo(0, -0.429);
-  arrow.lineTo(-0.061, -0.410);
-  arrow.closePath();
+    const arrow = new THREE.Shape();
+    arrow.moveTo(0, -0.486);
+    arrow.lineTo(0.061, -0.410);
+    arrow.lineTo(0, -0.429);
+    arrow.lineTo(-0.061, -0.410);
+    arrow.closePath();
 
-  const marker = new THREE.ExtrudeGeometry(arrow, {
-    depth: 0.012, bevelEnabled: false
-  });
-  mesh(root, marker.rotateX(-PI / 2), trim, 0, 0.06, 0);
+    const marker = new THREE.ExtrudeGeometry(arrow, {
+      depth: 0.012, bevelEnabled: false
+    });
+    mesh(root, marker.rotateX(-PI / 2), trim, 0, 0.06, 0);
+  }
 
   // A flared suction boot with a compliant rubber sole.
   const foot = joint(root, "foot", 0, 0.06, 0);

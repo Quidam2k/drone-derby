@@ -63,13 +63,18 @@ Run `npm run typecheck` and `npm test` before committing.
   catch hands back to via `markRenderer3dFailed()`. That flag is
   deliberately not persisted: one bad load must not permanently downgrade a
   player who chose 3D. Keep both renderers reachable and both working.
-- **Blender is the art pipeline for both robots and board tiles.**
+- **Blender is the art pipeline for board tiles and the hex racers.**
   `scripts/blender/common.py` holds the shared primitives;
-  `robots.py` → `public/models/robot-*.glb` (`npm run art -- --glb`) and
   `tiles.py` → `public/models/tiles.glb` (`npm run art:tiles`). Every piece
   is modelled in the local frame of the three.js primitive it replaces, so
   `boardMesh.ts` placements never move and a missing `.glb` falls back to
   that primitive piece by piece — keep both paths working.
+- **The six seat robots are the Astra bots (#8197), three.js modules built
+  at runtime** — `src/components/board3d/astra/` (one module per bot plus
+  the mapping table in `index.ts` that names each bot's moving joints for
+  the rig). No `.glb`: they cost ~10 KB of code instead of 1.7 MB of models.
+  Their DOM sprites (`public/robots/robot-N.png`) come from the same modules
+  via `npm run art`. `scripts/blender/robots.py` is retired (history only).
 - **Rules source**: `docs/game_mechanics_md.md` (scope: moves, pushing,
   edge-based walls, pits, conveyors + express, gears, checkpoints, board +
   robot lasers, damage with locked registers, 3 lives, respawn, end-of-turn
