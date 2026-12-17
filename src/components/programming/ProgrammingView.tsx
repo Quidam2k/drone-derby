@@ -5,6 +5,7 @@
 // Locked registers show their held card and cannot be edited.
 
 import { useEffect, useMemo, useState } from 'react';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { Card, Direction, GameState, Program } from '../../engine';
 import { countCheckpoints, isRegisterLocked, previewPoses } from '../../engine';
 import { play } from '../../services/audio';
@@ -79,6 +80,7 @@ export function ProgrammingView({
   const isDown = robot.poweredDown === true;
   const [slots, setSlots] = useState<(Card | null)[]>([null, null, null, null, null]);
   const [selected, setSelected] = useState<Card | null>(null);
+  useUpdateHold(slots.some((c) => c !== null)); // #8234: never reload a half-filled program
   const [taunt, setTaunt] = useState('');
   // Just-respawned robots pick their re-entry facing while programming; the
   // choice rides the submission and the engine turns them at the start of

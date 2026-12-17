@@ -2,6 +2,7 @@
 // turn started from — never state diffs.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { GameState, HexEventLog } from '../engine';
 import { countCheckpoints, statsOf } from '../engine';
 import { isMuted, play, setMuted } from '../../services/audio';
@@ -37,6 +38,7 @@ export function HexReplayPlayer({
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(true);
+  useUpdateHold(playing); // #8234: never reload mid-replay
   const [speed, setSpeed] = useState<number>(1);
   const [muted, setMutedLocal] = useState(() => isMuted());
 

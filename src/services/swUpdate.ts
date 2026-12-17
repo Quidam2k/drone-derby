@@ -10,6 +10,12 @@
 //
 // Registration is manual (`injectRegister: null` in vite.config.ts) because
 // the injected registration has nowhere to hand the callback.
+//
+// #8234: src/sw.ts calls skipWaiting()+clientsClaim(), so a new worker never
+// sits in "waiting" and `onNeedRefresh` never fires — an open tab silently
+// kept the old JS (and old robot art). The signal that DOES fire is
+// `controllerchange` on a page that already had a controller, so that is what
+// raises the notice. skipWaiting stays: the offline shell and push depend on it.
 
 import { logFlowEvent } from './telemetry';
 
@@ -17,28 +23,95 @@ type Listener = (available: boolean) => void;
 
 const listeners = new Set<Listener>();
 let needRefresh = false;
+// #8234: true when the new build is already active (skipWaiting) rather than waiting.
+let needRefreshFromController = false;
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null;
 
-/** How long after page load a waiting build is taken without asking (#8234). */
+/** How long after page load a new build is taken without asking (#8234). */
 export const AUTO_APPLY_WINDOW_MS = 15_000;
+/** Two automatic reloads closer together than this are a loop: banner instead. */
+export const RELOAD_LOOP_MS = 15_000;
+const RELOAD_STAMP_KEY = 'dd-sw-auto-reload-at';
+
+export type UpdateDecision = 'reload' | 'banner';
 
 /**
- * A waiting build is taken silently only when nothing is at stake: the page
- * is hidden (nobody is looking), or it just loaded and the player has not
- * touched anything yet (no half-programmed registers to lose). Otherwise the
- * banner asks. Pure so it can be tested.
+ * What to do with a new build (#8234). Pure so it can be tested.
+ * - A screen with unsaved work (registers partly filled, replay playing) is
+ *   `held`: banner only, never a reload.
+ * - Reloading twice within RELOAD_LOOP_MS means something is wrong: banner.
+ * - Otherwise reload when nobody is looking (hidden), when the page is an
+ *   unattended TV, or when it just loaded and nothing has been touched yet.
  */
-export function shouldAutoApply(opts: {
+export function decideUpdate(opts: {
+  held: boolean;
   hidden: boolean;
-  msSinceLoad: number;
+  unattended: boolean;
   interacted: boolean;
-}): boolean {
-  return opts.hidden || (!opts.interacted && opts.msSinceLoad <= AUTO_APPLY_WINDOW_MS);
+  msSinceLoad: number;
+  msSinceAutoReload: number;
+}): UpdateDecision {
+  if (opts.held) return 'banner';
+  if (opts.msSinceAutoReload < RELOAD_LOOP_MS) return 'banner';
+  if (opts.hidden || opts.unattended) return 'reload';
+  return !opts.interacted && opts.msSinceLoad <= AUTO_APPLY_WINDOW_MS ? 'reload' : 'banner';
 }
 
-// #8234: set by the first pointer/key event; a player mid-turn is never reloaded.
+// #8234: set by the first pointer/key event.
 let interacted = false;
 const loadedAt = typeof performance !== 'undefined' ? performance.now() : 0;
+
+// #8234: screens holding work register here; while any is held, never reload.
+let holds = 0;
+/** Mark the current screen as holding unsaved work. Returns the release. */
+export function holdUpdates(): () => void {
+  holds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds -= 1;
+    if (holds === 0) settle();
+  };
+}
+
+/** True while a screen holds work. Exposed for tests. */
+export function updatesHeld(): boolean {
+  return holds > 0;
+}
+
+function lastAutoReload(): number {
+  try {
+    return Number(sessionStorage.getItem(RELOAD_STAMP_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function reloadOntoNewBuild(): void {
+  try {
+    sessionStorage.setItem(RELOAD_STAMP_KEY, String(Date.now()));
+  } catch {
+    // Private mode: no loop guard, but a reload that works is still one reload.
+  }
+  logFlowEvent('sw-update-applied');
+  window.location.reload();
+}
+
+/** A new build is active; reload now if it is safe, else leave the banner up. */
+function settle(): void {
+  if (!needRefresh) return;
+  const decision = decideUpdate({
+    held: holds > 0,
+    hidden: document.visibilityState === 'hidden',
+    unattended: window.location.hash.startsWith('#/tv/'),
+    interacted,
+    msSinceLoad: performance.now() - loadedAt,
+    msSinceAutoReload: Date.now() - lastAutoReload(),
+  });
+  if (decision === 'reload') reloadOntoNewBuild();
+  else announce();
+}
 
 function announce(): void {
   for (const listener of listeners) listener(needRefresh);
@@ -51,11 +124,15 @@ export function onUpdateAvailable(listener: Listener): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Activate the waiting worker and reload onto the new build. */
+/** Take the new build now (the banner button): reload onto it. */
 export function takeUpdate(): void {
   logFlowEvent('sw-update-applied');
-  void applyUpdate?.(true);
+  // The new worker is already active (skipWaiting); a plain reload loads it.
+  // applyUpdate covers the rare build that is genuinely still waiting.
+  if (applyUpdate && !needRefreshFromController) void applyUpdate(true);
+  else window.location.reload();
 }
+
 
 /**
  * Register the service worker and watch for updates. No-ops when the PWA
@@ -63,38 +140,37 @@ export function takeUpdate(): void {
  */
 export async function installUpdatePrompt(): Promise<void> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+  // #8234: a first install claims the page too; only a page that already had
+  // a controller is being handed a NEWER build.
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || needRefresh) return;
+    needRefresh = true;
+    needRefreshFromController = true;
+    logFlowEvent('sw-update-available');
+    settle();
+  });
+  window.addEventListener('pointerdown', () => { interacted = true; }, { once: true, capture: true });
+  window.addEventListener('keydown', () => { interacted = true; }, { once: true, capture: true });
   try {
     const { registerSW } = await import('virtual:pwa-register');
     applyUpdate = registerSW({
       immediate: true,
       onNeedRefresh() {
+        // Only reached by a build that is genuinely waiting (no skipWaiting).
         needRefresh = true;
         logFlowEvent('sw-update-available');
-        // #8234: take it silently when nothing is at stake.
-        if (
-          shouldAutoApply({
-            hidden: document.visibilityState === 'hidden',
-            msSinceLoad: performance.now() - loadedAt,
-            interacted,
-          })
-        ) {
-          takeUpdate();
-          return;
-        }
-        announce();
+        settle();
       },
       onRegisteredSW(_url, registration) {
-        // #8234: a PWA left open (or resumed from the background) never reloads
-        // the page, so it would otherwise keep an old build — and old robot
-        // art — indefinitely. Re-check whenever the app comes back.
+        // A PWA left open (or resumed from the background) never reloads the
+        // page, so it would keep an old build indefinitely. Re-check whenever
+        // the app comes back to the foreground.
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') void registration?.update();
         });
       },
     });
-    // #8234
-    window.addEventListener('pointerdown', () => { interacted = true; }, { once: true, capture: true });
-    window.addEventListener('keydown', () => { interacted = true; }, { once: true, capture: true });
   } catch {
     // No virtual module (dev without the plugin, or a build with it disabled).
     // A missing update prompt must never take the app down with it.

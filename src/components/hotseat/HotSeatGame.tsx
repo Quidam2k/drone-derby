@@ -2,6 +2,7 @@
 // #/hotseat. Works with no backend at all (offline/testing path).
 
 import { useGameStore } from '../../store/gameStore';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import { convex } from '../../services/convex';
 import { SetupScreen } from '../programming/SetupScreen';
 import { HandoffScreen } from '../programming/HandoffScreen';
@@ -12,6 +13,7 @@ import { ReplayPlayer } from '../replay/ReplayPlayer';
 export function HotSeatGame() {
   const store = useGameStore();
   const { screen, game, currentSeat, lastTurn, turnError } = store;
+  useUpdateHold(screen !== 'setup'); // #8234: the hot-seat game lives only in memory
 
   // The engine threw resolving a turn. Previously this escaped as an uncaught
   // error and left whatever screen was up frozen; the repro key is already

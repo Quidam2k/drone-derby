@@ -5,6 +5,7 @@
 // Locked registers show their held card.
 
 import { useEffect, useMemo, useState } from 'react';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { Card, Facing, GameState, Program } from '../engine';
 import {
   FACINGS,
@@ -78,6 +79,7 @@ export function HexProgrammingView({
   const def = racerDef(racer.species);
   const isDown = racer.poweredDown === true;
   const [slots, setSlots] = useState<(Card | null)[]>([null, null, null, null, null]);
+  useUpdateHold(slots.some((c) => c !== null)); // #8234: never reload a half-filled program
   const [selected, setSelected] = useState<Card | null>(null);
   // A just-respawned racer picks its facing (any of six) while programming.
   const choosingFacing = racer.justRespawned === true;

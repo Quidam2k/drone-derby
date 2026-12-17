@@ -3,6 +3,7 @@
 // from Convex without running the engine.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { playForEvent, isMuted, setMuted } from '../../services/audio';
@@ -45,6 +46,7 @@ export function ReplayPlayer({
   const initial = useMemo(() => initialVisual(prevState), [prevState]);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(true);
+  useUpdateHold(playing); // #8234: never reload mid-replay
   const [speed, setSpeed] = useState<number>(() => getView().replaySpeed);
   const [muted, setMutedLocal] = useState(() => isMuted());
   const [reelOpen, setReelOpen] = useState(false);

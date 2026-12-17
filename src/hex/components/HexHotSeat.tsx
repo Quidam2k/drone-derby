@@ -2,6 +2,7 @@
 // at all — App mounts it before the "no Convex" bail-out.
 
 import { useEffect, useState } from 'react';
+import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import { useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { convex } from '../../services/convex';
@@ -29,6 +30,7 @@ function MySavedCourses({ onChange }: { onChange: (courses: ExtraCourse[]) => vo
 export function HexHotSeat() {
   const store = useHexGameStore();
   const { screen, game, currentSeat, lastTurn, turnError } = store;
+  useUpdateHold(screen !== 'setup'); // #8234: the hot-seat game lives only in memory
   /** The editor draft, offered as a course only while it has no errors. */
   const draft = useHexEditorStore((s) => (s.validation.errors.length === 0 ? s.board : null));
   const [saved, setSaved] = useState<ExtraCourse[]>([]);
