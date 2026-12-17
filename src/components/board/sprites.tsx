@@ -723,12 +723,13 @@ export function SpawnSprite({ n }: { n: number }) {
  * Robot chassis, rendered in Blender and baked to a transparent PNG.
  * See scripts/blender/robots.py; regenerate with `npm run art`.
  *
- * Each seat has its OWN chassis as well as its own colour -- tracked scout,
- * hexapod walker, hovercraft, quad buggy -- so the four are told apart by
+ * Each seat is its OWN Astra bot (#8197) as well as its own colour -- Rollo,
+ * Grudge, Tack, Slip, Sprig, Zephyr -- so the six are told apart by
  * silhouette, which is the only cue that survives the 24px mobile tile.
- * Colour is baked in, so there is no `--seat` custom property here.
+ * Rendered from the 3D modules by `npm run art`; colour is baked in, so there
+ * is no `--seat` custom property here.
  *
- * All are modelled facing N; facing rotation is CSS on .robot-body. The
+ * All face N in the image; facing rotation is CSS on .robot-body. The
  * contact shadow deliberately is NOT baked in -- it lives on the
  * non-rotating .robot wrapper so it can't swing around as the robot turns.
  */

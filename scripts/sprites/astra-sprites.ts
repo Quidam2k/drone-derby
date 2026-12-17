@@ -11,7 +11,15 @@ declare global {
 
 const RENDER_SIZE = 384; // supersampled render size
 const SPRITE_SIZE = 192; // final sprite size
-const HALF_SIZE = 0.56; // ortho frustum half-size (1.12 tiles across)
+const HALF_SIZE = 0.56; // starting ortho half-size; each sprite is refitted below
+/**
+ * How much of the sprite each bot fills, along its longer side. The flat board
+ * draws the sprite at 88% of a tile (.robot-body), so 0.94 puts a bot across
+ * about 83% of its cell, as the old Blender chassis were. Each bot is fitted
+ * on its own: the slim unicycle and the wide beetle both read at a phone's
+ * tile size. The 3% margin each side is antialiasing room, not padding.
+ */
+const FILL = 0.94;
 const ELEVATION = THREE.MathUtils.degToRad(66);
 const DISTANCE = 4;
 const AIM = new THREE.Vector3(0, 0.34, 0);
@@ -47,6 +55,43 @@ function addDirectional(
   light.target.position.copy(AIM);
   scene.add(light.target); // target must be in the scene for its matrix to update
   scene.add(light);
+}
+
+/**
+ * Aim the sprite camera at the bot's vertical middle, straight above its
+ * turning centre (the sprite is CSS-rotated about the image centre, so that
+ * centre must stay the bot's pivot), and size the square frustum so the bot's
+ * furthest point from it sits at FILL of the half-width. Nothing clips.
+ */
+function fitCamera(camera: THREE.OrthographicCamera, bot: THREE.Object3D): void {
+  const box = new THREE.Box3().setFromObject(bot, true);
+  const aim = new THREE.Vector3(0, (box.min.y + box.max.y) / 2, 0);
+  camera.position.set(
+    aim.x,
+    aim.y + DISTANCE * Math.sin(ELEVATION),
+    aim.z + DISTANCE * Math.cos(ELEVATION),
+  );
+  camera.lookAt(aim);
+  camera.updateMatrixWorld(true);
+  const centre = aim.clone().applyMatrix4(camera.matrixWorldInverse);
+  let reach = 0;
+  const v = new THREE.Vector3();
+  bot.updateMatrixWorld(true);
+  bot.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      reach = Math.max(reach, Math.abs(v.x - centre.x), Math.abs(v.y - centre.y));
+    }
+  });
+  const half = reach / FILL;
+  camera.left = -half;
+  camera.right = half;
+  camera.top = half;
+  camera.bottom = -half;
+  camera.updateProjectionMatrix();
 }
 
 function buildScene(): THREE.Scene {
@@ -97,6 +142,7 @@ async function main(): Promise<void> {
   for (let seat = 0; seat < SEATS; seat++) {
     const bot = buildAstra(seat, SEAT_COLORS[seat]);
     scene.add(bot);
+    fitCamera(camera, bot);
     renderer.render(scene, camera);
     ctx.clearRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
     ctx.drawImage(renderer.domElement, 0, 0, SPRITE_SIZE, SPRITE_SIZE);
