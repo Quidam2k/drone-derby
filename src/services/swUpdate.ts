@@ -19,6 +19,27 @@ const listeners = new Set<Listener>();
 let needRefresh = false;
 let applyUpdate: ((reload?: boolean) => Promise<void>) | null = null;
 
+/** How long after page load a waiting build is taken without asking (#8234). */
+export const AUTO_APPLY_WINDOW_MS = 15_000;
+
+/**
+ * A waiting build is taken silently only when nothing is at stake: the page
+ * is hidden (nobody is looking), or it just loaded and the player has not
+ * touched anything yet (no half-programmed registers to lose). Otherwise the
+ * banner asks. Pure so it can be tested.
+ */
+export function shouldAutoApply(opts: {
+  hidden: boolean;
+  msSinceLoad: number;
+  interacted: boolean;
+}): boolean {
+  return opts.hidden || (!opts.interacted && opts.msSinceLoad <= AUTO_APPLY_WINDOW_MS);
+}
+
+// #8234: set by the first pointer/key event; a player mid-turn is never reloaded.
+let interacted = false;
+const loadedAt = typeof performance !== 'undefined' ? performance.now() : 0;
+
 function announce(): void {
   for (const listener of listeners) listener(needRefresh);
 }
@@ -49,9 +70,31 @@ export async function installUpdatePrompt(): Promise<void> {
       onNeedRefresh() {
         needRefresh = true;
         logFlowEvent('sw-update-available');
+        // #8234: take it silently when nothing is at stake.
+        if (
+          shouldAutoApply({
+            hidden: document.visibilityState === 'hidden',
+            msSinceLoad: performance.now() - loadedAt,
+            interacted,
+          })
+        ) {
+          takeUpdate();
+          return;
+        }
         announce();
       },
+      onRegisteredSW(_url, registration) {
+        // #8234: a PWA left open (or resumed from the background) never reloads
+        // the page, so it would otherwise keep an old build — and old robot
+        // art — indefinitely. Re-check whenever the app comes back.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') void registration?.update();
+        });
+      },
     });
+    // #8234
+    window.addEventListener('pointerdown', () => { interacted = true; }, { once: true, capture: true });
+    window.addEventListener('keydown', () => { interacted = true; }, { once: true, capture: true });
   } catch {
     // No virtual module (dev without the plugin, or a build with it disabled).
     // A missing update prompt must never take the app down with it.
