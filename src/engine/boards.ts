@@ -57,6 +57,9 @@ export function provingGrounds(): BoardDef {
     { x: 1, y: 4, side: 'N' },
     { x: 5, y: 7, side: 'E' },
     { x: 8, y: 2, side: 'S' },
+    // Mounts for the edge lasers (#8407): a laser always sits on a wall.
+    { x: 0, y: 3, side: 'W' },
+    { x: 9, y: 8, side: 'E' },
   ];
 
   board.lasers = [
@@ -138,6 +141,9 @@ export function spinCycle(): BoardDef {
     { x: 10, y: 2, side: 'S' },
     { x: 1, y: 7, side: 'E' },
     { x: 5, y: 5, side: 'S' },
+    // Mounts for the edge lasers (#8407): a laser always sits on a wall.
+    { x: 0, y: 4, side: 'W' },
+    { x: 11, y: 5, side: 'E' },
   ];
 
   board.lasers = [
@@ -339,7 +345,11 @@ export function vortexArena(): BoardDef {
   setTile(board, 9, 4, { kind: 'wrench' });
   setTile(board, 1, 6, { kind: 'wrench' });
 
-  board.walls = [];
+  // Mounts for the edge lasers (#8407): a laser always sits on a wall.
+  board.walls = [
+    { x: 0, y: 1, side: 'W' },
+    { x: 10, y: 9, side: 'E' },
+  ];
 
   board.lasers = [
     { pos: { x: 0, y: 1 }, facing: 'E', strength: 1 },
@@ -418,6 +428,9 @@ export function pitArchipelago(): BoardDef {
   board.walls = [
     { x: 7, y: 6, side: 'E' }, // stops the row-6 beam at the east island's shore
     { x: 8, y: 7, side: 'N' }, // stops the bridge beam; the landing sidesteps
+    // Mounts for the edge lasers (#8407): a laser always sits on a wall.
+    { x: 0, y: 6, side: 'W' },
+    { x: 8, y: 10, side: 'S' },
   ];
 
   board.lasers = [

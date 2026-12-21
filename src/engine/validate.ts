@@ -364,6 +364,14 @@ export function validateBoard(
     }
   }
 
+  // A board laser is wall-mounted (#8407): one with no wall behind it looks
+  // like it floats in mid-air.
+  for (const l of unmountedLasers(board)) {
+    warnings.push(
+      `laser at (${l.pos.x},${l.pos.y}) has no wall on its ${opposite(l.facing)} edge to mount on`,
+    );
+  }
+
   // The real fixture sits on a wall; without one it's mechanically harmless
   // but looks like it floats (lenient, like lasers needing no backing wall).
   for (const p of board.pushers ?? []) {
@@ -376,4 +384,20 @@ export function validateBoard(
   }
 
   return { errors, warnings };
+}
+
+/**
+ * Board lasers with no wall on the edge behind their emitter (#8407). Any
+ * wall counts, one-way or not, on either side of that edge.
+ */
+export function unmountedLasers(board: BoardDef): BoardDef['lasers'] {
+  return board.lasers.filter((l) => {
+    const back = opposite(l.facing);
+    const behind = step(l.pos, back);
+    return !board.walls.some(
+      (w) =>
+        (w.x === l.pos.x && w.y === l.pos.y && w.side === back) ||
+        (w.x === behind.x && w.y === behind.y && w.side === l.facing),
+    );
+  });
 }
