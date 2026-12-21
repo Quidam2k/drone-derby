@@ -254,10 +254,11 @@ export function HexPlayerStrip({
         const def = racerDef(r.species);
         const stats = statsOf(r);
         const locks = lockedCount(r);
+        const badge = status?.(seat) ?? null;
         return (
           <div
             key={r.player}
-            className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${status?.(seat)?.ready ? ' ready' : ''}`}
+            className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${badge?.ready ? ' ready' : ''}`}
             title={def ? `${def.name} — ${def.perk} ${def.flaw}` : undefined}
           >
             <div className="player-name">
@@ -266,7 +267,7 @@ export function HexPlayerStrip({
               {r.player}
               {def && <span className="player-racer"> · {def.name}</span>}
               {r.eliminated && <span className="player-out"> — out</span>}
-              {status?.(seat) && <span className="seat-status">{status(seat)!.text}</span>}
+              {badge && <span className="seat-status">{badge.text}</span>}
             </div>
             <div className="player-stats">
               <span className="stat" title="lives">

@@ -37,7 +37,7 @@ import {
   type FollowMode,
 } from '../../services/viewSettings';
 import { easeTau, lookaheadWindow, shouldReplace } from '../../components/board3d/directorMath';
-import { ROBOT_RADIUS } from '../../components/board3d/camera';
+import { ROBOT_RADIUS, TV_FRAME_LIFT } from '../../components/board3d/camera';
 import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
@@ -95,8 +95,6 @@ export interface HexScene {
 const FOV = 20;
 const PADDING = 1.1;
 const RIM = 0.6;
-/** Fraction of the TV frame the course picture is lifted by (#8388). */
-const TV_FRAME_LIFT = 0.08;
 const TILE_HEIGHT = 0.14;
 const WALL_HEIGHT = 0.34;
 const BEAM_HEIGHT = 0.42;

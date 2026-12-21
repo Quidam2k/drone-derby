@@ -18,10 +18,12 @@ interface PlayerStripProps {
 export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: PlayerStripProps) {
   return (
     <div className="player-strip" data-testid={status ? 'tv-status' : undefined}>
-      {visual.robots.map((r, seat) => (
+      {visual.robots.map((r, seat) => {
+        const badge = status?.(seat) ?? null;
+        return (
         <div
           key={r.player}
-          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${status?.(seat)?.ready ? ' ready' : ''}`}
+          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${badge?.ready ? ' ready' : ''}`}
           // 12/15 playtest: click a player to zoom to that robot (3D board).
           role="button"
           tabIndex={0}
@@ -38,7 +40,7 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: Pl
             <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
             {r.player}
             {r.eliminated && <span className="player-out"> — out</span>}
-            {status?.(seat) && <span className="seat-status">{status(seat)!.text}</span>}
+            {badge && <span className="seat-status">{badge.text}</span>}
           </div>
           <div className="player-stats">
             <span className="stat" title="lives">
@@ -60,7 +62,8 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: Pl
             ))}
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

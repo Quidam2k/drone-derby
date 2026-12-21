@@ -129,7 +129,7 @@ export function HexTvScreen({
 
       {/* #8388: same layout as the classic TV: board fills the screen, the
           done/waiting badge rides on the racer cards, the key fills the column. */}
-      <div className="game-layout tv-layout">
+      <div className="game-layout">
         <HexBoardView board={state.board} visual={visual} />
         <HexPlayerStrip
           visual={visual}

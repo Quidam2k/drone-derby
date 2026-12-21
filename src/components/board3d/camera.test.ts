@@ -255,3 +255,24 @@ describe('the FOV widen', () => {
     expect(d.camera.fov).toBe(REST_FOV);
   });
 });
+
+describe('TV frame lift (#8388)', () => {
+  it('slides the picture up by a fraction of the frame, and keeps it through an aspect change', () => {
+    const d = new CameraDirector(board(), 16 / 9);
+    d.setFrameLift(0.08);
+    const cam = d.camera;
+    expect(cam.view?.enabled).toBe(true);
+    expect(cam.view!.offsetY / cam.view!.fullHeight).toBeCloseTo(0.08);
+    d.setAspect(4 / 3);
+    expect(cam.view?.enabled).toBe(true);
+    expect(cam.view!.offsetY / cam.view!.fullHeight).toBeCloseTo(0.08);
+    expect(cam.view!.fullWidth / cam.view!.fullHeight).toBeCloseTo(4 / 3);
+  });
+
+  it('a zero lift leaves the camera un-offset', () => {
+    const d = new CameraDirector(board(), 1.5);
+    d.setFrameLift(0.08);
+    d.setFrameLift(0);
+    expect(d.camera.view?.enabled ?? false).toBe(false);
+  });
+});

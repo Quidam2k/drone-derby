@@ -126,6 +126,9 @@ export function cellShot(pos: Position, radius = MIN_RADIUS, reason: Shot['reaso
   return { x: pos.x, y: pos.y, radius, content: 0, interest: 1, reason };
 }
 
+/** Fraction of the TV frame the board picture is lifted by (see setFrameLift). Both scenes use it. */
+export const TV_FRAME_LIFT = 0.08;
+
 export class CameraDirector {
   readonly camera: THREE.PerspectiveCamera;
 
@@ -215,6 +218,7 @@ export class CameraDirector {
 
   /** Fraction of the frame height the picture is slid UP (#8388), 0 = centred. */
   private lift = 0;
+
 
   /**
    * Slide the framed picture up by a fraction of the frame's height. The tilted

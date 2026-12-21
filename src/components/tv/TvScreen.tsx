@@ -144,7 +144,7 @@ export function TvScreen({ code }: { code: string }) {
 
       {/* #8388: the board takes the screen; the done/waiting badge rides on the
           player cards and the key fills the spare column. */}
-      <div className="game-layout tv-layout">
+      <div className="game-layout">
         <BoardView board={state.board} visual={visual} />
         <PlayerStrip
           visual={visual}

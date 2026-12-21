@@ -26,7 +26,7 @@ import {
   subscribe,
 } from '../../services/viewSettings';
 import { buildBoard, laserMuzzle, type BoardMeshes } from './boardMesh';
-import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS } from './camera';
+import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS, TV_FRAME_LIFT } from './camera';
 import { attachViewControls } from './controls';
 import {
   LOOKAHEAD,
@@ -74,8 +74,6 @@ interface GhostSlot {
   key: string;
 }
 
-/** Fraction of the TV frame the board picture is lifted by (see setFrameLift). */
-const TV_FRAME_LIFT = 0.08;
 /** World height of a ghost's register badge, and where it floats. */
 const GHOST_BADGE_SIZE = 0.34;
 const GHOST_BADGE_HEIGHT = 0.95;
