@@ -33,6 +33,8 @@ export interface AnyActor {
   damage: number;
   eliminated: boolean;
   species?: string;
+  /** Just respawned: picks a re-entry facing this turn (#8409 reads it server-side). */
+  justRespawned?: boolean;
 }
 
 /** The part of a GameState the lifecycle touches; the rest rides along opaquely. */

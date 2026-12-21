@@ -57,6 +57,7 @@ function GameInner({ gameId }: { gameId: Id<'games'> }) {
 
 function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id<'games'> }) {
   const submitProgram = useMutation(api.games.submitProgram);
+  const pickRespawnFacing = useMutation(api.games.pickRespawnFacing);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // On for every game (the old global toggle), or for this game only (joined
@@ -198,6 +199,10 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
         turnDeadline={g.turnDeadline}
         compactBoard={controller}
         noGhosts={g.hardMode}
+        onFacingPick={(facing) => {
+          // Display-only for the TV (#8409): never blocks or fails the submit.
+          pickRespawnFacing({ gameId: g.gameId, facing, expectedTurn: g.currentTurn }).catch(() => {});
+        }}
       />
     </>
   );

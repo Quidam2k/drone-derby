@@ -4,7 +4,7 @@
 // A placed card leaves the hand; tap a filled register to take it back.
 // Locked registers show their held card and cannot be edited.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { Card, Direction, GameState, Program } from '../../engine';
 import { countCheckpoints, isRegisterLocked, previewPoses } from '../../engine';
@@ -59,6 +59,12 @@ interface ProgrammingViewProps {
   compactBoard?: boolean;
   /** Hard mode (#8402): no ghost preview, as on the tabletop. */
   noGhosts?: boolean;
+  /**
+   * Online (#8409): called with the re-entry facing as soon as it is on screen
+   * and on every tap, so the TV can turn the robot before submit. Only fires
+   * for a just-respawned robot.
+   */
+  onFacingPick?: (facing: Direction) => void;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
@@ -70,6 +76,7 @@ export function ProgrammingView({
   turnDeadline = null,
   compactBoard = false,
   noGhosts = false,
+  onFacingPick,
 }: ProgrammingViewProps) {
   const robot = game.robots[seat];
   const hand = game.hands[robot.player];
@@ -85,6 +92,14 @@ export function ProgrammingView({
   // the next turn. Default N matches the engine's no-choice behavior.
   const choosingFacing = robot.justRespawned === true;
   const [respawnFacing, setRespawnFacing] = useState<Direction>('N');
+  // Tell the TV (#8409). The default N is announced too, so the TV shows what
+  // the engine will do even if the player never taps. A ref keeps an inline
+  // callback from re-firing this on every render.
+  const facingPick = useRef(onFacingPick);
+  facingPick.current = onFacingPick;
+  useEffect(() => {
+    if (choosingFacing) facingPick.current?.(respawnFacing);
+  }, [choosingFacing, respawnFacing]);
   // Any robot may announce a power-down for NEXT turn (1994 rule) — the
   // counterweight to the repair economy: all damage clears at that turn's
   // start, at the price of sitting exposed through it.

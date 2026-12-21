@@ -893,6 +893,39 @@ export const pickRacer = mutation({
   },
 });
 
+/**
+ * A just-respawned robot's player tapped a re-entry facing (#8409): park it on
+ * their seat so the TV turns the robot now, not after submit. Display only —
+ * submitProgram's respawnFacing is what the engine uses. Stale turns and
+ * robots that did not just respawn are ignored, never an error: this is
+ * fire-and-forget from the phone and must never block a submission.
+ */
+export const pickRespawnFacing = mutation({
+  args: {
+    gameId: v.id('games'),
+    facing: respawnFacingValidator,
+    expectedTurn: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await ctx.db.get(args.gameId);
+    if (!game || game.status !== 'active' || !game.state) return { stored: false as const };
+    if (args.expectedTurn !== game.currentTurn) return { stored: false as const };
+    const me = await playerFor(ctx, game._id, userId);
+    if (!me) throw new Error('You are not in this game');
+    const ops = opsFor(game);
+    if (!ops.validFacing(args.facing)) throw new Error('That facing does not exist in this game');
+    const robot = ops.actors(game.state as AnyState).find((r) => r.player === me.name);
+    if (!robot?.justRespawned) return { stored: false as const };
+    const prior = me.pendingFacing;
+    if (prior && prior.turn === game.currentTurn && prior.facing === args.facing) {
+      return { stored: true as const };
+    }
+    await ctx.db.patch(me._id, { pendingFacing: { turn: game.currentTurn, facing: args.facing } });
+    return { stored: true as const };
+  },
+});
+
 export const submitProgram = mutation({
   args: {
     gameId: v.id('games'),
@@ -1363,6 +1396,11 @@ export const tvGame = query({
         submitted: submitted.has(p._id),
         /** Hedgerow Hustle racer; null = none picked yet (or a classic game). */
         species: p.species ?? null,
+        /** Facing a respawned robot's player has tapped this turn (#8409); null = none. */
+        pendingFacing:
+          game.status === 'active' && p.pendingFacing?.turn === game.currentTurn
+            ? p.pendingFacing.facing
+            : null,
       })),
       waitingOn: state ? waitingOnNames(game, players, submissions) : [],
       turnTimerMs: game.turnTimerMs ?? null,

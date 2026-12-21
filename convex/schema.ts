@@ -101,6 +101,29 @@ export default defineSchema({
      * device is told where its seat went and can take it back.
      */
     movedFrom: v.optional(v.id('users')),
+    /**
+     * Re-entry facing a just-respawned robot's player has tapped but not yet
+     * submitted (#8409), so the TV can turn the robot at once. Public (the
+     * TV query returns it); `turn` stamps it so it dies when the turn moves
+     * on. The submission's own respawnFacing is still what the engine uses.
+     */
+    pendingFacing: v.optional(
+      v.object({
+        turn: v.number(),
+        facing: v.union(
+          v.literal('N'),
+          v.literal('E'),
+          v.literal('S'),
+          v.literal('W'),
+          v.literal(0),
+          v.literal(1),
+          v.literal(2),
+          v.literal(3),
+          v.literal(4),
+          v.literal(5),
+        ),
+      }),
+    ),
   })
     .index('by_game', ['gameId'])
     .index('by_user', ['userId'])

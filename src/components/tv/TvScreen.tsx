@@ -15,6 +15,7 @@ import { BoardThumb } from '../board/BoardThumb';
 import { PlayerStrip, type SeatStatus } from '../board/PlayerStrip';
 import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { initialVisual } from '../replay/visualState';
+import { applyPendingFacings } from './pendingFacing';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { GameOverScreen } from '../programming/GameOverScreen';
 import { TvPlayAgain } from '../online/PlayAgain';
@@ -130,7 +131,8 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
   }
 
   const state = g.state as GameState;
-  const visual = initialVisual(state);
+  // A respawned robot turns as soon as its player taps a facing (#8409).
+  const visual = applyPendingFacings(initialVisual(state), g.players);
   const seatStatus: SeatStatus = (seat) => {
     const p = g.players.find((q) => q.seat === seat);
     if (!p || state.robots[seat]?.eliminated) return null;
