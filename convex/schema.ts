@@ -38,6 +38,12 @@ export default defineSchema({
     turnTimerMs: v.optional(v.number()),
     /** Epoch ms the current turn auto-fills at; set only while a timed game is active. */
     turnDeadline: v.optional(v.number()),
+    /**
+     * Last turn a TV screen reported having finished replaying (#8396). Phones
+     * in controller mode hold the winner back until it reaches the final turn.
+     * Absent = no TV has ever reported for this game.
+     */
+    tvPlayedThrough: v.optional(v.number()),
   })
     .index('by_inviteCode', ['inviteCode'])
     // myGames lists games a host runs without a seat (#8387).

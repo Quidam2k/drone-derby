@@ -1000,6 +1000,8 @@ export const game = query({
       /** Per-turn limit (ms) and when the current turn auto-fills; null = untimed. */
       turnTimerMs: game.turnTimerMs ?? null,
       turnDeadline: game.turnDeadline ?? null,
+      /** Last turn a TV finished replaying; null = no TV has reported (#8396). */
+      tvPlayedThrough: game.tvPlayedThrough ?? null,
       state: state ? sanitizeState(state, me?.name ?? null) : null,
     };
   },
@@ -1078,6 +1080,24 @@ export const tvGame = query({
       turnDeadline: game.turnDeadline ?? null,
       state: state ? sanitizeState(state, null) : null,
     };
+  },
+});
+
+/**
+ * The TV reports how far it has replayed (#8396), so phones in controller mode
+ * can keep the winner hidden until the final replay is over. No sign-in, like
+ * every TV call; it only ever moves forward and carries nothing but a number.
+ */
+export const tvPlayed = mutation({
+  args: { inviteCode: v.string(), turn: v.number() },
+  handler: async (ctx, args) => {
+    const game = await ctx.db
+      .query('games')
+      .withIndex('by_inviteCode', (q) => q.eq('inviteCode', args.inviteCode.toLowerCase().trim()))
+      .unique();
+    if (!game || game.status === 'lobby') return;
+    const turn = Math.min(Math.max(0, Math.floor(args.turn)), game.currentTurn - 1);
+    if (turn > (game.tvPlayedThrough ?? -1)) await ctx.db.patch(game._id, { tvPlayedThrough: turn });
   },
 });
 

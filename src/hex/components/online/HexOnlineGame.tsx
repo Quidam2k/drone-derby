@@ -37,6 +37,7 @@ import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip, RacerRoster } from '../HexScreens';
 import { initialVisual } from '../hexVisualState';
 import { ReasonButton } from '../../../components/ReasonButton';
+import { ResultHold, useResultHold } from '../../../components/online/ResultHold';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -75,6 +76,14 @@ export function HexOnlineGame({ g }: { g: GameView }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, g.gameId, unseenThrough]);
 
+  // TV play: keep the winner off the phone until the TV's final replay is done (#8396).
+  const resultHold = useResultHold({
+    controller,
+    status: g.status,
+    currentTurn: g.currentTurn,
+    tvPlayedThrough: g.tvPlayedThrough,
+  });
+
   if (g.status === 'lobby') return <HexGameLobby g={g} />;
   // GameInner sends a seatless host to the TV view; this only narrows the type.
   if (g.mySeat === null || g.myLastSeenTurn === null) return null;
@@ -101,6 +110,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   );
 
   if (g.status === 'finished') {
+    if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
       <HexGameOver game={state} onNewGame={() => navigate('#/')} actionLabel="Back to the lobby">
         {historyButton}

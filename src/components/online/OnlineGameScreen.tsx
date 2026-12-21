@@ -22,6 +22,7 @@ import { initialVisual } from '../replay/visualState';
 import { ProgrammingView } from '../programming/ProgrammingView';
 import { GameOverScreen } from '../programming/GameOverScreen';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
+import { ResultHold, useResultHold } from './ResultHold';
 import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
 import { TvScreen } from '../tv/TvScreen';
 import { HistoryBrowser } from './HistoryBrowser';
@@ -85,6 +86,14 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
     }
   }, [controller, g?.gameId, unseenThrough]);
 
+  // TV play: keep the winner off the phone until the TV's final replay is done (#8396).
+  const resultHold = useResultHold({
+    controller,
+    status: g?.status ?? 'lobby',
+    currentTurn: g?.currentTurn ?? 0,
+    tvPlayedThrough: g?.tvPlayedThrough ?? null,
+  });
+
   if (g === undefined) return <CenterNote>Loading game…</CenterNote>;
   if (g === null) {
     return (
@@ -121,6 +130,7 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   }
 
   if (g.status === 'finished') {
+    if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
       <GameOverScreen
         winner={g.winner}

@@ -4,7 +4,7 @@
 // The camera never follows a seat.
 
 import { useEffect, useState } from 'react';
-import { useQuery } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
@@ -38,6 +38,13 @@ export function TvScreen({ code }: { code: string }) {
       setPlayed(g.currentTurn - 1);
     }
   }, [g, played]);
+
+  // Tell the phones how far this TV has replayed (#8396): a controller phone
+  // keeps the winner hidden until the final turn has played out here.
+  const reportPlayed = useMutation(api.games.tvPlayed);
+  useEffect(() => {
+    if (played !== null) void reportPlayed({ inviteCode: code, turn: played });
+  }, [played, code, reportPlayed]);
 
   if (g === undefined) return <CenterNote>Connecting to the game…</CenterNote>;
   if (g === null) {
