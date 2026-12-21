@@ -19,7 +19,7 @@ import { CenterNote, errorMessage } from '../../../components/online/common';
 import { NotificationsButton } from '../../../components/online/NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/TurnTimer';
 import { markCouchGame, useCouchGame } from '../../../services/couchGames';
-import { navigate, tvUrl } from '../../../services/route';
+import { navigate, TV_SHORT_ADDRESS, tvUrl } from '../../../services/route';
 import { InviteBox } from '../../../components/online/InviteBox';
 import { setFocusPlayer, useControllerMode } from '../../../services/viewSettings';
 import { clientStamp } from '../../../services/telemetry';
@@ -236,6 +236,9 @@ function HexGameLobby({ g }: { g: GameView }) {
       >
         📺 Show on TV
       </a>
+      <p className="setup-hint" data-testid="tv-short-address">
+        On the TV, open {TV_SHORT_ADDRESS} and type {g.inviteCode}
+      </p>
 
       {g.isHost ? (
         <TimerPicker

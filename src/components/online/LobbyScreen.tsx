@@ -7,7 +7,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useAuthActions } from '@convex-dev/auth/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
-import { inviteCodeFrom, navigate } from '../../services/route';
+import { inviteCodeFrom, navigate, tvCodeFrom } from '../../services/route';
 import { isMuted, setMuted } from '../../services/audio';
 import { APP_VERSION, clientStamp } from '../../services/telemetry';
 import type { BoardDef, Position } from '../../engine';
@@ -299,12 +299,12 @@ function LobbyInner() {
             onChange={(e) => setTvCode(e.target.value)}
             data-testid="tv-code-input"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && tvCode.trim()) navigate(`#/tv/${inviteCodeFrom(tvCode)}`);
+              if (e.key === 'Enter' && tvCode.trim()) navigate(`#/tv/${tvCodeFrom(tvCode)}`);
             }}
           />
           <ReasonButton
             disabledReason={tvCode.trim() ? null : 'Paste the invite link or type the code first.'}
-            onClick={() => navigate(`#/tv/${inviteCodeFrom(tvCode)}`)}
+            onClick={() => navigate(`#/tv/${tvCodeFrom(tvCode)}`)}
             data-testid="tv-code-go"
           >
             📺 Watch

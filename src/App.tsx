@@ -12,6 +12,7 @@ import { OnlineGameScreen } from './components/online/OnlineGameScreen';
 import { GalleryScreen } from './components/online/GalleryScreen';
 import { RulesScreen } from './components/rules/RulesScreen';
 import { TvScreen } from './components/tv/TvScreen';
+import { TvEntry } from './components/tv/TvEntry';
 import { HexHotSeat } from './hex/components/HexHotSeat';
 import { HexEditorScreen } from './hex/components/editor/HexEditorScreen';
 import { ReasonButton } from './components/ReasonButton';
@@ -176,6 +177,12 @@ function Screen() {
       return (
         <RouteBoundary key={route.code}>
           <TvScreen code={route.code} />
+        </RouteBoundary>
+      );
+    case 'tvEntry':
+      return (
+        <RouteBoundary>
+          <TvEntry />
         </RouteBoundary>
       );
     case 'gallery':

@@ -2945,3 +2945,13 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* TV start page (#/tv, #8383): the code box is read from the couch. */
+.tv-entry-input {
+  font-size: 3.5rem;
+  letter-spacing: 0.15em;
+  text-align: center;
+  width: 12em;
+  max-width: 90vw;
+  margin: 1rem 0;
+}

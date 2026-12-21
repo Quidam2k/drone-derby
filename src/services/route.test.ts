@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inviteCodeFrom, isLocalHost, parseHash } from './route';
+import { inviteCodeFrom, isLocalHost, parseHash, tvCodeFrom, tvPathToHash } from './route';
 
 describe('isLocalHost (12/15 playtest: a localhost join link reached nobody)', () => {
   it('flags this machine and home-network addresses', () => {
@@ -24,6 +24,8 @@ describe('parseHash', () => {
     expect(parseHash('#/join/xyz/other')).toEqual({ name: 'join', code: 'xyz' });
     expect(parseHash('#/tv/abc234')).toEqual({ name: 'tv', code: 'abc234' });
     expect(parseHash('#/tv/ABC234')).toEqual({ name: 'tv', code: 'abc234' });
+    expect(parseHash('#/tv')).toEqual({ name: 'tvEntry' });
+    expect(parseHash('#/tv/')).toEqual({ name: 'tvEntry' });
     expect(parseHash('#/gallery')).toEqual({ name: 'gallery' });
     expect(parseHash('#/rules')).toEqual({ name: 'rules' });
     expect(parseHash('#/hex')).toEqual({ name: 'hex' });
@@ -39,7 +41,6 @@ describe('parseHash', () => {
     // routes that require an argument fall back when it's missing
     expect(parseHash('#/game')).toEqual({ name: 'home' });
     expect(parseHash('#/join')).toEqual({ name: 'home' });
-    expect(parseHash('#/tv')).toEqual({ name: 'home' });
   });
 });
 
@@ -67,5 +68,27 @@ describe('inviteCodeFrom (#16315: a pasted join link must join)', () => {
 describe('inviteCodeFrom trailing punctuation', () => {
   it('drops a full stop pasted after the link', () => {
     expect(inviteCodeFrom('Join me: https://x.dev/#/join/abc123.')).toBe('abc123');
+  });
+});
+
+describe('TV short address (#8383)', () => {
+  it('turns /tv paths into hash routes, forgiving case, slashes and spaces', () => {
+    expect(tvPathToHash('/tv')).toBe('#/tv');
+    expect(tvPathToHash('/tv/')).toBe('#/tv');
+    expect(tvPathToHash('/TV')).toBe('#/tv');
+    expect(tvPathToHash('/tv/abc234')).toBe('#/tv/abc234');
+    expect(tvPathToHash('/tv/ABC234/')).toBe('#/tv/abc234');
+    expect(tvPathToHash('/tv/abc%20234')).toBe('#/tv/abc234');
+  });
+  it('leaves every other path alone', () => {
+    for (const p of ['/', '/tvx', '/tv/abc/extra', '/game/tv', '/hex'])
+      expect(tvPathToHash(p), p).toBeNull();
+  });
+  it('reads a typed code, a pasted link, or a remote-capitalised one', () => {
+    expect(tvCodeFrom('ABC 234')).toBe('abc234');
+    expect(tvCodeFrom(' abc234 ')).toBe('abc234');
+    expect(tvCodeFrom('abc-234')).toBe('abc234');
+    expect(tvCodeFrom('drone-derby.pages.dev/tv/ABC234')).toBe('abc234');
+    expect(tvCodeFrom('https://drone-derby.pages.dev/#/join/abc234/couch')).toBe('abc234');
   });
 });

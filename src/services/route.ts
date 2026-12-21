@@ -7,6 +7,7 @@
 //   #/join/<code> join via invite link
 //   #/join/<code>/couch  the TV's QR: join, and play this game as a couch controller
 //   #/tv/<code>   shared big-screen view of a game (no sign-in)
+//   #/tv          TV start page: type the game code (the short address /tv lands here)
 //   #/gallery     published-board gallery
 //   #/rules       how-to-play (works without a backend)
 //   #/hex         Hedgerow Hustle preview, pass & play (works without a backend)
@@ -22,6 +23,7 @@ export type Route =
   | { name: 'game'; gameId: string }
   | { name: 'join'; code: string; couch?: true }
   | { name: 'tv'; code: string }
+  | { name: 'tvEntry' }
   | { name: 'gallery' }
   | { name: 'rules' }
   | { name: 'hex' }
@@ -39,6 +41,7 @@ export function parseHash(hash: string): Route {
     return extra === 'couch' ? { name: 'join', code: arg, couch: true } : { name: 'join', code: arg };
   }
   if (head === 'tv' && arg) return { name: 'tv', code: arg.toLowerCase() };
+  if (head === 'tv') return { name: 'tvEntry' };
   if (head === 'gallery') return { name: 'gallery' };
   if (head === 'rules') return { name: 'rules' };
   if (head === 'hex') return { name: 'hex' };
@@ -57,6 +60,27 @@ export function useRoute(): Route {
 
 export function navigate(to: string): void {
   window.location.hash = to;
+}
+
+/** What a TV types: short enough for a remote, no hash. */
+export const TV_SHORT_ADDRESS = 'drone-derby.pages.dev/tv';
+
+/**
+ * A TV browser cannot type '#', so `/tv` and `/tv/<code>` (any case, trailing
+ * slash ok) are real addresses too. Returns the hash route to land on, or null
+ * for any other path.
+ */
+export function tvPathToHash(pathname: string): string | null {
+  const m = /^\/tv(?:\/([^/]*))?\/*$/i.exec(pathname);
+  if (!m) return null;
+  let raw = m[1] ?? '';
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // keep the undecoded text; the strip below still leaves only letters and digits
+  }
+  const code = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return code ? `#/tv/${code}` : '#/tv';
 }
 
 export function tvUrl(code: string): string {
@@ -93,8 +117,16 @@ export function isLocalHost(hostname: string): boolean {
  */
 export function inviteCodeFrom(text: string): string {
   const t = text.trim();
-  const m = t.match(/#\/(?:join|tv)\/([a-z0-9]+)/i);
+  const m = t.match(/(?:#\/|\/)(?:join|tv)\/([a-z0-9]+)/i);
   return (m ? m[1] : t).toLowerCase();
+}
+
+/**
+ * The game code in what a TV viewer typed: a link, or a code a remote's
+ * keyboard capitalised or spaced out ("ABC 234").
+ */
+export function tvCodeFrom(text: string): string {
+  return inviteCodeFrom(text).replace(/[^a-z0-9]/g, '');
 }
 
 /** The TV's QR target: joining through it makes this phone a controller for that game. */

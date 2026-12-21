@@ -11,7 +11,7 @@ import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import type { Direction, EventLog, GameState, Program } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { navigate, tvUrl } from '../../services/route';
+import { navigate, TV_SHORT_ADDRESS, tvUrl } from '../../services/route';
 import { InviteBox } from './InviteBox';
 import { setFocusPlayer, setView, useControllerMode } from '../../services/viewSettings';
 import { markCouchGame, unmarkCouchGame, useCouchGame } from '../../services/couchGames';
@@ -224,6 +224,9 @@ function GameLobby({ g }: { g: GameView }) {
       >
         📺 Show on TV
       </a>
+      <p className="setup-hint" data-testid="tv-short-address">
+        On the TV, open {TV_SHORT_ADDRESS} and type {g.inviteCode}
+      </p>
 
       {g.isHost ? (
         <TimerPicker

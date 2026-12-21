@@ -144,9 +144,10 @@ Phone-readable start card: `docs/couch-how-to.md`.
 1. Create the game on a phone. Pick a **turn timer** if you want one
    (Off by default; 1 min · 2 min · 5 min · 1 h · 24 h — the host can
    change it in the game lobby until the game starts).
-2. On the TV's browser open **📺 Show on TV** from the game lobby, or type
-   the invite code into **Watch on a TV** on the home screen
-   (`#/tv/<code>`, no sign-in). The TV shows a QR code — friends scan it
+2. On the TV's browser type the short address **`drone-derby.pages.dev/tv`**
+   (or `/tv/<code>`) and then the invite code; a `#/tv` start page takes it
+   (case and spaces ignored, no sign-in). Also: **📺 Show on TV** from the
+   game lobby, or **Watch on a TV** on the home screen (`#/tv/<code>`). The TV shows a QR code — friends scan it
    to join. The board and text scale to the TV (1080p and 4K checked).
 3. Phones that join through the TV's QR (`#/join/<code>/couch`) are
    **🎮 Controller mode** for that game automatically: they skip the turn
@@ -371,6 +372,8 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
       ("forked from X by Y" appears on the fork's card once published)
 - [ ] Push notifications: installed PWA, allow → nudge arrives when the
       other player submits
+- [ ] **TV short address**: `/tv` (and `/tv/ABC 234`, `/tv/`) lands on the
+      code box; typing a code + Enter opens that game's TV screen
 - [ ] **TV mode**: `#/tv/<code>` in a signed-out browser shows the QR +
       code + players; after start it shows the board, ✓/⏳ per player and
       the countdown, and plays each new turn once (opening it mid-game does

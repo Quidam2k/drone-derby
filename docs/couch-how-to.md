@@ -6,8 +6,9 @@ Works today at **drone-derby.pages.dev**. No accounts, no installs.
    board and tap **Create game**. A turn timer helps on the couch (2 min is a good pace).
    For 5 or 6 players pick **Hot Zone**, **Grand Circuit** or **The Gauntlet**
    (the small boards seat 4).
-2. **On the TV or laptop:** open the same site, tap *Play as guest*, and type
-   the 6-letter invite code into **Watch on a TV**.
+2. **On the TV or laptop:** open **drone-derby.pages.dev/tv** (short enough to
+   type with a remote; no sign-in) and type the 6-character invite code. Your
+   lobby shows the same instruction under **Show on TV**.
 3. **Everyone else:** scan the QR code on the TV and enter a name. Their
    phones become controllers by themselves.
 4. **Your phone (the host):** tick **🎮 Controller mode** in the game lobby,
