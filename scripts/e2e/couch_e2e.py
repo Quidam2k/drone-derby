@@ -126,7 +126,11 @@ def main() -> int:
         names = ["Ann", "Bo", "Cy", "Di", "Ed", "Fay"]
         joiners = list(enumerate(phones)) if seatless else list(enumerate(phones[1:], start=1))
         for i, ph in joiners:
-            ph.goto(base + f"#/join/{code}/couch")  # what the TV's QR encodes
+            # #8389: phones 2-6 join on the DOM board. Seven software-WebGL pages
+            # (headless has no GPU) starve the CPU and phone 1's rAF-based waits
+            # time out; phone 1 and the TV stay on the real 3D path.
+            dom = "?render=dom" if ph is not phones[0] else ""  # #8389
+            ph.goto(base + dom + f"#/join/{code}/couch")  # what the TV's QR encodes
             guest(ph)
             ph.get_by_test_id("join-name").fill(names[i])
             ph.get_by_test_id("join-game").click()
