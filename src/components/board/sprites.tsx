@@ -421,6 +421,10 @@ export function FlamerSprite({ registers }: { registers: number[] }) {
   );
 }
 
+/** Express (fast) belt lane tint and rail colour, shared by the straight and curved sprites. */
+const EXPRESS_LANE = 'rgba(40, 170, 230, 0.26)';
+const EXPRESS_RAIL = 'rgba(90, 225, 255, 0.9)';
+
 /**
  * Curved belt section. Drawn in a canonical frame — exit N through the top
  * edge — then rotated to the exit `dir` like the straight sprite. In that
@@ -441,19 +445,19 @@ function CurvedConveyor({ express, curve }: { express: boolean; curve: 'cw' | 'c
       {/* band: quarter annulus, radii 10–42 about the NE corner */}
       <path
         d="M 10 0 A 42 42 0 0 0 52 42 L 52 10 A 10 10 0 0 1 42 0 Z"
-        fill="rgba(0, 0, 0, 0.22)"
+        fill={express ? EXPRESS_LANE : 'rgba(0, 0, 0, 0.22)'}
       />
-      {/* rails, matching the straight sprite's side strips */}
+      {/* rails, matching the straight sprite's side strips (#8391: bright on express) */}
       <path
         d="M 8.5 0 A 43.5 43.5 0 0 0 52 43.5"
         fill="none"
-        stroke="rgba(255, 255, 255, 0.14)"
+        stroke={express ? EXPRESS_RAIL : 'rgba(255, 255, 255, 0.14)'}
         strokeWidth="3"
       />
       <path
         d="M 43.5 0 A 8.5 8.5 0 0 0 52 8.5"
         fill="none"
-        stroke="rgba(255, 255, 255, 0.14)"
+        stroke={express ? EXPRESS_RAIL : 'rgba(255, 255, 255, 0.14)'}
         strokeWidth="3"
       />
       <g className={`conveyor-curve-chevrons conveyor-${express ? 'express' : 'normal'}`}>
@@ -484,9 +488,12 @@ export function ConveyorSprite({
   express: boolean;
   curve?: 'cw' | 'ccw';
 }) {
-  const chevronYs = express ? [17, 29, 41] : [23.5, 36.5];
+  // #8391: fast and slow belts must read apart at a glance, with the animation
+  // off too: an express belt is a cyan-tinted lane with bright rails and DOUBLE
+  // chevrons; a plain belt is a dark lane with faint rails and single grey ones.
+  const chevronYs = express ? [14, 28, 42] : [23.5, 36.5];
   const color = express ? 'var(--accent)' : '#8ea0c9';
-  const period = express ? 12 : 13;
+  const period = express ? 14 : 13;
   // Per-instance id: a shared id would make every belt on the board resolve
   // url(#…) to whichever tile rendered first, and break when it unmounts.
   // useId's raw value carries punctuation that isn't URL-fragment safe.
@@ -505,9 +512,9 @@ export function ConveyorSprite({
     <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true">
       {/* drawn pointing N, rotated per direction */}
       <g transform={`rotate(${DIR_ANGLE[dir]} 26 26)`}>
-        <rect x="10" y="0" width="32" height="52" fill="rgba(0, 0, 0, 0.22)" />
-        <rect x="7" y="0" width="3" height="52" fill="rgba(255, 255, 255, 0.14)" />
-        <rect x="42" y="0" width="3" height="52" fill="rgba(255, 255, 255, 0.14)" />
+        <rect x="10" y="0" width="32" height="52" fill={express ? EXPRESS_LANE : 'rgba(0, 0, 0, 0.22)'} />
+        <rect x="7" y="0" width="3" height={52} fill={express ? EXPRESS_RAIL : 'rgba(255, 255, 255, 0.14)'} />
+        <rect x="42" y="0" width="3" height={52} fill={express ? EXPRESS_RAIL : 'rgba(255, 255, 255, 0.14)'} />
         {/* Chevron group scrolls upward, clipped to tile */}
         <defs>
           <clipPath id={clipId}>
@@ -519,35 +526,29 @@ export function ConveyorSprite({
           clipPath={`url(#${clipId})`}
           style={{ '--conveyor-period': `${period}px` } as React.CSSProperties}
         >
-          {/* Extra chevron above for seamless wrap */}
-          <polyline
-            points={`16,${chevronYs[0] - period} 26,${chevronYs[0] - period - 8} 36,${chevronYs[0] - period}`}
-            fill="none"
-            stroke={color}
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {chevronYs.map((y) => (
-            <polyline
-              key={y}
-              points={`16,${y} 26,${y - 8} 36,${y}`}
-              fill="none"
-              stroke={color}
-              strokeWidth="4.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+          {/* One extra stack above and below for the seamless wrap */}
+          {[chevronYs[0] - period, ...chevronYs, chevronYs[chevronYs.length - 1] + period].map((y) => (
+            <g key={y}>
+              <polyline
+                points={`16,${y} 26,${y - 8} 36,${y}`}
+                fill="none"
+                stroke={color}
+                strokeWidth={express ? 4 : 3.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {express && (
+                <polyline
+                  points={`16,${y + 5.5} 26,${y - 2.5} 36,${y + 5.5}`}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+            </g>
           ))}
-          {/* Extra chevron below for seamless wrap */}
-          <polyline
-            points={`16,${chevronYs[chevronYs.length - 1] + period} 26,${chevronYs[chevronYs.length - 1] + period - 8} 36,${chevronYs[chevronYs.length - 1] + period}`}
-            fill="none"
-            stroke={color}
-            strokeWidth="4.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
         </g>
       </g>
     </svg>
