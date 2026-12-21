@@ -74,7 +74,7 @@ const CARDS = (Object.keys(CARD_LABEL) as (keyof typeof CARD_LABEL)[]).map((t) =
   help: CARD_HELP[t],
 }));
 
-export function HexBoardLegend({ board }: { board: HexBoardDef }) {
+export function HexBoardLegend({ board, open }: { board: HexBoardDef; open?: boolean }) {
   const pieces = useMemo(() => piecesOn({ ...board, tiles: Object.values(board.cells) }), [board]);
-  return <BoardLegend pieces={pieces} cards={CARDS} order={HEX_PRIORITY_ORDER} icon={(key) => <HexIcon piece={key} />} />;
+  return <BoardLegend open={open} pieces={pieces} cards={CARDS} order={HEX_PRIORITY_ORDER} icon={(key) => <HexIcon piece={key} />} />;
 }

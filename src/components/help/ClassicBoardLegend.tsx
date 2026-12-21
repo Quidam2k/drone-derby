@@ -68,10 +68,11 @@ const CARDS = (Object.keys(CARD_LABEL) as (keyof typeof CARD_LABEL)[]).map((t) =
   help: CARD_HELP[t],
 }));
 
-export function ClassicBoardLegend({ board }: { board: BoardDef }) {
+export function ClassicBoardLegend({ board, open }: { board: BoardDef; open?: boolean }) {
   const pieces = useMemo(() => piecesOn({ ...board, tiles: board.tiles.flat() }), [board]);
   return (
     <BoardLegend
+      open={open}
       pieces={pieces}
       cards={CARDS}
       icon={(key) => <span className={`rules-tile ${TILE_CLASS[key] ?? ''}`}>{SPRITE[key]()}</span>}

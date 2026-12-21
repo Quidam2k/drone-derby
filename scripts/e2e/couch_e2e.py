@@ -57,8 +57,8 @@ def program_and_submit(page, name: str) -> None:
     hand.wait_for(timeout=60000)
     for reg in range(1, 6):
         slot = page.get_by_test_id(f"register-{reg}")
-        if "locked" in (slot.get_attribute("class") or ""):
-            continue
+        if "locked" in (slot.get_attribute("class") or "") or "filled" in (slot.get_attribute("class") or ""):
+            continue  # locked by damage, or already holding the card the layout check placed
         hand.locator("button.hand-card:not([disabled])").first.click()
         slot.click()
     page.get_by_test_id("submit-program").click()
@@ -75,6 +75,7 @@ def main() -> int:
     ap.add_argument("--out", default="screengrab/couch")
     ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
+    ap.add_argument("--stop-in-replay", action="store_true", help="stop after the first replay screenshot (#8388 TV layout shots; skips waiting out the slow headless replay)")
     ap.add_argument("--seatless-host", action="store_true", help="host runs the game without a seat (#8387)")
     args = ap.parse_args()
     hex_game = args.game == "hex"
@@ -191,13 +192,18 @@ def main() -> int:
                 ph0.wait_for_timeout(2500)
                 ph0.evaluate("window.scrollTo(0, 0)")
                 ph0.screenshot(path=f"{args.out}/phone-board-and-cards.png")
-                ph0.get_by_test_id("register-1").click()  # take the card back; submit() refills
             for i, ph in enumerate(phones):
                 submit(ph, names[i])
             # TV replays the turn, then returns to the status board.
             time.sleep(25)  # past "Loading turn N…" into the replay
             for k, tv in tvs.items():
+                # A starved headless TV can still be on "Connecting…" after 25 s.
+                tv.locator(".replay-screen").wait_for(timeout=240000)
+                tv.wait_for_timeout(6000)
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-replay-{k}.png")
+            if args.stop_in_replay and turn == 1:
+                log("stopping in the replay (--stop-in-replay)")
+                break
             # The replay ends and the TV returns to the board on the next turn.
             for k, tv in tvs.items():
                 expect(tv.locator(".tv-header h2")).to_have_text(f"Turn {turn + 1}", timeout=args.replay_timeout * 1000)

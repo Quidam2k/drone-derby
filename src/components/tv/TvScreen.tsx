@@ -12,7 +12,8 @@ import { couchInviteUrl } from '../../services/route';
 import { setFocusPlayer } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { BoardThumb } from '../board/BoardThumb';
-import { PlayerStrip } from '../board/PlayerStrip';
+import { PlayerStrip, type SeatStatus } from '../board/PlayerStrip';
+import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { initialVisual } from '../replay/visualState';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { GameOverScreen } from '../programming/GameOverScreen';
@@ -125,6 +126,11 @@ export function TvScreen({ code }: { code: string }) {
 
   const state = g.state as GameState;
   const visual = initialVisual(state);
+  const seatStatus: SeatStatus = (seat) => {
+    const p = g.players.find((q) => q.seat === seat);
+    if (!p || state.robots[seat]?.eliminated) return null;
+    return p.submitted ? { text: '✓ ready', ready: true } : { text: '⏳ thinking', ready: false };
+  };
 
   return (
     <div className="screen tv-screen tv-active">
@@ -136,19 +142,18 @@ export function TvScreen({ code }: { code: string }) {
         </span>
       </header>
 
-      <div className="game-layout">
+      {/* #8388: the board takes the screen; the done/waiting badge rides on the
+          player cards and the key fills the spare column. */}
+      <div className="game-layout tv-layout">
         <BoardView board={state.board} visual={visual} />
-        <PlayerStrip visual={visual} checkpointTarget={countCheckpoints(state.board)} />
-      </div>
-
-      <div className="tv-status" data-testid="tv-status">
-        {g.players.map((p) => (
-          <span key={p.seat} className={`tv-player${p.submitted ? ' ready' : ''}`}>
-            <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
-            {p.name}
-            {state.robots[p.seat]?.eliminated ? ' — out' : p.submitted ? ' ✓' : ' ⏳'}
-          </span>
-        ))}
+        <PlayerStrip
+          visual={visual}
+          checkpointTarget={countCheckpoints(state.board)}
+          status={seatStatus}
+        />
+        <div className="tv-legend">
+          <ClassicBoardLegend board={state.board} open />
+        </div>
       </div>
       <p className="waiting-note">
         {g.waitingOn.length > 0 ? `Waiting on ${g.waitingOn.join(', ')}` : 'Executing the turn…'}

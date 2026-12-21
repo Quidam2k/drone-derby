@@ -74,6 +74,8 @@ interface GhostSlot {
   key: string;
 }
 
+/** Fraction of the TV frame the board picture is lifted by (see setFrameLift). */
+const TV_FRAME_LIFT = 0.08;
 /** World height of a ghost's register badge, and where it floats. */
 const GHOST_BADGE_SIZE = 0.34;
 const GHOST_BADGE_HEIGHT = 0.95;
@@ -415,6 +417,9 @@ export async function createBoardScene(
   scene.add(phaseMarks.group);
 
   const director = new CameraDirector(board, aspect());
+  // #8388: on the TV the whole board has to sit inside the frame, so balance
+  // the perspective gap above it against the clipped front rim.
+  if (document.documentElement.classList.contains('tv-mode')) director.setFrameLift(TV_FRAME_LIFT);
   const rigs = new Map<PlayerId, RobotRig>();
   /** Preview ghosts, pooled by index; all rebuilt when the seat changes. */
   let ghostSlots: GhostSlot[] = [];
@@ -1029,6 +1034,13 @@ export async function createBoardScene(
       // Destroyed, eliminated, or no local player: fall back to the action
       // rather than freezing on an empty cell.
     }
+    // #8394: on the couch TV, Action keeps the WHOLE board (every robot) in
+    // view instead of zooming and panning to each event. Nobody drives the TV's
+    // camera, so a calm fixed framing beats a cinematic one.
+    if (tvMode && mode === 'action') {
+      director.focus(null);
+      return;
+    }
     const reel = current.reel;
     const window = current.events
       ? lookaheadWindow(current.events, current.cursor ?? 0, lookaheadSpan())
@@ -1111,7 +1123,9 @@ export async function createBoardScene(
       flyIfNew();
     }
     const still = prefersReducedMotion();
-    director.setSway(tvIdle());
+    // #8394: the TV no longer drifts. The sway is still in the camera for anyone
+    // who wants it back; nothing turns it on.
+    director.setSway(false);
 
     next.visual.robots.forEach((r, seat) => {
       const rig = rigFor(r, seat);

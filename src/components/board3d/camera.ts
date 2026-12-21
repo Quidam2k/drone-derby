@@ -213,10 +213,36 @@ export class CameraDirector {
     this.wanted.set(board.width / 2, 0, board.height / 2);
   }
 
+  /** Fraction of the frame height the picture is slid UP (#8388), 0 = centred. */
+  private lift = 0;
+
+  /**
+   * Slide the framed picture up by a fraction of the frame's height. The tilted
+   * board's near edge is bigger on screen than its far edge, so a camera aimed
+   * at the board's centre leaves a gap above and clips the front rim; the TV
+   * (a big fixed frame that must show the whole board) lifts the picture to
+   * balance the two.
+   */
+  setFrameLift(lift: number): void {
+    this.lift = lift;
+    this.applyLift();
+  }
+
+  private applyLift(): void {
+    if (!this.lift) {
+      this.camera.clearViewOffset();
+      return;
+    }
+    const h = 1000;
+    const w = h * this.aspect;
+    this.camera.setViewOffset(w, h, 0, this.lift * h, w, h);
+  }
+
   setAspect(aspect: number): void {
     this.aspect = aspect;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    if (this.lift) this.applyLift();
     // No refit needed: the pull-back is re-solved from the live aspect and
     // view every step, so the ease carries the camera to the new framing.
   }

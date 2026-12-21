@@ -95,6 +95,8 @@ export interface HexScene {
 const FOV = 20;
 const PADDING = 1.1;
 const RIM = 0.6;
+/** Fraction of the TV frame the course picture is lifted by (#8388). */
+const TV_FRAME_LIFT = 0.08;
 const TILE_HEIGHT = 0.14;
 const WALL_HEIGHT = 0.34;
 const BEAM_HEIGHT = 0.42;
@@ -754,6 +756,9 @@ export async function createHexScene(
   const tmpTo = new THREE.Vector3();
 
   const still = () => REDUCED_MOTION?.matches ?? false;
+  // #8388/#8394: the couch TV frames the whole course and keeps it there.
+  const tvMode =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
   const ground = (h: Hex, out = tmp) => {
     const c = hexToWorld(h);
     return out.set(c.x, 0, c.z);
@@ -878,6 +883,11 @@ export async function createHexScene(
       return;
     }
     if (mode === 'free') return;
+    // #8394: on the TV, Action keeps every racer in view instead of zooming and panning.
+    if (tvMode && mode === 'action') {
+      focus(null, modeChanged);
+      return;
+    }
     if (mode === 'robot') {
       const me = getFocusPlayer();
       const racer = me ? current.visual.racers.find((r) => r.player === me) : undefined;
@@ -1197,7 +1207,10 @@ export async function createHexScene(
     const h = canvas.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    // #8388: lift the picture so the near rim is not clipped on the TV frame
+    // (the same balance the classic scene's setFrameLift makes).
+    if (tvMode) camera.setViewOffset(1000 * camera.aspect, 1000, 0, TV_FRAME_LIFT * 1000, 1000 * camera.aspect, 1000);
+    else camera.updateProjectionMatrix();
     requestFrame();
   }
   const observer = new ResizeObserver(resize);

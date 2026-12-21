@@ -88,6 +88,7 @@ export function BoardLegend({
   icon,
   cards,
   order = 'higher goes first',
+  open,
 }: {
   pieces: PieceKey[];
   /** How priority orders cards in a register (hex adds racer initiative). */
@@ -95,9 +96,11 @@ export function BoardLegend({
   /** The piece drawn the way this board draws it. */
   icon: (key: PieceKey) => ReactNode;
   cards: LegendCard[];
+  /** Start expanded (#8388: the TV shows the key open, nobody can tap it). */
+  open?: boolean;
 }) {
   return (
-    <details className="help-panel board-legend" data-testid="board-legend">
+    <details className="help-panel board-legend" data-testid="board-legend" open={open}>
       <summary>What's on this board?</summary>
       <ul className="board-legend-rows">
         {pieces.map((key) => {

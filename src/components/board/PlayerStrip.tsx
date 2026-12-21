@@ -2,21 +2,26 @@ import { lockedRegisterCount } from '../../engine';
 import type { VisualState } from '../replay/visualState';
 import { focusRobot } from '../../services/viewSettings';
 
+/** TV only (#8388): the done/waiting badge each seat's card wears. */
+export type SeatStatus = (seat: number) => { text: string; ready: boolean } | null;
+
 interface PlayerStripProps {
   visual: VisualState;
   /** Total checkpoints on the board (the winning target). */
   checkpointTarget: number;
   /** Seat index to highlight (the player currently acting), if any. */
   activeSeat?: number;
+  /** TV only: a done/waiting badge on each card. */
+  status?: SeatStatus;
 }
 
-export function PlayerStrip({ visual, checkpointTarget, activeSeat }: PlayerStripProps) {
+export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: PlayerStripProps) {
   return (
-    <div className="player-strip">
+    <div className="player-strip" data-testid={status ? 'tv-status' : undefined}>
       {visual.robots.map((r, seat) => (
         <div
           key={r.player}
-          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}`}
+          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${status?.(seat)?.ready ? ' ready' : ''}`}
           // 12/15 playtest: click a player to zoom to that robot (3D board).
           role="button"
           tabIndex={0}
@@ -33,6 +38,7 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat }: PlayerStri
             <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
             {r.player}
             {r.eliminated && <span className="player-out"> — out</span>}
+            {status?.(seat) && <span className="seat-status">{status(seat)!.text}</span>}
           </div>
           <div className="player-stats">
             <span className="stat" title="lives">

@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import type { GameState, HexBoardDef, RacerId } from '../engine';
 import { RACERS, countCheckpoints, lockedCount, racerDef, statsOf } from '../engine';
 import type { HexVisual } from './hexVisualState';
+import type { SeatStatus } from '../../components/board/PlayerStrip';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../../components/ReasonButton';
 import { RacerPortrait } from './RacerPortrait';
@@ -224,13 +225,16 @@ export function HexPlayerStrip({
   visual,
   checkpointTarget,
   activeSeat,
+  status,
 }: {
   visual: HexVisual;
   checkpointTarget: number;
   activeSeat?: number;
+  /** TV only (#8388): a done/waiting badge on each card. */
+  status?: SeatStatus;
 }) {
   return (
-    <div className="player-strip">
+    <div className="player-strip" data-testid={status ? 'tv-status' : undefined}>
       {visual.racers.map((r, seat) => {
         const def = racerDef(r.species);
         const stats = statsOf(r);
@@ -238,7 +242,7 @@ export function HexPlayerStrip({
         return (
           <div
             key={r.player}
-            className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}`}
+            className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${status?.(seat)?.ready ? ' ready' : ''}`}
             title={def ? `${def.name} — ${def.perk} ${def.flaw}` : undefined}
           >
             <div className="player-name">
@@ -247,6 +251,7 @@ export function HexPlayerStrip({
               {r.player}
               {def && <span className="player-racer"> · {def.name}</span>}
               {r.eliminated && <span className="player-out"> — out</span>}
+              {status?.(seat) && <span className="seat-status">{status(seat)!.text}</span>}
             </div>
             <div className="player-stats">
               <span className="stat" title="lives">

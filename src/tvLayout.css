@@ -81,3 +81,134 @@
     padding: 0.15rem 0.1rem 0.2rem;
   }
 }
+
+/* ---- TV: the board fills the screen (#8388) -------------------------------
+   TvScreen/HexTvScreen put html.tv-mode on while mounted. The live view and the
+   replay are one grid: header on top, then the board taking all the width the
+   side column leaves and all the height under the header, captions/controls
+   under it. Side column = player cards (with the done/waiting badge) over the
+   board key. Nobody can touch the TV, so the camera/renderer toggles go. */
+.tv-mode .board-overlay-controls {
+  display: none;
+}
+.tv-mode .tv-active,
+.tv-mode .replay-screen {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  margin: 0;
+  padding: 0.4rem 1rem 0.5rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 0.4rem;
+  /* Only the flat (2D) board reads these: whatever the grid leaves. */
+  --fit-w: 27rem;
+  --fit-h: 7rem;
+}
+.tv-mode .tv-active > *,
+.tv-mode .replay-screen > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.tv-mode .game-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: stretch;
+  min-height: 0;
+}
+.tv-mode .game-layout > .board-view {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.tv-mode .game-layout > .board-view > .board-tooltip-host {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.tv-mode .game-layout > .board-view [data-testid='board-3d'],
+.tv-mode .game-layout > .board-view [data-testid='hex-board-3d'] {
+  aspect-ratio: auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+}
+.tv-mode .game-layout > .player-strip {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  min-width: 0;
+  gap: 0.4rem;
+}
+.tv-mode .player-card {
+  padding: 0.35rem 0.7rem;
+}
+.tv-legend {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 0.8rem;
+}
+.tv-legend .board-legend {
+  margin: 0;
+}
+.tv-legend summary {
+  pointer-events: none;
+  list-style: none;
+  font-size: 1.1em;
+}
+.tv-legend summary::-webkit-details-marker {
+  display: none;
+}
+/* A busy board (10+ pieces): two columns of icon + name, no descriptions, so
+   the whole key still fits the column. The phones carry the full text. */
+.tv-legend:has(.board-legend-rows li:nth-child(10)) .board-legend-rows {
+  columns: 2;
+  column-gap: 0.75rem;
+}
+.tv-legend:has(.board-legend-rows li:nth-child(10)) .board-legend-rows li {
+  break-inside: avoid;
+}
+.tv-legend:has(.board-legend-rows li:nth-child(10)) .board-legend-rows li > span:last-child {
+  font-size: 0;
+}
+.tv-legend:has(.board-legend-rows li:nth-child(10)) .board-legend-rows li strong {
+  font-size: 1rem;
+}
+/* The card list is for the phones. */
+.tv-legend .board-legend-cards {
+  display: none;
+}
+.tv-legend .board-legend-rows li {
+  padding: 0.1rem 0;
+}
+/* The done/waiting badge on a player card. */
+.seat-status {
+  float: right;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.player-card.ready {
+  border-color: var(--ok, #4caf6a);
+}
+.player-card.ready .seat-status {
+  color: var(--ok, #4caf6a);
+}
+.tv-mode .waiting-note {
+  margin: 0;
+  text-align: center;
+}

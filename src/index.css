@@ -2362,23 +2362,6 @@ html.tv-mode {
   margin-left: auto;
   color: var(--text-dim);
 }
-.tv-status {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem 1.25rem;
-  margin-top: 0.75rem;
-  font-size: 1.3rem;
-}
-.tv-player {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  opacity: 0.6;
-}
-.tv-player.ready {
-  opacity: 1;
-}
 .turn-timer {
   display: inline-block;
   padding: 0.1rem 0.6rem;

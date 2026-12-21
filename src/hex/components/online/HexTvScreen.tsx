@@ -21,6 +21,8 @@ import { HexBoardSvg } from '../HexBoardSvg';
 import { HexBoardView } from '../HexBoardView';
 import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip } from '../HexScreens';
+import { HexBoardLegend } from '../HexBoardLegend';
+import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
 
 type TvGame = NonNullable<FunctionReturnType<typeof api.games.tvGame>>;
@@ -109,6 +111,11 @@ export function HexTvScreen({
   }
 
   const visual = initialVisual(state);
+  const seatStatus: SeatStatus = (seat) => {
+    const p = g.players.find((q) => q.seat === seat);
+    if (!p || state.racers[seat]?.eliminated) return null;
+    return p.submitted ? { text: '✓ ready', ready: true } : { text: '⏳ thinking', ready: false };
+  };
 
   return (
     <div className="screen tv-screen tv-active">
@@ -120,19 +127,18 @@ export function HexTvScreen({
         </span>
       </header>
 
-      <div className="game-layout">
+      {/* #8388: same layout as the classic TV: board fills the screen, the
+          done/waiting badge rides on the racer cards, the key fills the column. */}
+      <div className="game-layout tv-layout">
         <HexBoardView board={state.board} visual={visual} />
-        <HexPlayerStrip visual={visual} checkpointTarget={countCheckpoints(state.board)} />
-      </div>
-
-      <div className="tv-status" data-testid="tv-status">
-        {g.players.map((p) => (
-          <span key={p.seat} className={`tv-player${p.submitted ? ' ready' : ''}`}>
-            <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
-            {p.name}
-            {state.racers[p.seat]?.eliminated ? ' — out' : p.submitted ? ' ✓' : ' ⏳'}
-          </span>
-        ))}
+        <HexPlayerStrip
+          visual={visual}
+          checkpointTarget={countCheckpoints(state.board)}
+          status={seatStatus}
+        />
+        <div className="tv-legend">
+          <HexBoardLegend board={state.board} open />
+        </div>
       </div>
       <p className="waiting-note">
         {g.waitingOn.length > 0 ? `Waiting on ${g.waitingOn.join(', ')}` : 'Running the turn…'}
