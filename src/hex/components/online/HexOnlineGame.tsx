@@ -24,7 +24,7 @@ import { CenterNote, errorMessage } from '../../../components/online/common';
 import { NotificationsButton } from '../../../components/online/NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from '../../../components/online/TurnTimer';
 import { markCouchGame, useCouchGame } from '../../../services/couchGames';
-import { navigate, TV_SHORT_ADDRESS, tvUrl } from '../../../services/route';
+import { TV_SHORT_ADDRESS, tvUrl } from '../../../services/route';
 import { InviteBox } from '../../../components/online/InviteBox';
 import { setFocusPlayer, useControllerMode } from '../../../services/viewSettings';
 import { clientStamp } from '../../../services/telemetry';
@@ -38,6 +38,7 @@ import { HexGameOver, HexPlayerStrip, RacerRoster } from '../HexScreens';
 import { initialVisual } from '../hexVisualState';
 import { ReasonButton } from '../../../components/ReasonButton';
 import { ResultHold, useResultHold } from '../../../components/online/ResultHold';
+import { PlayAgainButton } from '../../../components/online/PlayAgain';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -112,7 +113,9 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   if (g.status === 'finished') {
     if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
-      <HexGameOver game={state} onNewGame={() => navigate('#/')} actionLabel="Back to the lobby">
+      <HexGameOver game={state}>
+        {/* Everyone to one new lobby (#8397). */}
+        <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
         {historyButton}
       </HexGameOver>
     );

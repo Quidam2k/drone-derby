@@ -11,7 +11,7 @@ import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import type { Direction, EventLog, GameState, Program } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { navigate, TV_SHORT_ADDRESS, tvUrl } from '../../services/route';
+import { TV_SHORT_ADDRESS, tvUrl } from '../../services/route';
 import { InviteBox } from './InviteBox';
 import { setFocusPlayer, setView, useControllerMode } from '../../services/viewSettings';
 import { markCouchGame, unmarkCouchGame, useCouchGame } from '../../services/couchGames';
@@ -30,6 +30,7 @@ import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 import { ReasonButton } from '../ReasonButton';
+import { PlayAgainButton } from './PlayAgain';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -45,7 +46,7 @@ function GameInner({ gameId }: { gameId: Id<'games'> }) {
   const g = useQuery(api.games.game, { gameId });
   // A host without a seat (#8387) runs the game: once it starts, this screen
   // is the TV. Nothing below here ever sees a game with no seat of mine.
-  if (g?.hostOnly && g.status !== 'lobby') return <HostTvView code={g.inviteCode} />;
+  if (g?.hostOnly && g.status !== 'lobby') return <HostTvView g={g} />;
   // Hedgerow Hustle has its own screens (hex board, racers); everything below
   // this line is classic Drone Derby and reads classic state.
   if (g?.gameKind === 'hex') return <HexOnlineGame g={g} />;
@@ -132,11 +133,8 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   if (g.status === 'finished') {
     if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
-      <GameOverScreen
-        winner={g.winner}
-        finalState={g.state as GameState}
-        onNewGame={() => navigate('#/')}
-      >
+      <GameOverScreen winner={g.winner} finalState={g.state as GameState}>
+        <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
         {executedThrough >= 1 && (
           <button className="quiet" onClick={() => setHistoryOpen(true)} data-testid="open-history">
             Watch past turns
@@ -334,10 +332,16 @@ export function SeatlessHostBox({ g }: { g: GameView }) {
 }
 
 /** A started game seen by its seatless host (#8387): the TV view, plus a way out. */
-function HostTvView({ code }: { code: string }) {
+function HostTvView({ g }: { g: GameView }) {
   return (
     <>
-      <TvScreen code={code} />
+      <TvScreen code={g.inviteCode} />
+      {/* The host runs this screen, so the rematch button lives here (#8397). */}
+      {g.status === 'finished' && (
+        <div className="host-tv-rematch">
+          <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
+        </div>
+      )}
       <a className="quiet-link host-tv-exit" href="#/" data-testid="host-tv-exit">
         ‹ Lobby
       </a>

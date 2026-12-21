@@ -1,0 +1,29 @@
+/* "Play again" at game over (#8397). */
+.play-again {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0.25rem;
+}
+.play-again .setup-hint {
+  margin: 0;
+  max-width: 28rem;
+  text-align: center;
+}
+
+/* The seatless host's screen is the TV view; the button floats over its foot. */
+.host-tv-rematch {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 0.75rem 1.25rem;
+  border-radius: 12px;
+  background: var(--panel, rgba(20, 24, 32, 0.92));
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.host-tv-rematch .play-again {
+  margin: 0;
+}

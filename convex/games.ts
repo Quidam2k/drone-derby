@@ -38,6 +38,7 @@ import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
 import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
 import { freeDefaultName } from '../src/online/playerNames';
 import { sanitizeState, viewerRole } from '../src/online/viewer';
+import { rematchGame, rematchSeats } from '../src/online/rematch';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -332,6 +333,19 @@ function randomInviteCode(): string {
   return code;
 }
 
+async function uniqueInviteCode(ctx: QueryCtx): Promise<string> {
+  let inviteCode = randomInviteCode();
+  while (
+    await ctx.db
+      .query('games')
+      .withIndex('by_inviteCode', (q) => q.eq('inviteCode', inviteCode))
+      .unique()
+  ) {
+    inviteCode = randomInviteCode();
+  }
+  return inviteCode;
+}
+
 // ---------------------------------------------------------------------------
 // Mutations
 
@@ -455,15 +469,7 @@ export const createGame = mutation({
       board = placed;
     }
 
-    let inviteCode = randomInviteCode();
-    while (
-      await ctx.db
-        .query('games')
-        .withIndex('by_inviteCode', (q) => q.eq('inviteCode', inviteCode))
-        .unique()
-    ) {
-      inviteCode = randomInviteCode();
-    }
+    const inviteCode = await uniqueInviteCode(ctx);
 
     const boardName = hexGame
       ? opsFor({ gameKind: 'hex' }).boardName(hexBoard)
@@ -592,6 +598,48 @@ export const startGame = mutation({
       args.client,
     );
     await notifyOthers(ctx, game, players, userId, 'Game on — program your first turn!');
+  },
+});
+
+/**
+ * "Play again" (#8397): open a fresh lobby for everyone who played a finished
+ * game, same host, same board (which the host can still change there). By
+ * invite code and with no sign-in, like every TV call, because the TV is
+ * where the button usually gets pressed. Only ever acts on a finished game,
+ * and a second press (TV and a phone at once) returns the same new lobby.
+ */
+export const playAgain = mutation({
+  args: { inviteCode: v.string(), client: clientStampValidator },
+  handler: async (ctx, args) => {
+    const game = await gameByCode(ctx, args.inviteCode);
+    if (!game) throw new Error('No game found for that invite code');
+    if (game.nextGameId) {
+      const next = await ctx.db.get(game.nextGameId);
+      if (next) return { gameId: next._id, inviteCode: next.inviteCode };
+    }
+    if (game.status !== 'finished') throw new Error('This game is not over yet');
+
+    const players = await gamePlayers(ctx, game._id);
+    const inviteCode = await uniqueInviteCode(ctx);
+    const gameId = await ctx.db.insert('games', {
+      ...rematchGame(game),
+      seed: Math.floor(Math.random() * 1_000_000_000),
+      inviteCode,
+    });
+    for (const seat of rematchSeats(players)) {
+      await ctx.db.insert('players', { gameId, ...seat });
+    }
+    await ctx.db.patch(game._id, { nextGameId: gameId });
+    const next = (await ctx.db.get(gameId))!;
+    await logFlow(ctx, 'game-rematch', { from: game._id, playerCount: players.length }, gameId, args.client);
+    await notifyOthers(
+      ctx,
+      next,
+      players,
+      await getAuthUserId(ctx),
+      'Rematch! Everyone is in the new lobby.',
+    );
+    return { gameId, inviteCode };
   },
 });
 
@@ -1002,6 +1050,8 @@ export const game = query({
       turnDeadline: game.turnDeadline ?? null,
       /** Last turn a TV finished replaying; null = no TV has reported (#8396). */
       tvPlayedThrough: game.tvPlayedThrough ?? null,
+      /** The rematch lobby "Play again" opened (#8397); null = none yet. */
+      nextGameId: game.nextGameId ?? null,
       state: state ? sanitizeState(state, me?.name ?? null) : null,
     };
   },
@@ -1078,6 +1128,8 @@ export const tvGame = query({
       waitingOn: state ? waitingOnNames(game, players, submissions) : [],
       turnTimerMs: game.turnTimerMs ?? null,
       turnDeadline: game.turnDeadline ?? null,
+      /** Invite code of the rematch lobby (#8397); the TV follows it. null = none yet. */
+      nextInviteCode: game.nextGameId ? ((await ctx.db.get(game.nextGameId))?.inviteCode ?? null) : null,
       state: state ? sanitizeState(state, null) : null,
     };
   },

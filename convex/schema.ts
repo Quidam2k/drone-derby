@@ -44,6 +44,11 @@ export default defineSchema({
      * Absent = no TV has ever reported for this game.
      */
     tvPlayedThrough: v.optional(v.number()),
+    /**
+     * The rematch lobby "Play again" opened from this finished game (#8397).
+     * Every screen still on this game follows it there.
+     */
+    nextGameId: v.optional(v.id('games')),
   })
     .index('by_inviteCode', ['inviteCode'])
     // myGames lists games a host runs without a seat (#8387).
