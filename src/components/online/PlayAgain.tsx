@@ -8,6 +8,7 @@ import { useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { clientStamp } from '../../services/telemetry';
 import { navigate } from '../../services/route';
+import { isCouchGame, markCouchGame } from '../../services/couchGames';
 import { ReasonButton } from '../ReasonButton';
 import { errorMessage } from './common';
 import './playAgain.css';
@@ -52,9 +53,11 @@ export function usePlayAgain(
 
 /** The game-over Play again button for the player screens (both games). */
 export function PlayAgainButton({
+  gameId,
   inviteCode,
   nextGameId,
 }: {
+  gameId: string;
   inviteCode: string;
   nextGameId: string | null;
 }) {
@@ -62,7 +65,11 @@ export function PlayAgainButton({
   const { start, busy, error, following } = usePlayAgain(
     inviteCode,
     nextGameId ? { gameId: nextGameId, inviteCode: '' } : null,
-    (n) => navigate(`#/game/${n.gameId}`),
+    (n) => {
+      // A phone that was a controller for the TV stays one in the rematch.
+      if (isCouchGame(gameId)) markCouchGame(n.gameId);
+      navigate(`#/game/${n.gameId}`);
+    },
   );
   return (
     <div className="play-again" data-testid="play-again-box">

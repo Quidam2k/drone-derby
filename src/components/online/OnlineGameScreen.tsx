@@ -31,6 +31,7 @@ import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 import { ReasonButton } from '../ReasonButton';
 import { PlayAgainButton } from './PlayAgain';
+import { ChangeBoard, SeatAction } from './LobbyTools';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -134,7 +135,7 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
     if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
       <GameOverScreen winner={g.winner} finalState={g.state as GameState}>
-        <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
+        <PlayAgainButton gameId={g.gameId} inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
         {executedThrough >= 1 && (
           <button className="quiet" onClick={() => setHistoryOpen(true)} data-testid="open-history">
             Watch past turns
@@ -208,6 +209,7 @@ function GameLobby({ g }: { g: GameView }) {
       <h1 className="title">Game lobby</h1>
       <p className="subtitle">{g.boardName} · first to all checkpoints wins</p>
       {g.board && <BoardThumb board={g.board} tilePx={14} maxPx={240} />}
+      <ChangeBoard g={g} />
 
       <div className="setup-players">
         {g.players.map((p) => (
@@ -218,6 +220,7 @@ function GameLobby({ g }: { g: GameView }) {
               {p.isHost ? ' ⭐' : ''}
               {p.name === g.myName ? ' (you)' : ''}
             </span>
+            <SeatAction g={g} seat={p.seat} name={p.name} />
           </div>
         ))}
         {openSeats.map((seat) => (
@@ -339,7 +342,7 @@ function HostTvView({ g }: { g: GameView }) {
       {/* The host runs this screen, so the rematch button lives here (#8397). */}
       {g.status === 'finished' && (
         <div className="host-tv-rematch">
-          <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
+          <PlayAgainButton gameId={g.gameId} inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
         </div>
       )}
       <a className="quiet-link host-tv-exit" href="#/" data-testid="host-tv-exit">

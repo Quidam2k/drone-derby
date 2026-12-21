@@ -149,6 +149,9 @@ def main() -> int:
             errors.append(f"screens are not in one new lobby: {new_ids} (old {old_ids})")
         for i in range(args.players):
             expect(host.get_by_test_id(f"lobby-seat-{i}")).to_contain_text(NAMES[i], timeout=20000)
+        # Couch-link phones were controllers for the TV; they still are.
+        for i, ph in joiners:
+            expect(ph.get_by_test_id("controller-mode")).to_be_checked(timeout=20000)
         if seatless and host.get_by_text("(you)").count():
             errors.append("seatless host got a seat in the rematch")
         if new_code:
@@ -158,6 +161,25 @@ def main() -> int:
         for i, ph in enumerate(phones):
             ph.screenshot(path=f"{args.out}/phone{i}-rematch-lobby.png")
         log(f"all {len(screens)} screens in rematch lobby {new_ids}")
+
+        # The host changes the board in the rematch lobby and clears the last
+        # seat (whoever went home); everyone else sees both.
+        host.get_by_test_id("change-board").click()
+        pick, new_board = ("hex-course-ant-trails", "Ant Trails") if hex_game else ("board-option-builtin:spin-cycle", "Spin Cycle")
+        host.get_by_test_id(pick).click()
+        host.get_by_test_id("change-board-use").click()
+        expect(host.get_by_test_id("change-board-panel")).to_have_count(0, timeout=20000)
+        for ph in phones:
+            expect(ph.locator(".subtitle").first).to_contain_text(new_board, timeout=20000)
+        log(f"host changed the board to {new_board}")
+        host.on("dialog", lambda d: d.accept())
+        last = args.players - 1
+        host.get_by_test_id(f"seat-action-{last}").click()
+        expect(host.locator(".setup-players .setup-row:not(.open-seat)")).to_have_count(last, timeout=20000)
+        if tv:
+            expect(tv.locator(".setup-players .setup-row:not(.open-seat)")).to_have_count(last, timeout=20000)
+        host.screenshot(path=f"{args.out}/host-rematch-lobby-changed.png", full_page=True)
+        log(f"host cleared seat {last} ({NAMES[last]})")
 
         host.get_by_test_id("start-online-game").click()
         if tv:

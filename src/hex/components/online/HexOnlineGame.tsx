@@ -39,6 +39,7 @@ import { initialVisual } from '../hexVisualState';
 import { ReasonButton } from '../../../components/ReasonButton';
 import { ResultHold, useResultHold } from '../../../components/online/ResultHold';
 import { PlayAgainButton } from '../../../components/online/PlayAgain';
+import { ChangeBoard, SeatAction } from '../../../components/online/LobbyTools';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -115,7 +116,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
     return (
       <HexGameOver game={state}>
         {/* Everyone to one new lobby (#8397). */}
-        <PlayAgainButton inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
+        <PlayAgainButton gameId={g.gameId} inviteCode={g.inviteCode} nextGameId={g.nextGameId} />
         {historyButton}
       </HexGameOver>
     );
@@ -214,6 +215,7 @@ function HexGameLobby({ g }: { g: GameView }) {
           <HexBoardSvg board={board} visual={{ racers: [], register: 0, winner: null }} />
         </div>
       )}
+      <ChangeBoard g={g} />
 
       <div className="setup-players">
         {g.players.map((p) => (
@@ -224,6 +226,7 @@ function HexGameLobby({ g }: { g: GameView }) {
               {p.isHost ? ' ⭐' : ''}
               {p.name === g.myName ? ' (you)' : ''}
             </span>
+            <SeatAction g={g} seat={p.seat} name={p.name} />
             <span className="lobby-racer" data-testid={`lobby-racer-${p.seat}`}>
               {racerDef((p.species as RacerId | null) ?? undefined)?.name ?? 'no racer yet'}
             </span>

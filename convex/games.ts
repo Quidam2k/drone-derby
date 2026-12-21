@@ -346,34 +346,148 @@ async function uniqueInviteCode(ctx: QueryCtx): Promise<string> {
   return inviteCode;
 }
 
+/** Which board a game plays on: createGame's and setGameBoard's shared args. */
+const boardChoiceArgs = {
+  /** Play on one of the caller's saved boards (or a published one). */
+  boardId: v.optional(v.id('boards')),
+  /** Play on a built-in board by BUILTIN_BOARDS key. Neither arg = Proving Grounds. */
+  builtin: v.optional(v.string()),
+  /**
+   * Custom flag positions in flag order (tabletop rule: flags move from
+   * game to game). Re-applied to the SERVER's copy of the board — the
+   * client only ever sends positions, never a board.
+   */
+  flagPlacements: v.optional(v.array(v.object({ x: v.number(), y: v.number() }))),
+  /**
+   * Several boards laid side by side / stacked into one course: rows of
+   * PART_BOARDS keys, northmost row first. Rebuilt here from the keys by the
+   * same pure buildGridBoard the client previews with.
+   */
+  gridParts: v.optional(v.array(v.array(v.string()))),
+  /** Hedgerow Hustle course by HEX_COURSES key; absent = the starter course. */
+  hexCourse: v.optional(v.string()),
+};
+
+interface BoardChoice {
+  boardId?: Id<'boards'>;
+  builtin?: string;
+  flagPlacements?: { x: number; y: number }[];
+  gridParts?: string[][];
+  hexCourse?: string;
+}
+
+/**
+ * Resolve and validate a board choice into the snapshot a game stores.
+ * `board` is a HexBoardDef for a hex game, a BoardDef for classic, or
+ * undefined for the default Proving Grounds (stored as no snapshot).
+ */
+async function resolveBoardChoice(
+  ctx: QueryCtx,
+  userId: Id<'users'>,
+  hexGame: boolean,
+  args: BoardChoice,
+): Promise<{ board: unknown; boardName: string }> {
+  if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
+    throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
+  }
+  if (hexGame && (args.builtin || args.gridParts || args.flagPlacements)) {
+    // Built-in classic boards, combined courses and movable flags are
+    // Drone Derby's; a hex game plays a starter course or a saved one.
+    throw new Error('Hedgerow Hustle plays on its own courses for now');
+  }
+  if (hexGame && args.boardId && args.hexCourse) {
+    throw new Error('Pick one of: a starter course or a saved course');
+  }
+  if (!hexGame && args.hexCourse) throw new Error('That course is a Hedgerow Hustle course');
+
+  // Snapshot the board now so later edits (of a saved board, or of a
+  // built-in in a future release) can never affect this game.
+  let board: BoardDef | undefined;
+  // A hex game always stores its course; it is a HexBoardDef, kept apart
+  // from the classic `board` so the classic paths below never see it.
+  let hexBoard: unknown;
+  if (hexGame && args.boardId) {
+    // A saved course: the caller's own, or anyone's published one.
+    const doc = await ctx.db.get(args.boardId);
+    if (
+      !doc ||
+      boardKindOf(doc) !== 'hex' ||
+      (doc.createdBy !== userId && doc.publishedAt === undefined)
+    ) {
+      throw new Error('Course not found');
+    }
+    const refusal = checkSavedBoard('hex', doc.board);
+    if (refusal) throw new Error(refusal);
+    hexBoard = doc.board;
+  } else if (hexGame) {
+    const key = args.hexCourse ?? DEFAULT_HEX_COURSE;
+    if (!Object.prototype.hasOwnProperty.call(HEX_COURSES, key)) {
+      throw new Error(`Unknown course "${key}"`);
+    }
+    const course = HEX_COURSES[key];
+    const { errors } = validateHexBoard(course);
+    if (errors.length > 0) throw new Error(`Course is not playable: ${errors[0]}`);
+    hexBoard = course;
+  } else if (args.boardId) {
+    const doc = await ctx.db.get(args.boardId);
+    // Playable if it's yours, or anyone's published gallery board.
+    if (!doc || (doc.createdBy !== userId && doc.publishedAt === undefined)) {
+      throw new Error('Board not found');
+    }
+    if (boardKindOf(doc) === 'hex') throw new Error('That board is a Hedgerow Hustle course');
+    board = doc.board as BoardDef;
+    const { errors } = validateBoard(board);
+    if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
+  } else if (args.builtin) {
+    const entry = BUILTIN_BOARDS[args.builtin];
+    if (!entry) throw new Error(`Unknown built-in board "${args.builtin}"`);
+    board = entry.factory();
+  } else if (args.gridParts) {
+    try {
+      board = buildGridBoard(args.gridParts);
+    } catch (err) {
+      throw new Error(
+        `Bad course layout: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  if (args.flagPlacements) {
+    // Applies to the server-resolved board — including the default Proving
+    // Grounds path, which then stores a snapshot it otherwise wouldn't.
+    let placed: BoardDef;
+    try {
+      placed = applyFlagPlacements(board ?? provingGrounds(), args.flagPlacements);
+    } catch (err) {
+      throw new Error(
+        `Bad flag placement: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    // A combined course may legitimately exceed the single-board size cap.
+    const { errors } = validateBoard(placed, args.gridParts ? MAX_COMPOSED_SIZE : undefined);
+    if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
+    board = placed;
+  }
+
+  const boardName = hexGame
+    ? opsFor({ gameKind: 'hex' }).boardName(hexBoard)
+    : board
+      ? board.name
+      : BOARD_NAME;
+  return { board: hexGame ? hexBoard : board, boardName };
+}
+
 // ---------------------------------------------------------------------------
 // Mutations
 
 export const createGame = mutation({
   args: {
     name: v.string(),
-    /** Play on one of the caller's saved boards. */
-    boardId: v.optional(v.id('boards')),
-    /** Play on a built-in board by BUILTIN_BOARDS key. Neither arg = Proving Grounds. */
-    builtin: v.optional(v.string()),
-    /**
-     * Custom flag positions in flag order (tabletop rule: flags move from
-     * game to game). Re-applied to the SERVER's copy of the board — the
-     * client only ever sends positions, never a board.
-     */
-    flagPlacements: v.optional(v.array(v.object({ x: v.number(), y: v.number() }))),
-    /**
-     * Several boards laid side by side / stacked into one course: rows of
-     * PART_BOARDS keys, northmost row first. Rebuilt here from the keys by the
-     * same pure buildGridBoard the client previews with.
-     */
-    gridParts: v.optional(v.array(v.array(v.string()))),
+    ...boardChoiceArgs,
     /** Per-turn time limit; absent/0 = untimed. Clamped to 30 s – 7 days. */
     turnTimerMs: v.optional(v.number()),
     /** Which game to play; absent = classic Drone Derby. */
     gameKind: v.optional(v.union(v.literal('classic'), v.literal('hex'))),
-    /** Hedgerow Hustle course by HEX_COURSES key; absent = the starter course. */
-    hexCourse: v.optional(v.string()),
     /**
      * false = the creator runs the game without a seat (#8387): every seat
      * goes to joiners, and the host's screen shows the game the way the TV
@@ -387,95 +501,10 @@ export const createGame = mutation({
     const name = cleanName(args.name, 0);
     const hostPlays = args.hostPlays !== false;
     const hexGame = args.gameKind === 'hex';
-    if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
-      throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
-    }
-    if (hexGame && (args.builtin || args.gridParts || args.flagPlacements)) {
-      // Built-in classic boards, combined courses and movable flags are
-      // Drone Derby's; a hex game plays a starter course or a saved one.
-      throw new Error('Hedgerow Hustle plays on its own courses for now');
-    }
-    if (hexGame && args.boardId && args.hexCourse) {
-      throw new Error('Pick one of: a starter course or a saved course');
-    }
-    if (!hexGame && args.hexCourse) throw new Error('That course is a Hedgerow Hustle course');
-
-    // Snapshot the board now so later edits (of a saved board, or of a
-    // built-in in a future release) can never affect this game.
-    let board: BoardDef | undefined;
-    // A hex game always stores its course; it is a HexBoardDef, kept apart
-    // from the classic `board` so the classic paths below never see it.
-    let hexBoard: unknown;
-    if (hexGame && args.boardId) {
-      // A saved course: the caller's own, or anyone's published one.
-      const doc = await ctx.db.get(args.boardId);
-      if (
-        !doc ||
-        boardKindOf(doc) !== 'hex' ||
-        (doc.createdBy !== userId && doc.publishedAt === undefined)
-      ) {
-        throw new Error('Course not found');
-      }
-      const refusal = checkSavedBoard('hex', doc.board);
-      if (refusal) throw new Error(refusal);
-      hexBoard = doc.board;
-    } else if (hexGame) {
-      const key = args.hexCourse ?? DEFAULT_HEX_COURSE;
-      if (!Object.prototype.hasOwnProperty.call(HEX_COURSES, key)) {
-        throw new Error(`Unknown course "${key}"`);
-      }
-      const course = HEX_COURSES[key];
-      const { errors } = validateHexBoard(course);
-      if (errors.length > 0) throw new Error(`Course is not playable: ${errors[0]}`);
-      hexBoard = course;
-    } else if (args.boardId) {
-      const doc = await ctx.db.get(args.boardId);
-      // Playable if it's yours, or anyone's published gallery board.
-      if (!doc || (doc.createdBy !== userId && doc.publishedAt === undefined)) {
-        throw new Error('Board not found');
-      }
-      if (boardKindOf(doc) === 'hex') throw new Error('That board is a Hedgerow Hustle course');
-      board = doc.board as BoardDef;
-      const { errors } = validateBoard(board);
-      if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
-    } else if (args.builtin) {
-      const entry = BUILTIN_BOARDS[args.builtin];
-      if (!entry) throw new Error(`Unknown built-in board "${args.builtin}"`);
-      board = entry.factory();
-    } else if (args.gridParts) {
-      try {
-        board = buildGridBoard(args.gridParts);
-      } catch (err) {
-        throw new Error(
-          `Bad course layout: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    }
-
-    if (args.flagPlacements) {
-      // Applies to the server-resolved board — including the default Proving
-      // Grounds path, which then stores a snapshot it otherwise wouldn't.
-      let placed: BoardDef;
-      try {
-        placed = applyFlagPlacements(board ?? provingGrounds(), args.flagPlacements);
-      } catch (err) {
-        throw new Error(
-          `Bad flag placement: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-      // A combined course may legitimately exceed the single-board size cap.
-      const { errors } = validateBoard(placed, args.gridParts ? MAX_COMPOSED_SIZE : undefined);
-      if (errors.length > 0) throw new Error(`Board is not playable: ${errors[0]}`);
-      board = placed;
-    }
-
+    const chosen = await resolveBoardChoice(ctx, userId, hexGame, args);
+    const boardName = chosen.boardName;
     const inviteCode = await uniqueInviteCode(ctx);
 
-    const boardName = hexGame
-      ? opsFor({ gameKind: 'hex' }).boardName(hexBoard)
-      : board
-        ? board.name
-        : BOARD_NAME;
     const gameId = await ctx.db.insert('games', {
       boardName,
       seed: Math.floor(Math.random() * 1_000_000_000),
@@ -483,8 +512,8 @@ export const createGame = mutation({
       inviteCode,
       createdBy: userId,
       currentTurn: 0,
-      ...(hexGame ? { gameKind: 'hex' as const, board: hexBoard } : {}),
-      ...(board ? { board } : {}),
+      ...(hexGame ? { gameKind: 'hex' as const } : {}),
+      ...(chosen.board !== undefined ? { board: chosen.board } : {}),
       ...(clampTurnTimer(args.turnTimerMs) ? { turnTimerMs: clampTurnTimer(args.turnTimerMs) } : {}),
     });
     if (hostPlays) {
@@ -640,6 +669,69 @@ export const playAgain = mutation({
       'Rematch! Everyone is in the new lobby.',
     );
     return { gameId, inviteCode };
+  },
+});
+
+/**
+ * The host picks another board in the game lobby (#8397): the rematch keeps
+ * the last game's board until they do. Same game kind; a board with fewer
+ * seats than players already seated is refused.
+ */
+export const setGameBoard = mutation({
+  args: { gameId: v.id('games'), ...boardChoiceArgs, client: clientStampValidator },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await ctx.db.get(args.gameId);
+    if (!game) throw new Error('Game not found');
+    if (game.createdBy !== userId) throw new Error('Only the host can change the board');
+    if (game.status !== 'lobby') throw new Error('The board can only change before the game starts');
+    const hexGame = kindOf(game) === 'hex';
+    const chosen = await resolveBoardChoice(ctx, userId, hexGame, args);
+    const ops = opsFor(game);
+    const seats = ops.maxSeats(ops.resolveBoard(chosen.board));
+    const seated = (await gamePlayers(ctx, game._id)).length;
+    if (seated > seats) {
+      throw new Error(`${chosen.boardName} fits ${seats} players and ${seated} are seated`);
+    }
+    // undefined clears the snapshot: the default Proving Grounds stores none.
+    await ctx.db.patch(game._id, { board: chosen.board, boardName: chosen.boardName });
+    await logFlow(ctx, 'board-changed', { boardName: chosen.boardName }, game._id, args.client);
+  },
+});
+
+/**
+ * Leave a game lobby (no `seat`), or, as the host, clear someone else's seat
+ * (#8397: a rematch seats everyone, including whoever went home). Seats are
+ * packed again 0..n-1 so the seat order stays gap-free for startGame.
+ */
+export const leaveLobby = mutation({
+  args: { gameId: v.id('games'), seat: v.optional(v.number()), client: clientStampValidator },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await ctx.db.get(args.gameId);
+    if (!game) throw new Error('Game not found');
+    if (game.status !== 'lobby') throw new Error('Seats only change before the game starts');
+    const players = await gamePlayers(ctx, game._id);
+    const leaving =
+      args.seat === undefined
+        ? players.find((p) => p.userId === userId)
+        : players.find((p) => p.seat === args.seat);
+    if (!leaving) throw new Error('Nobody is in that seat');
+    if (leaving.userId !== userId && game.createdBy !== userId) {
+      throw new Error('Only the host can clear someone else’s seat');
+    }
+    await ctx.db.delete(leaving._id);
+    const rest = players.filter((p) => p._id !== leaving._id);
+    for (const [seat, p] of rest.entries()) {
+      if (p.seat !== seat) await ctx.db.patch(p._id, { seat });
+    }
+    await logFlow(
+      ctx,
+      'lobby-left',
+      { byHost: leaving.userId !== userId, seat: leaving.seat },
+      game._id,
+      args.client,
+    );
   },
 });
 

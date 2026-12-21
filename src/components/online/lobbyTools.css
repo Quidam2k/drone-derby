@@ -1,0 +1,17 @@
+/* Game-lobby tools (#8397): change board, leave / clear a seat. */
+.setup-row .seat-action {
+  margin-left: auto;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+}
+.change-board-panel {
+  width: min(100%, 56rem);
+  margin: 0.5rem 0;
+  text-align: left;
+}
+.change-board-go {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
