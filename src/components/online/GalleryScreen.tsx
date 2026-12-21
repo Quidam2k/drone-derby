@@ -12,6 +12,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { BoardThumb } from '../board/BoardThumb';
 import { errorMessage, SignInGate, useSavedName } from './common';
 import { ReasonButton } from '../ReasonButton';
+import { allSavedRanks } from '../../online/savedRanks';
 
 /** Board names are capped at 40 chars (editor toolbar input). */
 function forkName(name: string): string {
@@ -37,7 +38,12 @@ function GalleryInner() {
   const create = (boardId: string) => {
     setBusyId(boardId);
     setError(null);
-    createGame({ name, boardId: boardId as Id<'boards'>, client: clientStamp() })
+    createGame({
+      name,
+      boardId: boardId as Id<'boards'>,
+      ranks: allSavedRanks(),
+      client: clientStamp(),
+    })
       .then(({ gameId }) => navigate(`#/game/${gameId}`))
       .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => setBusyId(null));

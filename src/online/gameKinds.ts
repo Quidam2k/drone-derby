@@ -11,6 +11,8 @@
 import * as classic from '../engine';
 import * as hex from '../hex/engine';
 import type { RacerId } from '../hex/engine';
+import { assignByRank } from './rankAssign';
+import { colourIndex, COLOUR_IDS } from './robotColours';
 
 export type GameKind = 'classic' | 'hex';
 
@@ -61,8 +63,13 @@ export interface KindOps {
   boardName(board: unknown): string;
   /** Seats on a board: one per spawn, capped at MAX_PLAYERS. */
   maxSeats(board: unknown): number;
-  /** `species[i]` is seat i's racer; classic ignores it. */
-  createState(board: unknown, names: string[], seed: number, species?: readonly string[]): AnyState;
+  /**
+   * What a player ranks and is dealt one of (#8411): classic robot colours,
+   * Hedgerow Hustle racers. Always at least MAX_PLAYERS long.
+   */
+  pool: readonly string[];
+  /** `picks[i]` is seat i's dealt pool item (colour or racer); absent = the default look. */
+  createState(board: unknown, names: string[], seed: number, picks?: readonly string[]): AnyState;
   /** Seat order. */
   actors(state: AnyState): AnyActor[];
   /** Is 1-based register r locked for this actor right now? */
@@ -100,8 +107,18 @@ const classicOps: KindOps = {
     }
     return Math.min(MAX_PLAYERS, spawns);
   },
-  createState: (board, names, seed) =>
-    classic.createGame(board as classic.BoardDef, names, seed) as unknown as AnyState,
+  pool: COLOUR_IDS,
+  createState: (board, names, seed, picks) =>
+    classic.createGame(
+      board as classic.BoardDef,
+      names,
+      seed,
+      picks?.map((id) => {
+        const i = colourIndex(id);
+        if (i < 0) throw new Error(`Unknown robot colour "${id}"`);
+        return i;
+      }),
+    ) as unknown as AnyState,
   actors: (state) => (state as unknown as classic.GameState).robots,
   isLocked: (actor, register) => classic.isRegisterLocked(actor.damage, register),
   autoFill: (hand, actor, rng) =>
@@ -139,12 +156,13 @@ const hexOps: KindOps = {
     const cells = Object.values((board as hex.HexBoardDef).cells);
     return Math.min(MAX_PLAYERS, cells.filter((t) => t.kind === 'spawn').length);
   },
-  createState: (board, names, seed, species) =>
+  pool: hex.RACER_IDS,
+  createState: (board, names, seed, picks) =>
     hex.createGame(
       board as hex.HexBoardDef,
       names,
       seed,
-      species as readonly RacerId[] | undefined,
+      picks as readonly RacerId[] | undefined,
     ) as unknown as AnyState,
   actors: (state) => (state as unknown as hex.GameState).racers,
   isLocked: (actor, register) => hex.isLocked(actor as hex.RacerState, register),
@@ -177,28 +195,79 @@ export function isRacerId(id: unknown): id is RacerId {
   return typeof id === 'string' && (hex.RACER_IDS as readonly string[]).includes(id);
 }
 
+/** The parts of a players row the deal reads (#8411). */
+export interface PickSeat {
+  /** Favourite colours / racers, best first. */
+  ranks?: readonly string[] | null;
+  /** Hedgerow Hustle: the racer dealt (or, in an old lobby, picked). */
+  species?: string | null;
+  /** Classic: the robot colour dealt. */
+  colour?: string | null;
+}
+
+/** What this seat was dealt in a game of this kind, if anything. */
+export function dealtPick(kind: GameKind, seat: PickSeat): string | undefined {
+  return (kind === 'hex' ? seat.species : seat.colour) ?? undefined;
+}
+
+/** A ranking as sent by a phone, made safe to store: known ids only, no repeats. */
+export function cleanRanks(kind: GameKind, ranks: readonly string[]): string[] {
+  const pool = OPS[kind].pool;
+  return [...new Set(ranks)].filter((r) => pool.includes(r));
+}
+
+/** What one seat shows in the lobby and the player lists (#8411). */
+export interface SeatLook {
+  /** Robot colour id (classic) or racer id (hex); null = a classic game from before #8411. */
+  pick: string | null;
+  /** Swatch colour index: the dealt robot colour in classic, the seat in hex. */
+  colour: number;
+}
+
 /**
- * Racers for a hex game about to start, in seat order: every pick is kept,
- * and each seat without one draws a racer nobody holds. Seeded, so the same
- * (picks, seed) always deals the same racers. Throws on an unknown or a
- * duplicated pick — the lobby never allows either, so that is corrupt data.
+ * Lobby: the deal as it would fall if the game started now (seeded, so it is
+ * exactly what Start will deal). Started: what was dealt.
  */
-export function assignRacers(picks: readonly (string | null | undefined)[], seed: number): RacerId[] {
-  const taken = new Set<RacerId>();
-  for (const pick of picks) {
-    if (pick === null || pick === undefined) continue;
-    if (!isRacerId(pick)) throw new Error(`Unknown racer "${pick}"`);
-    if (taken.has(pick)) throw new Error(`Racer "${pick}" was picked twice`);
-    taken.add(pick);
-  }
-  const free = classic.shuffle(
-    hex.RACER_IDS.filter((id) => !taken.has(id)),
-    classic.createRng(seed),
-  );
-  return picks.map((pick) => {
-    if (pick !== null && pick !== undefined) return pick as RacerId;
-    const drawn = free.shift();
-    if (!drawn) throw new Error('More players than racers');
-    return drawn;
+export function seatLooks(
+  kind: GameKind,
+  status: 'lobby' | 'active' | 'finished',
+  seats: readonly PickSeat[],
+  seed: number,
+): SeatLook[] {
+  const picks: (string | undefined)[] =
+    status === 'lobby'
+      ? dealPicks(kind, seats.slice(0, OPS[kind].pool.length), seed, false)
+      : seats.map((s) => dealtPick(kind, s));
+  return seats.map((_, seat) => {
+    const pick = picks[seat] ?? null;
+    const i = kind === 'classic' ? colourIndex(pick) : -1;
+    return { pick, colour: i >= 0 ? i : seat };
   });
+}
+
+/**
+ * Deal each seat a robot colour (classic) or racer (hex) from its ranking, in
+ * seat order (#8411): seeded, so join order never matters and the lobby can
+ * preview the exact deal. `keepDealt` is the late join after the start
+ * (#8400): everyone keeps what they were dealt and only the newcomer chooses.
+ * A hex lobby from before rankings holds a single `species` pick; it counts
+ * as that player's first choice.
+ */
+export function dealPicks(
+  kind: GameKind,
+  seats: readonly PickSeat[],
+  seed: number,
+  keepDealt: boolean,
+): string[] {
+  return assignByRank(
+    seats.map((s) => {
+      const dealt = dealtPick(kind, s);
+      return {
+        fixed: keepDealt ? dealt : undefined,
+        ranks: s.ranks ?? (dealt ? [dealt] : []),
+      };
+    }),
+    OPS[kind].pool,
+    seed,
+  );
 }

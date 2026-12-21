@@ -22,6 +22,7 @@ import { ghostMarks } from '../board/ghosts';
 import { ReasonButton } from '../ReasonButton';
 import { useCardDrag } from './cardDrag';
 import { firstFree, placeCard } from './placement';
+import { colourOf } from '../../online/robotColours';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -204,7 +205,7 @@ export function ProgrammingView({
       <div className={`screen programming-screen${compactBoard ? ' compact-board' : ''}`}>
         <header className="programming-header">
           <h2>
-            <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+            <span className="player-swatch" style={{ background: `var(--player-${colourOf(robot, seat)})` }} />
             {robot.player} — turn {game.turn}: powered down
           </h2>
           <TurnTimer deadline={turnDeadline} />
@@ -245,7 +246,7 @@ export function ProgrammingView({
     <div className={`screen programming-screen split${compactBoard ? ' compact-board' : ''}`}>
       <header className="programming-header">
         <h2>
-          <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+          <span className="player-swatch" style={{ background: `var(--player-${colourOf(robot, seat)})` }} />
           {robot.player} — turn {game.turn}
         </h2>
         <TurnTimer deadline={turnDeadline} />

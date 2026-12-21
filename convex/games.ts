@@ -27,12 +27,13 @@ import {
 import type { BoardDef, GameState, PlayerId } from '../src/engine';
 import { validateBoard as validateHexBoard } from '../src/hex/engine';
 import {
-  assignRacers,
+  cleanRanks,
+  dealPicks,
   DEFAULT_HEX_COURSE,
   HEX_COURSES,
-  isRacerId,
   kindOf,
   opsFor,
+  seatLooks,
 } from '../src/online/gameKinds';
 import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
 import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
@@ -122,6 +123,51 @@ async function gamePlayers(
     .withIndex('by_game', (q) => q.eq('gameId', gameId))
     .collect();
   return players.sort((a, b) => a.seat - b.seat);
+}
+
+/** Favourite robot colours / racers, best first, as phones send them (#8411). */
+const ranksValidator = v.optional(v.array(v.string()));
+
+/** The players-row field for a ranking sent on create/join; nothing when there is none. */
+function ranksField(kind: 'classic' | 'hex', ranks: readonly string[] | undefined) {
+  const clean = ranks ? cleanRanks(kind, ranks) : [];
+  return clean.length > 0 ? { ranks: clean } : {};
+}
+
+/**
+ * Deal every seat its robot colour (hex: racer) from the rankings (#8411) and
+ * write each onto its player row: `colour` in classic, `species` in hex.
+ */
+async function dealAndRecord(
+  ctx: MutationCtx,
+  game: Doc<'games'>,
+  players: Doc<'players'>[],
+  keepDealt: boolean,
+): Promise<string[]> {
+  const kind = kindOf(game);
+  const picks = dealPicks(kind, players, game.seed, keepDealt);
+  for (const [i, p] of players.entries()) {
+    const field = kind === 'hex' ? 'species' : 'colour';
+    if (p[field] !== picks[i]) await ctx.db.patch(p._id, { [field]: picks[i] });
+  }
+  return picks;
+}
+
+/** What each seat shows: its projected (lobby) or dealt robot colour / racer (#8411). */
+function looksFor(game: Doc<'games'>, players: Doc<'players'>[]) {
+  return seatLooks(kindOf(game), game.status, players, game.seed);
+}
+
+/** A player's look and favourites for the screens (#8411). */
+function lookView(look: { pick: string | null; colour: number } | undefined, p: Doc<'players'>) {
+  return {
+    /** Robot colour id (classic) or racer id (hex): projected in the lobby, dealt once started. */
+    pick: look?.pick ?? null,
+    /** Swatch / robot colour index: the dealt robot colour in classic, the seat in hex. */
+    colour: look?.colour ?? p.seat,
+    /** Their favourites, best first; [] = no preference. */
+    ranks: p.ranks ?? [],
+  };
 }
 
 /** The first turn has been played out (#8400: late joiners are refused after it). */
@@ -507,6 +553,8 @@ export const createGame = mutation({
     hostPlays: v.optional(v.boolean()),
     /** Hard mode (#8402): no ghost move preview for anyone. */
     hardMode: v.optional(v.boolean()),
+    /** The creator's favourite robot colours / racers, best first (#8411). */
+    ranks: ranksValidator,
     client: clientStampValidator,
   },
   handler: async (ctx, args) => {
@@ -531,7 +579,14 @@ export const createGame = mutation({
       ...(args.hardMode ? { hardMode: true } : {}),
     });
     if (hostPlays) {
-      await ctx.db.insert('players', { gameId, userId, name, seat: 0, lastSeenTurn: 0 });
+      await ctx.db.insert('players', {
+        gameId,
+        userId,
+        name,
+        seat: 0,
+        lastSeenTurn: 0,
+        ...ranksField(hexGame ? 'hex' : 'classic', args.ranks),
+      });
     }
     await logFlow(
       ctx,
@@ -554,7 +609,13 @@ export const createGame = mutation({
 });
 
 export const joinGame = mutation({
-  args: { inviteCode: v.string(), name: v.string(), client: clientStampValidator },
+  args: {
+    inviteCode: v.string(),
+    name: v.string(),
+    /** The joiner's favourite robot colours / racers, best first (#8411). */
+    ranks: ranksValidator,
+    client: clientStampValidator,
+  },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const game = await ctx.db
@@ -594,6 +655,7 @@ export const joinGame = mutation({
       name,
       seat: players.length,
       lastSeenTurn: 0,
+      ...ranksField(kindOf(game), args.ranks),
     });
     if (game.status === 'active') await redealTurnOne(ctx, game, userId, name);
     await logFlow(
@@ -620,22 +682,13 @@ async function redealTurnOne(
 ): Promise<void> {
   const players = await gamePlayers(ctx, game._id);
   const ops = opsFor(game);
-  let species: string[] | undefined;
-  if (ops.kind === 'hex') {
-    // Everyone keeps the racer they were dealt; only the newcomer draws one.
-    species = assignRacers(
-      players.map((p) => p.species),
-      game.seed,
-    );
-    for (const [i, p] of players.entries()) {
-      if (p.species !== species[i]) await ctx.db.patch(p._id, { species: species[i] });
-    }
-  }
+  // Everyone keeps the robot colour / racer they were dealt; only the newcomer chooses.
+  const picks = await dealAndRecord(ctx, game, players, true);
   const state = ops.createState(
     ops.resolveBoard(game.board),
     players.map((p) => p.name),
     game.seed,
-    species,
+    picks,
   );
   for (const sub of await turnSubmissions(ctx, game._id, 1)) await ctx.db.delete(sub._id);
   await ctx.db.patch(game._id, {
@@ -669,25 +722,17 @@ export const startGame = mutation({
       throw new Error(`${game.boardName} only fits ${ops.maxSeats(board)} players`);
     }
 
-    // Hedgerow Hustle: anyone who never picked draws a racer nobody holds
-    // (seeded, so it is reproducible), and the deal is written back so every
-    // screen shows who is who.
-    let species: string[] | undefined;
-    if (ops.kind === 'hex') {
-      species = assignRacers(
-        players.map((p) => p.species),
-        game.seed,
-      );
-      for (const [i, p] of players.entries()) {
-        if (p.species !== species[i]) await ctx.db.patch(p._id, { species: species[i] });
-      }
-    }
+    // #8411: everyone gets their best-ranked robot colour (hex: racer) still
+    // free, choosing in a seeded order so join order never matters; anyone who
+    // ranked nothing draws from what is left. Written back so every screen
+    // shows who is who.
+    const picks = await dealAndRecord(ctx, game, players, false);
 
     const state = ops.createState(
       board,
       players.map((p) => p.name),
       game.seed,
-      species,
+      picks,
     );
     await ctx.db.patch(game._id, { status: 'active', currentTurn: 1, state });
     await startTurnClock(ctx, game, 1);
@@ -865,31 +910,23 @@ export const setHardMode = mutation({
 });
 
 /**
- * Hedgerow Hustle lobby: take a racer, swap to another, or (null) put yours
- * back. One of each per race — a racer someone else holds is refused. Convex
- * runs mutations one at a time against a consistent snapshot, so two phones
- * tapping the same racer cannot both win it.
+ * A player re-ranks their favourite robot colours (hex: racers) in the lobby
+ * (#8411). Nothing is held: the start deals everyone their best pick still
+ * free, so two players may rank the same favourite and join order never
+ * decides who gets it. Empty = no preference (draws whatever is left).
  */
-export const pickRacer = mutation({
-  args: { gameId: v.id('games'), species: v.union(v.string(), v.null()) },
+export const setRanks = mutation({
+  args: { gameId: v.id('games'), ranks: v.array(v.string()) },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const game = await ctx.db.get(args.gameId);
     if (!game) throw new Error('Game not found');
-    if (kindOf(game) !== 'hex') throw new Error('This game has no racers to pick');
-    if (game.status !== 'lobby') throw new Error('Racers are picked before the race starts');
+    if (game.status !== 'lobby') throw new Error('Favourites are set before the game starts');
     const me = await playerFor(ctx, game._id, userId);
     if (!me) throw new Error('You are not in this game');
-
-    if (args.species === null) {
-      if (me.species !== undefined) await ctx.db.patch(me._id, { species: undefined });
-      return;
-    }
-    if (!isRacerId(args.species)) throw new Error(`Unknown racer "${args.species}"`);
-    const players = await gamePlayers(ctx, game._id);
-    const holder = players.find((p) => p.species === args.species && p._id !== me._id);
-    if (holder) throw new Error(`${holder.name} already picked that racer`);
-    if (me.species !== args.species) await ctx.db.patch(me._id, { species: args.species });
+    const ranks = cleanRanks(kindOf(game), args.ranks);
+    // An old lobby's single racer pick is superseded by the ranking.
+    await ctx.db.patch(me._id, { ranks, species: undefined });
   },
 });
 
@@ -1278,6 +1315,7 @@ export const game = query({
         ? await turnSubmissions(ctx, game._id, game.currentTurn)
         : [];
     const submitted = new Set(submissions.map((s) => s.playerId));
+    const looks = looksFor(game, players);
 
     return {
       gameId: game._id,
@@ -1302,13 +1340,14 @@ export const game = query({
       myName: me?.name ?? null,
       myLastSeenTurn: me?.lastSeenTurn ?? null,
       mySubmitted: me ? submitted.has(me._id) : null,
-      players: players.map((p) => ({
+      players: players.map((p, i) => ({
         name: p.name,
         seat: p.seat,
         isHost: p.userId === game.createdBy,
         submitted: submitted.has(p._id),
-        /** Hedgerow Hustle racer; null = none picked yet (or a classic game). */
+        /** Hedgerow Hustle racer dealt; null = not started yet (or a classic game). */
         species: p.species ?? null,
+        ...lookView(looks[i], p),
       })),
       waitingOn: state ? waitingOnNames(game, players, submissions) : [],
       /** Epoch ms when games.nudge next succeeds (rate limit). */
@@ -1379,6 +1418,7 @@ export const tvGame = query({
     const submissions =
       game.status === 'active' ? await turnSubmissions(ctx, game._id, game.currentTurn) : [];
     const submitted = new Set(submissions.map((s) => s.playerId));
+    const looks = looksFor(game, players);
     return {
       gameId: game._id,
       gameKind: kindOf(game),
@@ -1389,13 +1429,14 @@ export const tvGame = query({
       inviteCode: game.inviteCode,
       currentTurn: game.currentTurn,
       winner: game.winner ?? null,
-      players: players.map((p) => ({
+      players: players.map((p, i) => ({
         name: p.name,
         seat: p.seat,
         isHost: p.userId === game.createdBy,
         submitted: submitted.has(p._id),
-        /** Hedgerow Hustle racer; null = none picked yet (or a classic game). */
+        /** Hedgerow Hustle racer dealt; null = not started yet (or a classic game). */
         species: p.species ?? null,
+        ...lookView(looks[i], p),
         /** Facing a respawned robot's player has tapped this turn (#8409); null = none. */
         pendingFacing:
           game.status === 'active' && p.pendingFacing?.turn === game.currentTurn

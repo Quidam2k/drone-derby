@@ -8,9 +8,15 @@ export const STARTING_LIVES = 3;
 /**
  * Create a fresh game: robots on their numbered spawn docks (seat i gets
  * spawn i+1), one shared shuffled deck, first hands dealt. Deterministic in
- * (boardDef, playerIds, seed).
+ * (boardDef, playerIds, seed). `colours[i]` is seat i's robot (#8411); absent
+ * leaves it to the seat index. Cosmetic only — it never touches the deal.
  */
-export function createGame(board: BoardDef, playerIds: PlayerId[], seed: number): GameState {
+export function createGame(
+  board: BoardDef,
+  playerIds: PlayerId[],
+  seed: number,
+  colours?: readonly number[],
+): GameState {
   if (playerIds.length < 1) throw new Error('createGame: need at least one player');
   if (new Set(playerIds).size !== playerIds.length) {
     throw new Error('createGame: duplicate player ids');
@@ -31,6 +37,7 @@ export function createGame(board: BoardDef, playerIds: PlayerId[], seed: number)
       lockedRegisters: [null, null, null, null, null],
       destroyed: false,
       eliminated: false,
+      ...(colours?.[i] !== undefined ? { colour: colours[i] } : {}),
     };
   });
 

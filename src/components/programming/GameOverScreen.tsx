@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { Confetti } from '../Confetti';
+import { colourOf } from '../../online/robotColours';
 
 interface GameOverScreenProps {
   winner: string | null;
@@ -22,7 +23,7 @@ export function GameOverScreen({ winner, finalState, onNewGame, children }: Game
       {winnerSeat >= 0 && (
         // The winning robot's portrait, from the Blender lineup renders (G4).
         <div className="gameover-winner-portrait gameover-winner-robot" aria-hidden="true">
-          <img src={`/robots/robot-${winnerSeat}.png`} alt="" />
+          <img src={`/robots/robot-${colourOf(finalState?.robots[winnerSeat], winnerSeat)}.png`} alt="" />
         </div>
       )}
       <h1>{winner ? `🏆 ${winner} wins!` : 'Everyone is scrap. Nobody wins.'}</h1>
@@ -30,7 +31,7 @@ export function GameOverScreen({ winner, finalState, onNewGame, children }: Game
         <div className="gameover-stats" data-testid="gameover-stats">
           {finalState.robots.map((r, seat) => (
             <div key={r.player} className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}`}>
-              <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+              <span className="player-swatch" style={{ background: `var(--player-${colourOf(r, seat)})` }} />
               <span className="gameover-stat-name">
                 {r.player}
                 {r.player === winner ? ' 🏆' : r.eliminated ? ' — scrapped' : ''}

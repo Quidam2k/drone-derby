@@ -97,6 +97,14 @@ export default defineSchema({
      */
     species: v.optional(v.string()),
     /**
+     * Favourite robot colours (classic) or racers (hex), best first (#8411).
+     * The player's phone remembers them and sends them on create/join, and
+     * the start deals everyone their best pick still free, in a seeded order.
+     */
+    ranks: v.optional(v.array(v.string())),
+    /** Classic only: the robot colour id dealt at the start (#8411). */
+    colour: v.optional(v.string()),
+    /**
      * The device (anonymous user) this seat last moved away from (#8401). That
      * device is told where its seat went and can take it back.
      */

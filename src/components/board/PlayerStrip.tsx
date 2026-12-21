@@ -1,6 +1,7 @@
 import { lockedRegisterCount } from '../../engine';
 import type { VisualState } from '../replay/visualState';
 import { focusRobot } from '../../services/viewSettings';
+import { colourOf } from '../../online/robotColours';
 
 /** TV only (#8388): the done/waiting badge each seat's card wears. */
 export type SeatStatus = (seat: number) => { text: string; ready: boolean } | null;
@@ -37,7 +38,7 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: Pl
           }}
         >
           <div className="player-name">
-            <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
+            <span className="player-swatch" style={{ background: `var(--player-${colourOf(r, seat)})` }} />
             {r.player}
             {r.eliminated && <span className="player-out"> — out</span>}
             {badge && <span className="seat-status">{badge.text}</span>}

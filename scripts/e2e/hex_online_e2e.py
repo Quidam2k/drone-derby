@@ -7,9 +7,9 @@ Run against a dev server wired to the DEV Convex deployment (never prod):
 What it proves:
   - the lobby's game switch offers the course picker; a non-default course
     (Ant Trails) is picked, and the created game is on that course
-  - each phone picks its own racer; a racer someone holds is greyed out for the
-    others, and the SERVER refuses it too (asked directly, past the UI)
-  - a player who never picks is dealt a random free racer when the host starts
+  - each phone RANKS racers (#8411): two phones can both put the Hare first, the
+    server cleans a ranking it is sent, a player who ranks nothing draws one,
+    and the start deals exactly what the lobby previewed
   - two turns programmed on every phone, replay watched, everyone on turn 3
   - nobody programs turn 3: the turn timer fills the programs and runs the turn
 
@@ -142,56 +142,62 @@ def main() -> int:
             fail(f"picked Ant Trails, the game was created on {created['board']['name']!r}")
         log(f"hex game created on Ant Trails, code {code}")
 
+        # #8411: players RANK racers; nothing is held, the start deals by rank.
         host.get_by_test_id("racer-pick-hare").click()
+        expect(host.get_by_test_id("racer-rank-hare")).to_have_text("1st", timeout=15000)
         expect(host.get_by_test_id("lobby-racer-0")).to_have_text("Hare", timeout=15000)
 
-        # Bo joins: the Hare is greyed out, and the server refuses it when asked directly.
+        # Bo joins and ranks the Hare too (never greyed out), then the Fox.
         bo.goto(base + f"#/join/{code}")
         guest(bo)
         expect(bo.locator("h1.title")).to_have_text("Join the hustle", timeout=20000)
         bo.get_by_test_id("join-name").fill(NAMES[1])
         bo.get_by_test_id("join-game").click()
-        expect(bo.get_by_test_id("racer-pick-hare")).to_be_disabled(timeout=20000)
-        refused = call(bo, api, "mutation", "games:pickRacer", {"gameId": game_id, "species": "hare"})
-        if refused.get("status") != "error" or "already picked" not in refused.get("errorMessage", ""):
-            fail(f"server let Bo take the Hare Ann holds: {refused}")
-        unknown = call(bo, api, "mutation", "games:pickRacer", {"gameId": game_id, "species": "dragon"})
-        if unknown.get("status") != "error":
-            fail(f"server accepted an unknown racer: {unknown}")
-        log("server refused a taken racer and an unknown one")
+        expect(bo.get_by_test_id("racer-pick-hare")).to_be_enabled(timeout=20000)
+        bo.get_by_test_id("racer-pick-hare").click()
+        expect(bo.get_by_test_id("racer-rank-hare")).to_have_text("1st", timeout=15000)
         bo.get_by_test_id("racer-pick-fox").click()
-        expect(bo.get_by_test_id("lobby-racer-1")).to_have_text("Fox", timeout=15000)
-        # Everyone sees everyone's pick live.
-        expect(host.get_by_test_id("lobby-racer-1")).to_have_text("Fox", timeout=15000)
-        expect(host.get_by_test_id("racer-pick-fox")).to_be_disabled()
+        expect(bo.get_by_test_id("racer-rank-fox")).to_have_text("2nd", timeout=15000)
+        # The server keeps only real racers, once each, in order.
+        call(bo, api, "mutation", "games:setRanks", {"gameId": game_id, "ranks": ["dragon", "hare", "hare", "fox"]})
+        me = [p for p in call(bo, api, "query", "games:game", {"gameId": game_id})["value"]["players"] if p["name"] == NAMES[1]][0]
+        if me["ranks"] != ["hare", "fox"]:
+            fail(f"server stored Bo's ranks as {me['ranks']}, want ['hare', 'fox']")
+        log("both ranked the Hare first; the server cleaned an unknown racer and a repeat")
 
-        # Cy joins and never picks.
+        # Cy joins and never ranks.
         cy.goto(base + f"#/join/{code}")
         guest(cy)
         cy.get_by_test_id("join-name").fill(NAMES[2])
         cy.get_by_test_id("join-game").click()
-        expect(cy.get_by_test_id("lobby-racer-2")).to_have_text("no racer yet", timeout=20000)
-        expect(host.get_by_test_id("unpicked-note")).to_contain_text("1 player has no racer yet", timeout=20000)
+        expect(host.get_by_test_id("unpicked-note")).to_contain_text("1 player has no favourites yet", timeout=20000)
 
         host.get_by_test_id("timer-60000").click()
         expect(cy.get_by_test_id("timer-note")).to_contain_text("1 min", timeout=15000)
         host.screenshot(path=f"{args.out}/lobby-host.png", full_page=True)
         cy.screenshot(path=f"{args.out}/lobby-unpicked.png", full_page=True)
+        # The lobby previews the exact deal (same seed): capture it, then start.
+        preview = [p["pick"] for p in call(host, api, "query", "games:game", {"gameId": game_id})["value"]["players"]]
         host.get_by_test_id("start-online-game").click()
         log("race started")
 
-        # The saved racers: picks kept, the gap filled, all different.
+        # Dealt by rank: one of Ann/Bo has the Hare; if Ann lost it Bo has it and
+        # Ann drew a random one; if Bo lost it Bo has the Fox. Cy drew. All
+        # different, and exactly what the lobby showed.
         host.get_by_test_id("hand").wait_for(timeout=60000)
         view = call(host, api, "query", "games:game", {"gameId": game_id})["value"]
         species = [p["species"] for p in view["players"]]
-        if species[:2] != ["hare", "fox"] or species[2] not in RACER_IDS or len(set(species)) != 3:
-            fail(f"racers after start are {species}; want hare, fox and a third, different one")
+        ok_pair = species[0] == "hare" and species[1] == "fox" or species[1] == "hare"
+        if not ok_pair or not all(s in RACER_IDS for s in species) or len(set(species)) != 3:
+            fail(f"racers after start are {species}; want the Hare to Ann or Bo, Bo on the Fox if not, all different")
+        if species != preview:
+            fail(f"the deal {species} is not what the lobby previewed {preview}")
         in_state = [r.get("species") for r in view["state"]["racers"]]
         if in_state != species or view["gameKind"] != "hex":
             fail(f"game state racers {in_state} do not match the players' {species}")
         if list(view["state"]["hands"].keys()) != ["Ann"] or view["state"]["deck"]["drawPile"]:
             fail("the host's view leaks other hands or the deck")
-        if len(view["state"]["hands"]["Ann"]) != 8:
+        if species[0] == "hare" and len(view["state"]["hands"]["Ann"]) != 8:
             fail(f"the Hare holds {len(view['state']['hands']['Ann'])} cards, want 8")
         log(f"racers: {', '.join(species)} (Cy was dealt the {species[2]})")
         expect(cy.get_by_test_id("racer-traits")).to_be_visible(timeout=60000)

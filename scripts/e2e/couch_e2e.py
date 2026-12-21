@@ -15,6 +15,7 @@ Exits non-zero on the first failed step.
 """
 import argparse
 import os
+import re
 import sys
 import time
 
@@ -147,13 +148,13 @@ def main() -> int:
                 args.players, timeout=20000
             )
         if hex_game:
-            # One phone picks its racer; every TV lobby shows it beside the seat.
-            # The others stay unpicked and are dealt a racer at the start.
+            # One phone ranks the Fox first (#8411); every TV lobby previews the
+            # deal beside each seat: the Fox for them, a draw for the rest.
             phones[1].get_by_test_id("racer-pick-fox").click()
             phones[1].screenshot(path=f"{args.out}/phone-racer-pick.png", full_page=True)
             for k, tv in tvs.items():
                 expect(tv.get_by_test_id("tv-racer-1")).to_have_text("Fox", timeout=20000)
-                expect(tv.get_by_test_id("tv-racer-0")).to_have_text("no racer yet")
+                expect(tv.get_by_test_id("tv-racer-0")).not_to_have_text(re.compile(r"^$|^Fox$"))
         for k, tv in tvs.items():
             tv.screenshot(path=f"{args.out}/tv-lobby-{k}.png")
         if seatless:

@@ -57,4 +57,13 @@ describe('rematch (#8397)', () => {
     expect(seats.map((s) => s.userId)).not.toContain(host);
     expect(seats).toHaveLength(2);
   });
+
+  it('carries favourite colours / racers into the rematch, not what was dealt (#8411)', () => {
+    const seats = rematchSeats([
+      { userId: 'a', name: 'Ann', seat: 0, ranks: ['blue', 'red'] },
+      { userId: 'b', name: 'Bo', seat: 1, ranks: [] },
+    ]);
+    expect(seats[0]).toEqual({ userId: 'a', name: 'Ann', seat: 0, lastSeenTurn: 0, ranks: ['blue', 'red'] });
+    expect(seats[1]).toEqual({ userId: 'b', name: 'Bo', seat: 1, lastSeenTurn: 0 });
+  });
 });

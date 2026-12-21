@@ -269,6 +269,12 @@ export interface RobotState {
   poweredDown?: boolean;
   /** Out of lives. Permanent. */
   eliminated: boolean;
+  /**
+   * Which of the six robots (colour + bot, 0-5) this player drives (#8411).
+   * Cosmetic: the engine never reads it, only carries it. Absent = the seat
+   * index, which is every game from before players could rank colours.
+   */
+  colour?: number;
 }
 
 /** The single shared 84-card deck all players draw from (board-game rule). */

@@ -41,6 +41,7 @@ import { ResultHold, useResultHold } from '../../../components/online/ResultHold
 import { PlayAgainButton } from '../../../components/online/PlayAgain';
 import { ChangeBoard, HardModeToggle, LateJoinNotice, SeatAction } from '../../../components/online/LobbyTools';
 import { programmingKey } from '../../../online/seats';
+import { useLobbyRanks } from '../../../components/online/ColourRanker';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -197,21 +198,16 @@ export function HexOnlineGame({ g }: { g: GameView }) {
 function HexGameLobby({ g }: { g: GameView }) {
   const startGame = useMutation(api.games.startGame);
   const setTurnTimer = useMutation(api.games.setTurnTimer);
-  const pickRacer = useMutation(api.games.pickRacer);
+  // #8411: each phone ranks its favourite racers; the start deals by them.
+  const { ranks, error: rankError, toggle, clear } = useLobbyRanks(g, 'hex');
   const [error, setError] = useState<string | null>(null);
   const board = g.board as unknown as HexBoardDef | null;
   const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>
     g.players.length + i,
   );
-  const mine = g.players.find((p) => p.seat === g.mySeat)?.species ?? null;
-  const unpicked = g.players.filter((p) => p.species === null).length;
+  const unranked = g.players.filter((p) => p.ranks.length === 0).length;
 
   const fail = (e: unknown) => setError(errorMessage(e));
-  const pick = (id: RacerId) => {
-    setError(null);
-    // Tapping your own racer again puts it back.
-    pickRacer({ gameId: g.gameId, species: id === mine ? null : id }).catch(fail);
-  };
 
   return (
     <div className="screen center-screen game-lobby hex-setup">
@@ -235,8 +231,9 @@ function HexGameLobby({ g }: { g: GameView }) {
               {p.name === g.myName ? ' (you)' : ''}
             </span>
             <SeatAction g={g} seat={p.seat} name={p.name} />
+            {/* The racer they would get if the race started now (#8411). */}
             <span className="lobby-racer" data-testid={`lobby-racer-${p.seat}`}>
-              {racerDef((p.species as RacerId | null) ?? undefined)?.name ?? 'no racer yet'}
+              {racerDef((p.pick as RacerId | null) ?? undefined)?.name ?? ''}
             </span>
           </div>
         ))}
@@ -254,13 +251,22 @@ function HexGameLobby({ g }: { g: GameView }) {
       ) : (
         <>
           <p className="setup-hint">
-            Pick your racer — one of each per race. Tap yours again to put it back.
+            Tap your favourite racers in order — one of each per race. At the start everyone gets
+            their best pick still free; if two people want the same one, a random draw decides, so it
+            never matters who joined first. Tap one again to drop it.
           </p>
           <RacerRoster
-            ownerOf={(id) => g.players.find((p) => p.species === id)?.seat ?? -1}
+            ownerOf={(id) => g.players.find((p) => p.pick === id)?.seat ?? -1}
             activeSeat={g.mySeat}
-            onPick={pick}
+            onPick={toggle}
+            ranks={ranks}
           />
+          {ranks.length > 0 && (
+            <button className="quiet" onClick={clear} data-testid="racer-rank-clear">
+              Clear my picks
+            </button>
+          )}
+          {rankError && <p className="error-note">{rankError}</p>}
         </>
       )}
 
@@ -315,17 +321,17 @@ function HexGameLobby({ g }: { g: GameView }) {
           >
             {g.players.length < 2 ? 'Waiting for players…' : 'Start race'}
           </ReasonButton>
-          {g.players.length >= 2 && unpicked > 0 && (
+          {g.players.length >= 2 && unranked > 0 && (
             <p className="setup-hint" data-testid="unpicked-note">
-              {unpicked === 1 ? '1 player has' : `${unpicked} players have`} no racer yet — they
-              get a random one when you start.
+              {unranked === 1 ? '1 player has' : `${unranked} players have`} no favourites yet — they
+              get a random racer when you start.
             </p>
           )}
         </>
       ) : (
         <p className="setup-hint">
           Waiting for {hostLabel(g)} to start…
-          {mine === null ? ' No pick by then? You get a random racer.' : ''}
+          {g.mySeat !== null && ranks.length === 0 ? ' No favourites by then? You get a random racer.' : ''}
         </p>
       )}
       {error && (

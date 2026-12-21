@@ -97,7 +97,7 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
         <div className="setup-players">
           {g.players.map((p) => (
             <div key={p.seat} className="setup-row">
-              <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
+              <span className="player-swatch" style={{ background: `var(--player-${p.colour})` }} />
               <span className="lobby-player-name">
                 {p.name}
                 {p.isHost ? ' ⭐' : ''}

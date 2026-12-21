@@ -33,6 +33,9 @@ import { ReasonButton } from '../ReasonButton';
 import { PlayAgainButton } from './PlayAgain';
 import { ChangeBoard, HardModeToggle, LateJoinNotice, SeatAction, SeatMoved } from './LobbyTools';
 import { programmingKey } from '../../online/seats';
+import { allSavedRanks } from '../../online/savedRanks';
+import { ColourRanker } from './ColourRanker';
+import { ROBOT_COLOURS } from '../../online/robotColours';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -227,13 +230,17 @@ function GameLobby({ g }: { g: GameView }) {
       <div className="setup-players">
         {g.players.map((p) => (
           <div key={p.seat} className="setup-row" data-testid={`lobby-seat-${p.seat}`}>
-            <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
+            {/* The robot they would get if the game started now (#8411). */}
+            <span className="player-swatch" style={{ background: `var(--player-${p.colour})` }} />
             <span className="lobby-player-name">
               {p.name}
               {p.isHost ? ' ⭐' : ''}
               {p.name === g.myName ? ' (you)' : ''}
             </span>
             <SeatAction g={g} seat={p.seat} name={p.name} />
+            <span className="lobby-racer" data-testid={`lobby-colour-${p.seat}`}>
+              {ROBOT_COLOURS[p.colour]?.name}
+            </span>
           </div>
         ))}
         {openSeats.map((seat) => (
@@ -243,6 +250,8 @@ function GameLobby({ g }: { g: GameView }) {
           </div>
         ))}
       </div>
+
+      {g.mySeat !== null && <ColourRanker g={g} />}
 
       <InviteBox code={g.inviteCode} />
       <a
@@ -336,7 +345,7 @@ export function SeatlessHostBox({ g }: { g: GameView }) {
         data-testid="take-seat"
         onClick={() => {
           setError(null);
-          joinGame({ inviteCode: g.inviteCode, name, client: clientStamp() }).catch((e: unknown) =>
+          joinGame({ inviteCode: g.inviteCode, name, ranks: allSavedRanks(), client: clientStamp() }).catch((e: unknown) =>
             setError(errorMessage(e)),
           );
         }}

@@ -13,6 +13,7 @@ import { RobotSprite } from './sprites';
 import { gridCell, registerCellLocator } from './cellLocator';
 import { liveRegister } from './phaseTimed';
 import { isAltDeckZone } from './deckZone';
+import { colourOf } from '../../online/robotColours';
 
 const DIR_ANGLE: Record<Direction, number> = { N: 0, E: 90, S: 180, W: 270 };
 
@@ -233,7 +234,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
                 >
                   <div className="robot-body" style={robotBodyStyle(angles[r.player])}>
                     <span className="robot-headlight" aria-hidden="true" />
-                    <RobotSprite seat={seat} />
+                    <RobotSprite colour={colourOf(r, seat)} />
                   </div>
                 </div>
               ),
@@ -244,7 +245,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               className="ghost-trail"
               viewBox={`0 0 ${board.width} ${board.height}`}
               preserveAspectRatio="none"
-              style={{ color: `var(--player-${ghosts.seat})` }}
+              style={{ color: `var(--player-${colourOf(visual.robots[ghosts.seat], ghosts.seat)})` }}
             >
               <polyline points={ghosts.trail.map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')} />
             </svg>
@@ -262,7 +263,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
                 <div className="robot-body" style={robotBodyStyle(DIR_ANGLE[m.facing])}>
                   {/* #8390: ghosts show which way they end up facing */}
                   <span className="robot-headlight" aria-hidden="true" />
-                  <RobotSprite seat={ghosts.seat} />
+                  <RobotSprite colour={colourOf(visual.robots[ghosts.seat], ghosts.seat)} />
                 </div>
               ) : (
                 <div className="ghost-wreck">✕</div>

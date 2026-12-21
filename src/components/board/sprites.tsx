@@ -766,8 +766,8 @@ export function SpawnSprite({ n }: { n: number }) {
  * contact shadow deliberately is NOT baked in -- it lives on the
  * non-rotating .robot wrapper so it can't swing around as the robot turns.
  */
-export function RobotSprite({ seat = 0 }: { seat?: number }) {
-  return <img className="sprite" src={`/robots/robot-${seat % 6}.png`} alt="" aria-hidden="true" />;
+export function RobotSprite({ colour = 0 }: { colour?: number }) {
+  return <img className="sprite" src={`/robots/robot-${colour % 6}.png`} alt="" aria-hidden="true" />;
 }
 
 /**

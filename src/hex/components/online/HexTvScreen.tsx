@@ -83,7 +83,7 @@ export function HexTvScreen({
                 {p.isHost ? ' ⭐' : ''}
               </span>
               <span className="lobby-racer" data-testid={`tv-racer-${p.seat}`}>
-                {racerDef((p.species as RacerId | null) ?? undefined)?.name ?? 'no racer yet'}
+                {racerDef((p.pick as RacerId | null) ?? undefined)?.name ?? ''}
               </span>
             </div>
           ))}

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import * as classic from '../engine';
 import * as hex from '../hex/engine';
 import {
-  assignRacers,
+  dealPicks,
   DEFAULT_HEX_COURSE,
   HEX_COURSES,
   isRacerId,
@@ -69,10 +69,10 @@ describe('classic ops are the direct engine calls', () => {
     }
   });
 
-  it('createState equals createGame (species ignored)', () => {
+  it('createState equals createGame, robot colours by index (#8411)', () => {
     expect(C.createState(board, NAMES, 42)).toEqual(classic.createGame(board, NAMES, 42));
-    expect(C.createState(board, NAMES, 42, ['hare', 'fox', 'mole'])).toEqual(
-      classic.createGame(board, NAMES, 42),
+    expect(C.createState(board, NAMES, 42, ['blue', 'red', 'green'])).toEqual(
+      classic.createGame(board, NAMES, 42, [5, 0, 2]),
     );
   });
 
@@ -223,7 +223,7 @@ describe('hex ops', () => {
   it('plays a whole seeded six-racer game through the ops, 84 cards every turn', () => {
     const names = ['Ann', 'Bo', 'Cy', 'Di', 'Ed', 'Fay'];
     const seed = 20261128;
-    const species = assignRacers(['fox', null, 'squirrel', null, null, 'shrew'], seed);
+    const species = dealPicks('hex', [{ ranks: ['fox'] }, {}, { species: 'squirrel' }, {}, {}, { ranks: ['shrew'] }], seed, false);
     let state = H.createState(course, names, seed, species);
     const input = structuredClone(state);
     let turns = 0;
@@ -261,52 +261,57 @@ describe('hex ops', () => {
   });
 });
 
-describe('assignRacers', () => {
-  it('keeps every pick and fills the gaps with racers nobody holds', () => {
-    const out = assignRacers(['fox', null, 'mole', undefined], 1);
+describe('dealPicks (#8411)', () => {
+  it('deals hex racers from ranks, an old lobby pick counting as first choice', () => {
+    const out = dealPicks('hex', [{ ranks: ['fox', 'mole'] }, { species: 'mole' }, {}, {}], 1, false);
     expect(out[0]).toBe('fox');
-    expect(out[2]).toBe('mole');
+    expect(out[1]).toBe('mole');
     expect(out.every(isRacerId)).toBe(true);
     expect(new Set(out).size).toBe(4);
   });
 
-  it('leaves a fully picked lobby alone', () => {
-    expect(assignRacers(['hare', 'stoat'], 9)).toEqual(['hare', 'stoat']);
+  it('deals classic robot colours from ranks', () => {
+    const out = dealPicks('classic', [{ ranks: ['blue'] }, { ranks: ['silver', 'blue'] }, {}], 9, false);
+    expect(out.slice(0, 2)).toEqual(['blue', 'silver']);
+    expect(new Set(out).size).toBe(3);
   });
 
-  it('is deterministic in (picks, seed) and the seed matters', () => {
-    const picks = [null, 'hare', null, null, null, null];
-    expect(assignRacers(picks, 77)).toEqual(assignRacers(picks, 77));
-    const deals = new Set(
-      Array.from({ length: 20 }, (_, seed) => assignRacers(picks, seed).join(',')),
-    );
-    expect(deals.size).toBeGreaterThan(1);
-  });
-
-  it('deals six different racers to six seats, for many seeds', () => {
-    for (let seed = 0; seed < 200; seed++) {
-      const out = assignRacers([null, null, 'badger', null, null, null], seed);
-      expect(out).toHaveLength(6);
-      expect(out[2]).toBe('badger');
-      expect(new Set(out).size).toBe(6);
-      expect(out.every(isRacerId)).toBe(true);
+  it('a late join keeps everyone dealt and only the newcomer chooses', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const out = dealPicks(
+        'classic',
+        [{ colour: 'red', ranks: ['blue'] }, { colour: 'blue' }, { ranks: ['blue', 'red', 'green'] }],
+        seed,
+        true,
+      );
+      expect(out).toEqual(['red', 'blue', 'green']);
     }
   });
 
-  it('can deal all ten, and throws past ten', () => {
-    expect(new Set(assignRacers(Array(10).fill(null), 3)).size).toBe(10);
-    expect(() => assignRacers(Array(11).fill(null), 3)).toThrow(/More players than racers/);
+  it('a lobby re-deals from ranks: a dealt colour is not kept at the start', () => {
+    const out = dealPicks('classic', [{ colour: 'red', ranks: ['green'] }], 1, false);
+    expect(out).toEqual(['green']);
   });
 
-  it('throws on corrupt picks: unknown or duplicated', () => {
-    expect(() => assignRacers(['dragon', null], 1)).toThrow(/Unknown racer/);
-    expect(() => assignRacers(['fox', 'fox'], 1)).toThrow(/picked twice/);
+  it('is deterministic, and can deal all ten racers but not eleven', () => {
+    const seats = [{}, { ranks: ['hare'] }, {}, {}, {}, {}];
+    expect(dealPicks('hex', seats, 77, false)).toEqual(dealPicks('hex', seats, 77, false));
+    expect(new Set(dealPicks('hex', Array(10).fill({}), 3, false)).size).toBe(10);
+    expect(() => dealPicks('hex', Array(11).fill({}), 3, false)).toThrow(/More players than choices/);
+    expect(() => dealPicks('classic', Array(7).fill({}), 3, false)).toThrow(/More players than choices/);
   });
 
-  it('the dealt racers start a game', () => {
-    const species = assignRacers([null, null, null], 5);
+  it('the dealt picks start a game in either kind, and classic robots carry their colour', () => {
+    const species = dealPicks('hex', [{}, {}, {}], 5, false);
     expect(() =>
       opsFor({ gameKind: 'hex' }).createState(hex.FIRST_MEADOW, NAMES, 5, species),
     ).not.toThrow();
+    const board = C.resolveBoard(undefined);
+    const state = C.createState(board, NAMES, 5, ['blue', 'red', 'silver']) as unknown as classic.GameState;
+    expect(state.robots.map((r) => r.colour)).toEqual([5, 0, 4]);
+    // Absent picks: the robots carry no colour and are drawn in their seat's.
+    const plain = C.createState(board, NAMES, 5) as unknown as classic.GameState;
+    expect(plain.robots.every((r) => r.colour === undefined)).toBe(true);
+    expect(() => C.createState(board, NAMES, 5, ['gold', 'red', 'blue'])).toThrow(/Unknown robot colour/);
   });
 });

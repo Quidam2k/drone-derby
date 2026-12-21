@@ -15,6 +15,7 @@ import { TimerPicker } from './TurnTimer';
 import type { GameKind } from '../../online/gameKinds';
 import { useBoardChoice } from './BoardChoice';
 import { ReasonButton } from '../ReasonButton';
+import { allSavedRanks } from '../../online/savedRanks';
 
 const GAME_KINDS: { kind: GameKind; label: string }[] = [
   { kind: 'classic', label: 'Drone Derby' },
@@ -94,6 +95,7 @@ function LobbyInner() {
       ...(turnTimerMs ? { turnTimerMs } : {}),
       ...(hostOnly ? { hostPlays: false } : {}),
       ...(hardMode ? { hardMode: true } : {}),
+      ranks: allSavedRanks(),
       client: clientStamp(),
     })
       .then(({ gameId }) => navigate(`#/game/${gameId}`))

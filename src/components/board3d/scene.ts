@@ -61,6 +61,7 @@ import {
   type Nudge,
 } from './lightMath';
 import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
+import { colourOf } from '../../online/robotColours';
 import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
@@ -522,7 +523,9 @@ export async function createBoardScene(
   function rigFor(r: RobotVisual, seat: number): RobotRig {
     let rig = rigs.get(r.player);
     if (!rig) {
-      rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat);
+      // The player's own robot (#8411): bot and colour follow what they were dealt.
+      const look = colourOf(r, seat);
+      rig = new RobotRig(chassis[look % chassis.length] ?? null, look);
       rigs.set(r.player, rig);
       scene.add(rig.object);
       rig.setTarget(r.pos, r.facing);
@@ -532,10 +535,11 @@ export async function createBoardScene(
   }
 
   // --------------------------------------------------------------- lasers
-  function seatOf(player: PlayerId | undefined): number {
+  /** A player's robot colour index (#8411: dealt, else their seat's). */
+  function colourOfPlayer(player: PlayerId | undefined): number {
     if (!player) return 0;
     const i = current.visual.robots.findIndex((r) => r.player === player);
-    return i < 0 ? 0 : i;
+    return i < 0 ? 0 : colourOf(current.visual.robots[i], i);
   }
 
   function facingOf(player: PlayerId | undefined): Direction | null {
@@ -572,7 +576,7 @@ export async function createBoardScene(
       if (emitter) from.copy(laserMuzzle(emitter));
       else cellCentre(first, from).setY(ROBOT_MUZZLE.height);
     } else {
-      color = SEAT_COLORS[seatOf(e.shooter) % SEAT_COLORS.length];
+      color = SEAT_COLORS[colourOfPlayer(e.shooter) % SEAT_COLORS.length];
       const facing = facingOf(e.shooter) ?? dir ?? 'N';
       dir ??= facing;
       // The rig's LIVE position, not the cell centre: mid-ease the muzzle is
@@ -1138,6 +1142,8 @@ export async function createBoardScene(
 
     const marks = next.ghosts?.marks ?? [];
     const seat = next.ghosts?.seat ?? -1;
+    // The ghosts wear the previewing player's robot and colour (#8411).
+    const look = seat < 0 ? 0 : colourOf(next.visual.robots[seat], seat);
     if (seat !== ghostSeat) {
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();
@@ -1148,7 +1154,7 @@ export async function createBoardScene(
     marks.forEach((m, i) => {
       let g = ghostSlots[i];
       if (!g) {
-        const rig = new RobotRig(chassis[seat % chassis.length] ?? null, seat, true);
+        const rig = new RobotRig(chassis[look % chassis.length] ?? null, look, true);
         rig.setTarget(m.pos, m.facing);
         rig.snap();
         const badge = new THREE.Sprite(
@@ -1184,7 +1190,7 @@ export async function createBoardScene(
         ghostTrail = new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(points),
           new THREE.LineDashedMaterial({
-            color: SEAT_COLORS[seat % SEAT_COLORS.length],
+            color: SEAT_COLORS[look % SEAT_COLORS.length],
             dashSize: 0.16,
             gapSize: 0.12,
             transparent: true,

@@ -12,6 +12,7 @@ import type { SeatStatus } from '../../components/board/PlayerStrip';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../../components/ReasonButton';
 import { RacerPortrait } from './RacerPortrait';
+import { ordinal } from '../../online/rankAssign';
 
 const MIN_PLAYERS = 2;
 
@@ -186,36 +187,46 @@ export function HexSetup({
 
 /**
  * The ten racers as pick cards: perk, flaw, and the colour of whoever holds
- * each. A racer another seat holds is greyed out and can't be tapped. Shared
- * by hot-seat setup (one device picks for every seat in turn) and the online
- * lobby (each phone picks for its own seat).
+ * each. Shared by hot-seat setup (one device picks for every seat in turn: a
+ * racer another seat holds is greyed out and can't be tapped) and the online
+ * lobby, where each phone RANKS its favourites (#8411): pass `ranks`, and no
+ * racer is ever greyed out — the owner shown is who the start would deal it to.
  */
 export function RacerRoster({
   ownerOf,
   activeSeat,
   onPick,
+  ranks,
 }: {
   /** Seat holding this racer, or -1 when it is free. */
   ownerOf: (id: RacerId) => number;
   /** The seat this roster is picking for. */
   activeSeat: number;
   onPick: (id: RacerId) => void;
+  /** Ranking mode (#8411): my favourites, best first; each card shows its place. */
+  ranks?: readonly string[];
 }) {
   return (
     <div className="racer-roster" data-testid="racer-roster">
       {RACERS.map((r) => {
         const owner = ownerOf(r.id);
         const mine = owner === activeSeat;
-        const taken = owner !== -1 && !mine;
+        const taken = !ranks && owner !== -1 && !mine;
+        const rank = ranks ? ranks.indexOf(r.id) : -1;
         return (
           <ReasonButton
             key={r.id}
-            className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}`}
+            className={`racer-card${mine ? ' selected' : ''}${taken ? ' taken' : ''}${rank >= 0 ? ' ranked' : ''}`}
             disabledReason={taken ? 'Another player has this racer' : null}
             reasonShown
             onClick={() => onPick(r.id)}
             data-testid={`racer-pick-${r.id}`}
           >
+            {rank >= 0 && (
+              <span className="colour-chip-rank" data-testid={`racer-rank-${r.id}`}>
+                {ordinal(rank + 1)}
+              </span>
+            )}
             <RacerPortrait species={r.id} seat={owner} />
             <span className="racer-card-name">
               {owner !== -1 && (

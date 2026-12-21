@@ -11,6 +11,7 @@ import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../ReasonButton';
 import './lobbyTools.css';
+import { allSavedRanks } from '../../online/savedRanks';
 
 /** `couch`: arrived through the TV's QR, so this phone is a controller for this game. */
 export function JoinScreen({ code, couch = false }: { code: string; couch?: boolean }) {
@@ -56,7 +57,7 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
   const join = () => {
     setBusy(true);
     setError(null);
-    joinGame({ inviteCode: code, name, client: clientStamp() })
+    joinGame({ inviteCode: code, name, ranks: allSavedRanks(), client: clientStamp() })
       .then(({ gameId }) => {
         if (couch) markCouchGame(gameId);
         navigate(`#/game/${gameId}`);

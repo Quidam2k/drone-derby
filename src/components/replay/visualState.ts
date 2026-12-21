@@ -22,6 +22,8 @@ export interface RobotVisual {
   /** Drawn dimmed — all systems off for the current turn. */
   poweredDown?: boolean;
   eliminated: boolean;
+  /** The robot's colour (#8411); absent = its seat's. Read it through colourOf. */
+  colour?: number;
 }
 
 export interface VisualState {
@@ -46,6 +48,7 @@ export function initialVisual(state: GameState): VisualState {
       virtual: r.virtual === true, // #8405
       poweredDown: r.poweredDown === true,
       eliminated: r.eliminated,
+      ...(r.colour !== undefined ? { colour: r.colour } : {}),
     })),
     register: 0,
     winner: state.winner,

@@ -269,7 +269,7 @@ export function RulesScreen() {
           <LegendRow
             sprite={
               <div className="rules-robot-body">
-                <RobotSprite seat={0} />
+                <RobotSprite colour={0} />
               </div>
             }
             name="Robot"
