@@ -41,4 +41,17 @@ describe('ghost headlight (3D)', () => {
     expect(opacity(ghost!)).toBeGreaterThan(0);
     expect(opacity(ghost!)).toBeLessThan(opacity(live!));
   });
+
+  it('a live robot hides its beam while a ghost covers it, and gets it back (#8403)', () => {
+    const rig = new RobotRig(chassis(), 0, false);
+    const beam = beamOf(rig)!;
+    expect(beam.visible).toBe(true);
+    rig.setBeamCovered(true);
+    expect(beam.visible).toBe(false);
+    rig.setPoweredDown(true);
+    rig.setBeamCovered(false);
+    expect(beam.visible).toBe(false); // still powered down
+    rig.setPoweredDown(false);
+    expect(beam.visible).toBe(true);
+  });
 });

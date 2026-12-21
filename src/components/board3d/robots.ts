@@ -623,6 +623,19 @@ export class RobotRig {
     this.flash = FLASH_SECONDS;
   }
 
+  /** A ghost of this seat stands on this robot's square: its beam is the one that shows (#8403). */
+  setBeamCovered(covered: boolean): void {
+    if (covered === this.beamCovered) return;
+    this.beamCovered = covered;
+    this.syncBeam();
+  }
+
+  private beamCovered = false;
+
+  private syncBeam(): void {
+    if (this.beam) this.beam.visible = !this.poweredDown && !this.beamCovered;
+  }
+
   /**
    * All systems off while powered down: every self-lit part (lamps,
    * thrusters) goes dark. The damage flash still plays over it — a hit on a
@@ -631,7 +644,7 @@ export class RobotRig {
   setPoweredDown(down: boolean): void {
     if (down === this.poweredDown) return;
     this.poweredDown = down;
-    if (this.beam) this.beam.visible = !down;
+    this.syncBeam();
     if (this.flash > 0) return; // stepFlash's restore applies the new state
     for (const e of this.emissives) {
       e.material.emissiveIntensity = down ? 0 : e.intensity;

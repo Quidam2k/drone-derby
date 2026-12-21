@@ -7,7 +7,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position, TileDef } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
-import type { GhostMark } from './ghosts';
+import { ghostCoversRobot, type GhostMark } from './ghosts';
 import { Tile, type WallSeg } from './Tile';
 import { RobotSprite } from './sprites';
 import { gridCell, registerCellLocator } from './cellLocator';
@@ -225,7 +225,7 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               r.visible && (
                 <div
                   key={r.player}
-                  className={`robot ${r.poweredDown ? 'powered-down ' : ''}${currentEvent?.type === 'damage' && currentEvent.player === r.player ? 'damage-flash' : ''}`}
+                  className={`robot ${r.poweredDown ? 'powered-down ' : ''}${ghostCoversRobot(ghosts, seat, r.pos) ? 'headlight-covered ' : ''}${currentEvent?.type === 'damage' && currentEvent.player === r.player ? 'damage-flash' : ''}`}
                   data-testid={`robot-${r.player}`}
                   data-x={r.pos.x}
                   data-y={r.pos.y}

@@ -686,6 +686,7 @@ select:focus {
   background: linear-gradient(to top, rgb(255 244 190 / 75%), rgb(255 244 190 / 0%));
   pointer-events: none;
 }
+.robot.headlight-covered .robot-headlight, /* #8403: a ghost on this square shows the beam */
 .robot.powered-down .robot-headlight {
   display: none;
 }

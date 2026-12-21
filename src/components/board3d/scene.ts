@@ -65,7 +65,7 @@ import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
-import type { GhostMark } from '../board/ghosts';
+import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
 
 interface GhostSlot {
   rig: RobotRig;
@@ -1130,6 +1130,7 @@ export async function createBoardScene(
       rig.setTarget(r.pos, r.facing);
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
+      rig.setBeamCovered(ghostCoversRobot(next.ghosts, seat, r.pos));
       // Treads, gait, wheels and the hover bob, or their rest poses.
       rig.setStill(still);
       rig.setIdle(idleLife());

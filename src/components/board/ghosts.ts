@@ -14,6 +14,21 @@ export interface GhostMark {
   alive: boolean;
 }
 
+/**
+ * True when one of this seat's live ghosts stands on `pos` (#8403). The robot's
+ * own headlight is then hidden: the ghost's beam is the one that says which way
+ * the robot will end up facing, and two beams on one square read as a mistake.
+ * Several ghosts on a square are already one mark (ghostMarks), so only the
+ * latest facing shows.
+ */
+export function ghostCoversRobot(
+  ghosts: { marks: GhostMark[]; seat: number } | undefined,
+  seat: number,
+  pos: Position,
+): boolean {
+  return !!ghosts && ghosts.seat === seat && ghosts.marks.some((m) => m.alive && m.pos.x === pos.x && m.pos.y === pos.y);
+}
+
 export function ghostMarks(poses: GhostPose[]): GhostMark[] {
   const marks: GhostMark[] = [];
   for (const p of poses) {
