@@ -128,6 +128,10 @@ export function applyEvent(v: VisualState, e: EngineEvent): VisualState {
     case 'laser-fired':
     case 'register-locked':
     case 'register-unlocked':
+    case 'conveyor-bumped': // #8413: nobody moved
+      return v;
+    default:
+      // An event this build doesn't know (a newer server): leave the board be.
       return v;
   }
 }

@@ -36,6 +36,19 @@ export const FULL_SPEED = 3;
  * happened to end on, and a robot that has never moved would sit one full
  * stride out of the pose it was sculpted in.
  */
+/**
+ * A belt bump (#8413), 0..1 of the way toward the square the rider was bound
+ * for, over the animation's 0..1: a quick slide in that stops dead at the peak
+ * (the bump), then a slower slide back home. 0 at both ends.
+ */
+export function lungeShape(u: number): number {
+  const t = Math.min(1, Math.max(0, u));
+  const PEAK = 0.4;
+  return t <= PEAK
+    ? Math.sin((t / PEAK) * (Math.PI / 2))
+    : Math.cos(((t - PEAK) / (1 - PEAK)) * (Math.PI / 2)) ** 2;
+}
+
 export function motionEnvelope(speed: number): number {
   return clamp01(speed / FULL_SPEED);
 }

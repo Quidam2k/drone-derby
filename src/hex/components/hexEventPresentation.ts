@@ -6,6 +6,7 @@ import type { HexBoardDef, HexEvent } from '../engine';
 import { tileAt } from '../engine';
 import type { SoundName } from '../../services/audio';
 import { CARD_LABEL } from './hexCards';
+import { bumpCaption } from '../../components/replay/eventPresentation';
 
 /** Milliseconds each event holds the screen at 1× speed. */
 export function eventDuration(e: HexEvent): number {
@@ -32,6 +33,9 @@ export function eventDuration(e: HexEvent): number {
     case 'pusher-fired':
     case 'crusher-crushed':
       return 450;
+    case 'conveyor-bumped':
+      // In, bump, back: a little longer than a wall bump so both riders read.
+      return 650;
     case 'laser-fired':
       return 550;
     case 'damage':
@@ -57,6 +61,9 @@ export function eventDuration(e: HexEvent): number {
       return 650;
     case 'game-won':
       return 900;
+    default:
+      // An event this build doesn't know (a newer server): a short beat, no crash.
+      return 400;
   }
 }
 
@@ -77,6 +84,8 @@ export function caption(e: HexEvent, limitOf: (player: string) => number = () =>
       return e.pushed ? `${e.player} is pushed` : `${e.player} moves`;
     case 'racer-blocked':
       return `${e.player} bumps into a wall`;
+    case 'conveyor-bumped':
+      return bumpCaption(e.reason, e.riders.map((r) => r.player), 'racer');
     case 'racer-rotated':
       return `${e.player} turns`;
     case 'conveyor-moved':
@@ -137,6 +146,9 @@ export function caption(e: HexEvent, limitOf: (player: string) => number = () =>
         : `${e.player} wins — last racer standing!`;
     case 'turn-ended':
       return `Turn ${e.turn} complete`;
+    default:
+      // An event this build doesn't know (a newer server): no caption, no crash.
+      return '';
   }
 }
 
@@ -159,6 +171,7 @@ export function eventSound(
     case 'racer-rotated':
       return { name: 'servo', pitch: 1.2 };
     case 'racer-blocked':
+    case 'conveyor-bumped':
     case 'pusher-fired':
     case 'crusher-crushed':
     case 'repulsed':

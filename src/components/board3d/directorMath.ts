@@ -202,6 +202,7 @@ export function interestOf(e: EngineEvent): number {
       return 0.35;
     case 'robot-blocked':
     case 'pusher-fired':
+    case 'conveyor-bumped':
       return 0.5;
     case 'crusher-crushed':
       // The slam itself; the destruction that follows scores 0.9 anyway.
@@ -223,6 +224,9 @@ export function interestOf(e: EngineEvent): number {
     case 'turn-started':
     case 'turn-ended':
     case 'register-started':
+      return 0;
+    default:
+      // An event this build doesn't know (a newer server): not worth a cut.
       return 0;
   }
 }
@@ -258,6 +262,12 @@ export function eventPoints(e: EngineEvent, ctx: DirectorContext): { x: number; 
     case 'robot-destroyed':
     case 'crusher-crushed':
       return [{ x: e.at.x, y: e.at.y }];
+    case 'conveyor-bumped':
+      // Every rider and the square it was bound for (#8413).
+      return e.riders.flatMap((r) => [
+        { x: r.from.x, y: r.from.y },
+        { x: r.to.x, y: r.to.y },
+      ]);
     case 'pusher-fired': {
       // Both ends of the shove, like robot-moved.
       const d = { N: { x: 0, y: -1 }, E: { x: 1, y: 0 }, S: { x: 0, y: 1 }, W: { x: -1, y: 0 } }[
@@ -303,6 +313,8 @@ export function eventPoints(e: EngineEvent, ctx: DirectorContext): { x: number; 
     case 'turn-started':
     case 'turn-ended':
     case 'register-started':
+      return [];
+    default:
       return [];
   }
 }

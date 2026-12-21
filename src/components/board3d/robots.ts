@@ -41,6 +41,7 @@ import {
   hoverPose,
   idleBob,
   idleHeadYaw,
+  lungeShape,
   motionEnvelope,
   thrustGlow,
   treadOffset,
@@ -212,6 +213,13 @@ const DROP_HEIGHT = 1.7;
 const RECOIL_SECONDS = 0.26;
 /** Tiles the chassis rocks back off a wall. A few centimetres, not a bounce. */
 const RECOIL_TILES = 0.11;
+/**
+ * A belt bump (#8413): the rider slides this far toward the square it couldn't
+ * have — far enough to read as "tried to go", short of touching its rival —
+ * and back, inside conveyor-bumped's 650ms.
+ */
+const LUNGE_SECONDS = 0.55;
+const LUNGE_TILES = 0.36;
 
 // ---------------------------------------------------------------- animation
 // Every number here is a measurement off the Blender model, so a change in
@@ -415,6 +423,8 @@ export class RobotRig {
   /** Seconds into a bump recoil, or -1. */
   private recoilT = -1;
   private readonly recoilDir = { x: 0, z: 0 };
+  /** The recoil is a belt bump's lunge forward (#8413), not a wall's rock back. */
+  private recoilLunge = false;
   /** What the VisualState last said. A death animation overrides it until done. */
   private wantVisible = true;
   /** Powered down: lamps and thrusters off — the chassis reads as dead metal. */
@@ -683,6 +693,19 @@ export class RobotRig {
     if (still) return;
     this.recoilDir.x = dir.x;
     this.recoilDir.z = dir.z;
+    this.recoilLunge = false;
+    this.recoilT = 0;
+  }
+
+  /**
+   * Belt bump (#8413): slide toward where the belt was taking it, bump, slide
+   * back. `dir` is the unit ground vector toward that square.
+   */
+  lungeWorld(dir: { x: number; z: number }, still = false): void {
+    if (still) return;
+    this.recoilDir.x = dir.x;
+    this.recoilDir.z = dir.z;
+    this.recoilLunge = true;
     this.recoilT = 0;
   }
 
@@ -796,7 +819,7 @@ export class RobotRig {
     }
     if (this.recoilT >= 0) {
       this.recoilT += dt;
-      if (this.recoilT >= RECOIL_SECONDS) this.recoilT = -1;
+      if (this.recoilT >= (this.recoilLunge ? LUNGE_SECONDS : RECOIL_SECONDS)) this.recoilT = -1;
       moving = true;
     }
 
@@ -1004,7 +1027,12 @@ export class RobotRig {
       const u = clamp01(this.dropT / DROP_SECONDS);
       this.object.position.y += DROP_HEIGHT * (1 - u * u);
     }
-    if (this.recoilT >= 0) {
+    if (this.recoilT >= 0 && this.recoilLunge) {
+      // Toward the square the belt couldn't deliver it to, and home again.
+      const k = lungeShape(this.recoilT / LUNGE_SECONDS) * LUNGE_TILES;
+      this.object.position.x += this.recoilDir.x * k;
+      this.object.position.z += this.recoilDir.z * k;
+    } else if (this.recoilT >= 0) {
       // Back off the wall and settle again, so it reads as a bounce rather than
       // a teleport into the neighbouring cell.
       const k = Math.sin(Math.PI * clamp01(this.recoilT / RECOIL_SECONDS)) * RECOIL_TILES;

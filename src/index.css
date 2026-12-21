@@ -748,6 +748,32 @@ select:focus {
   100% { transform: scale(0.82); opacity: 0; }
 }
 
+/* Belt bump (#8413): a rider slides toward the square it couldn't have, stops
+   dead (the bump), and slides home. The ring waits for the contact. Uses the
+   `translate` property so it composes with the inline position transform. */
+@media (prefers-reduced-motion: no-preference) {
+  .robot.belt-bump {
+    animation: belt-bump 0.55s both;
+  }
+  .hex-belt-bump {
+    animation: belt-bump-svg 0.55s both;
+  }
+}
+.belt-bump-flash {
+  animation-delay: 0.2s;
+  opacity: 0;
+}
+@keyframes belt-bump {
+  0% { translate: 0 0; animation-timing-function: ease-out; }
+  40% { translate: var(--bump-x) var(--bump-y); animation-timing-function: ease-in-out; }
+  100% { translate: 0 0; }
+}
+@keyframes belt-bump-svg {
+  0% { transform: translate(0, 0); animation-timing-function: ease-out; }
+  40% { transform: translate(var(--bump-x), var(--bump-y)); animation-timing-function: ease-in-out; }
+  100% { transform: translate(0, 0); }
+}
+
 .robot.damage-flash {
   animation: damage-tint 0.3s ease-out;
 }

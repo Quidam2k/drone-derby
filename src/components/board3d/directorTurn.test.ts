@@ -71,6 +71,8 @@ function legacyFocus(
     case 'robot-teleported':
     case 'repulsed':
       return e.to;
+    case 'conveyor-bumped':
+      return e.riders[0].to;
     case 'robot-blocked':
     case 'robot-fell':
     case 'robot-destroyed':

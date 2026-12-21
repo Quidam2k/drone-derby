@@ -19,6 +19,44 @@
 import type { EngineEvent } from '../../engine';
 import { CARD_LABEL } from '../cards';
 
+/** "A", "A and B", "A, B and C". */
+function listNames(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/**
+ * Why belt riders stayed put (#8413), for both games: `piece` is 'robot' or
+ * 'racer'.
+ */
+export function bumpCaption(
+  reason: 'clash' | 'swap' | 'robot',
+  names: readonly string[],
+  piece: string,
+): string {
+  const who = listNames(names);
+  switch (reason) {
+    case 'clash':
+      return `${who} meet on the belts and bounce back`;
+    case 'swap':
+      return `${who} meet head-on and bounce back`;
+    case 'robot':
+      return names.length > 1
+        ? `${who} are stopped by ${piece}s ahead and bounce back`
+        : `${who} is stopped by a ${piece} ahead and bounces back`;
+  }
+}
+
+/**
+ * Which riders of a belt bump get an impact ring (#8413): a clash and a swap
+ * each meet in ONE place (the contested square, the shared edge), so one ring;
+ * riders stopped by robots ahead each hit their own.
+ */
+export function bumpRingRiders<R>(e: { reason: 'clash' | 'swap' | 'robot'; riders: R[] }): R[] {
+  return e.reason === 'robot' ? e.riders : e.riders.slice(0, 1);
+}
+
 /** Milliseconds each event holds the screen at 1× speed. */
 export function eventDuration(e: EngineEvent): number {
   switch (e.type) {
@@ -42,6 +80,9 @@ export function eventDuration(e: EngineEvent): number {
       return 380;
     case 'robot-blocked':
       return 450;
+    case 'conveyor-bumped':
+      // In, bump, back: a little longer than a wall bump so both riders read.
+      return 650;
     case 'pusher-fired':
     case 'crusher-crushed':
       return 450;
@@ -70,6 +111,9 @@ export function eventDuration(e: EngineEvent): number {
       return 650;
     case 'game-won':
       return 900;
+    default:
+      // An event this build doesn't know (a newer server): a short beat, no crash.
+      return 400;
   }
 }
 
@@ -85,6 +129,8 @@ export function caption(e: EngineEvent): string {
       return e.pushed ? `${e.player} is pushed` : `${e.player} moves`;
     case 'robot-blocked':
       return `${e.player} bumps into a wall`;
+    case 'conveyor-bumped':
+      return bumpCaption(e.reason, e.riders.map((r) => r.player), 'robot');
     case 'robot-rotated':
       return `${e.player} rotates`;
     case 'conveyor-moved':
@@ -141,5 +187,8 @@ export function caption(e: EngineEvent): string {
         : `${e.player} wins — last robot standing!`;
     case 'turn-ended':
       return `Turn ${e.turn} complete`;
+    default:
+      // An event this build doesn't know (a newer server): no caption, no crash.
+      return '';
   }
 }

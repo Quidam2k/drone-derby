@@ -69,6 +69,7 @@ import { createPhaseMarks } from './phaseMarks';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
 import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
+import { bumpRingRiders } from '../replay/eventPresentation';
 
 interface GhostSlot {
   rig: RobotRig;
@@ -700,6 +701,20 @@ export async function createBoardScene(
         // definitionally a conveyor, because the engine emitted this from it.
         fireElement('belt', e.from.x, e.from.y);
         break;
+      case 'conveyor-bumped': {
+        // #8413: every rider lunges toward the square it couldn't have and
+        // slides back, together. The ring marks where they met: the contested
+        // square for a clash, the shared edge otherwise (one ring for a swap).
+        for (const r of e.riders) {
+          rigs.get(r.player)?.lungeWorld({ x: r.to.x - r.from.x, z: r.to.y - r.from.y }, still);
+          fireElement('belt', r.from.x, r.from.y);
+        }
+        for (const r of bumpRingRiders(e)) {
+          const at = e.reason === 'clash' ? r.to : { x: (r.from.x + r.to.x) / 2, y: (r.from.y + r.to.y) / 2 };
+          effects.bump(cellCentre(at, tmpPos), null);
+        }
+        break;
+      }
       case 'crusher-crushed':
         // The press coming DOWN, then the slam itself; the kill follows as
         // robot-destroyed (explosion). The inward ring goes first because it is

@@ -46,6 +46,8 @@ export const EVENT_SOUND = {
   'robot-blocked': 'thud',
   'robot-rotated': 'servo',
   'conveyor-moved': 'belt',
+  // Riders that couldn't go bump like a robot into a wall (#8413).
+  'conveyor-bumped': 'thud',
   // The bend reuses the rotation servo — it's a facing change, not a belt hum.
   'conveyor-rotated': 'servo',
   'gear-rotated': 'gear',

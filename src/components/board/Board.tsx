@@ -17,6 +17,7 @@ import { gridCell, registerCellLocator } from './cellLocator';
 import { liveRegister } from './phaseTimed';
 import { isAltDeckZone } from './deckZone';
 import { colourOf } from '../../online/robotColours';
+import { bumpRingRiders } from '../replay/eventPresentation';
 
 const DIR_ANGLE: Record<Direction, number> = { N: 0, E: 90, S: 180, W: 270 };
 
@@ -186,6 +187,20 @@ export function boardCellMaps(board: BoardDef): {
   return { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell };
 }
 
+/** How far a belt rider slides toward the square it couldn't have (#8413), in tiles. */
+const BUMP_TILES = 0.36;
+
+/** The rider's belt-bump slide for this event (#8413), as CSS custom properties. */
+function beltBumpStyle(e: EngineEvent | null | undefined, player: string): Record<string, string> | null {
+  if (e?.type !== 'conveyor-bumped') return null;
+  const r = e.riders.find((x) => x.player === player);
+  if (!r) return null;
+  return {
+    '--bump-x': cellPx(BUMP_TILES * (r.to.x - r.from.x)),
+    '--bump-y': cellPx(BUMP_TILES * (r.to.y - r.from.y)),
+  };
+}
+
 export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardProps) {
   const angles = useSmoothAngles(visual.robots);
   const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell } =
@@ -231,26 +246,27 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
         )}
 
         <div className="robots-layer">
-          {visual.robots.map(
-            (r, seat) =>
-              r.visible && (
-                <div
-                  key={r.player}
-                  className={`robot ${r.poweredDown ? 'powered-down ' : ''}${ghostCoversRobot(ghosts, seat, r.pos) ? 'headlight-covered ' : ''}${currentEvent?.type === 'damage' && currentEvent.player === r.player ? 'damage-flash' : ''}`}
-                  data-testid={`robot-${r.player}`}
-                  data-x={r.pos.x}
-                  data-y={r.pos.y}
-                  data-virtual={r.virtual || undefined}
-                  title={r.virtual ? VIRTUAL_TIP : undefined}
-                  style={{ transform: robotTransform(visual.robots, seat) }} // #8405
-                >
-                  <div className="robot-body" style={robotBodyStyle(angles[r.player])}>
-                    <span className="robot-headlight" aria-hidden="true" />
-                    <RobotSprite colour={colourOf(r, seat)} />
-                  </div>
+          {visual.robots.map((r, seat) => {
+            if (!r.visible) return null;
+            const bump = beltBumpStyle(currentEvent, r.player);
+            return (
+              <div
+                key={r.player}
+                className={`robot ${r.poweredDown ? 'powered-down ' : ''}${ghostCoversRobot(ghosts, seat, r.pos) ? 'headlight-covered ' : ''}${currentEvent?.type === 'damage' && currentEvent.player === r.player ? 'damage-flash ' : ''}${bump ? 'belt-bump' : ''}`}
+                data-testid={`robot-${r.player}`}
+                data-x={r.pos.x}
+                data-y={r.pos.y}
+                data-virtual={r.virtual || undefined}
+                title={r.virtual ? VIRTUAL_TIP : undefined}
+                style={{ transform: robotTransform(visual.robots, seat), ...bump }} // #8405, #8413
+              >
+                <div className="robot-body" style={robotBodyStyle(angles[r.player])}>
+                  <span className="robot-headlight" aria-hidden="true" />
+                  <RobotSprite colour={colourOf(r, seat)} />
                 </div>
-              ),
-          )}
+              </div>
+            );
+          })}
 
           {ghosts && ghosts.trail.length > 1 && (
             <svg
@@ -291,6 +307,22 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               style={{ left: cellPx(currentEvent.at.x), top: cellPx(currentEvent.at.y) }}
             />
           )}
+          {/* #8413: a clash flashes the square they fought over; the others
+              flash where each rider met what stopped it. */}
+          {currentEvent?.type === 'conveyor-bumped' &&
+            bumpRingRiders(currentEvent).map((r) => {
+              const k = currentEvent.reason === 'clash' ? 1 : 0.5;
+              return (
+                <div
+                  key={r.player}
+                  className="bump-flash belt-bump-flash"
+                  style={{
+                    left: cellPx(r.from.x + (r.to.x - r.from.x) * k),
+                    top: cellPx(r.from.y + (r.to.y - r.from.y) * k),
+                  }}
+                />
+              );
+            })}
         </div>
 
         {/* #8392: speech bubbles live outside .robots-layer, which clips its

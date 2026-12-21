@@ -102,12 +102,16 @@ export function applyEvent(v: HexVisual, e: HexEvent): HexVisual {
     case 'turn-started':
     case 'turn-ended':
     case 'card-revealed':
+    case 'conveyor-bumped': // #8413: nobody moved
     case 'racer-blocked':
     case 'pusher-fired':
     case 'crusher-crushed':
     case 'laser-fired':
     case 'register-locked':
     case 'register-unlocked':
+      return v;
+    default:
+      // An event this build doesn't know (a newer server): leave the board be.
       return v;
   }
 }

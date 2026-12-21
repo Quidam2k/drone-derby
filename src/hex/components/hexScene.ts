@@ -78,6 +78,7 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
+import { bumpRingRiders } from '../../components/replay/eventPresentation';
 
 export type HexSceneInput = HexBoardProps;
 
@@ -1040,6 +1041,25 @@ export async function createHexScene(
         // Currents carry racers through this event too; only a belt has ants.
         if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
         break;
+      case 'conveyor-bumped': {
+        // #8413: every rider lunges toward the hex it couldn't have and slides
+        // back, together. The ring marks where they met: the contested hex for
+        // a clash, the shared edge otherwise (one ring for a swap).
+        for (const r of e.riders) {
+          const from = hexToWorld(r.from);
+          const to = hexToWorld(r.to);
+          const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+          rigs.get(r.player)?.lungeWorld({ x: (to.x - from.x) / len, z: (to.z - from.z) / len }, isStill);
+        }
+        for (const r of bumpRingRiders(e)) {
+          const from = hexToWorld(r.from);
+          const to = hexToWorld(r.to);
+          if (e.reason === 'clash') effects.bump(ground(r.to), null);
+          else effects.bump(tmpTo.set((from.x + to.x) / 2, 0, (from.z + to.z) / 2), null);
+        }
+        if (e.riders.some((r) => board.cells[hexKey(r.from)]?.kind === 'conveyor')) meshes.hurry();
+        break;
+      }
       case 'crusher-crushed':
         effects.slam(ground(e.at));
         effects.impact(ground(e.at));

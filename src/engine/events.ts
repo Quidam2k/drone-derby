@@ -13,6 +13,18 @@ export type EngineEvent =
   | { type: 'robot-blocked'; player: PlayerId; at: Position; dir: Direction }
   | { type: 'robot-rotated'; player: PlayerId; from: Direction; to: Direction }
   | { type: 'conveyor-moved'; player: PlayerId; from: Position; to: Position; express: boolean }
+  /**
+   * Belt riders that could not go (#8413): belts carrying two or more robots
+   * into one square ('clash'), two riders swapping squares head-on ('swap'),
+   * or a rider stopped by a robot that is not moving ('robot'). Nobody moves:
+   * each rider bumps toward `to` and slides back. One event per contest (all
+   * 'robot' riders of a pulse share one), so its riders bump together.
+   */
+  | {
+      type: 'conveyor-bumped';
+      reason: 'clash' | 'swap' | 'robot';
+      riders: { player: PlayerId; from: Position; to: Position }[];
+    }
   | { type: 'gear-rotated'; player: PlayerId; cw: boolean; from: Direction; to: Direction }
   | { type: 'conveyor-rotated'; player: PlayerId; cw: boolean; from: Direction; to: Direction }
   | { type: 'pusher-fired'; at: Position; dir: Direction; player: PlayerId }

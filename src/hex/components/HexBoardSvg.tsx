@@ -33,6 +33,8 @@ import {
 /** SVG units per world unit; only the viewBox ratio matters on screen. */
 export const SVG_PX = 40;
 const PX = SVG_PX;
+/** How far a belt rider slides toward the hex it couldn't have (#8413), as a fraction of the step. */
+const BUMP_FRACTION = 0.36;
 
 const at = (h: Hex) => {
   const c = hexToWorld(h);
@@ -287,25 +289,44 @@ export function HexBoardSvg({
         const shift = STACK_SHIFT * PX * stackIndex(visual.racers, seat, (a, b) => sameHex(a.pos, b.pos));
         const c0 = at(r.pos);
         const c = { x: c0.x + shift, y: c0.y - shift };
+        // Belt bump (#8413): slide toward the hex it couldn't have, and back.
+        const rider =
+          currentEvent?.type === 'conveyor-bumped'
+            ? currentEvent.riders.find((x) => x.player === r.player)
+            : undefined;
+        const bumpTo = rider ? at(rider.to) : null;
+        const bumpFrom = rider ? at(rider.from) : null;
         return (
           <g
             key={r.player}
-            className="hex-racer"
-            data-testid={`racer-${seat}`}
-            data-q={r.pos.q}
-            data-r={r.pos.r}
-            data-facing={r.facing}
-            data-virtual={r.virtual || undefined}
-            opacity={r.poweredDown ? 0.55 : r.virtual ? 0.5 : 1}
-            style={{ transition: 'transform 0.32s ease', transform: `translate(${c.x}px, ${c.y}px) rotate(${facingDegrees(r.facing)}deg)` }}
+            className={bumpTo ? 'hex-belt-bump' : undefined}
+            style={
+              bumpTo && bumpFrom
+                ? ({
+                    '--bump-x': `${BUMP_FRACTION * (bumpTo.x - bumpFrom.x)}px`,
+                    '--bump-y': `${BUMP_FRACTION * (bumpTo.y - bumpFrom.y)}px`,
+                  } as CSSProperties)
+                : undefined
+            }
           >
-            <Token seat={seat} initial={racerInitial(r.species)} spin={facingDegrees(r.facing)} />
-            {r.virtual && (
-              <>
-                <title>{VIRTUAL_TIP}</title>
-                <circle r={PX * 0.42} fill="none" stroke="#fff" strokeWidth={2} strokeDasharray="4 3" />
-              </>
-            )}
+            <g
+              className="hex-racer"
+              data-testid={`racer-${seat}`}
+              data-q={r.pos.q}
+              data-r={r.pos.r}
+              data-facing={r.facing}
+              data-virtual={r.virtual || undefined}
+              opacity={r.poweredDown ? 0.55 : r.virtual ? 0.5 : 1}
+              style={{ transition: 'transform 0.32s ease', transform: `translate(${c.x}px, ${c.y}px) rotate(${facingDegrees(r.facing)}deg)` }}
+            >
+              <Token seat={seat} initial={racerInitial(r.species)} spin={facingDegrees(r.facing)} />
+              {r.virtual && (
+                <>
+                  <title>{VIRTUAL_TIP}</title>
+                  <circle r={PX * 0.42} fill="none" stroke="#fff" strokeWidth={2} strokeDasharray="4 3" />
+                </>
+              )}
+            </g>
           </g>
         );
       })}

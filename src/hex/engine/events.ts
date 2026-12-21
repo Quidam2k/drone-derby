@@ -15,6 +15,18 @@ export type HexEvent =
   | { type: 'racer-blocked'; player: PlayerId; at: Hex; dir: Facing }
   | { type: 'racer-rotated'; player: PlayerId; from: Facing; to: Facing }
   | { type: 'conveyor-moved'; player: PlayerId; from: Hex; to: Hex; express: boolean }
+  /**
+   * Belt riders that could not go (#8413): belts carrying two or more robots
+   * into one square ('clash'), two riders swapping squares head-on ('swap'),
+   * or a rider stopped by a robot that is not moving ('robot'). Nobody moves:
+   * each rider bumps toward `to` and slides back. One event per contest (all
+   * 'robot' riders of a pulse share one), so its riders bump together.
+   */
+  | {
+      type: 'conveyor-bumped';
+      reason: 'clash' | 'swap' | 'robot';
+      riders: { player: PlayerId; from: Hex; to: Hex }[];
+    }
   | { type: 'gear-rotated'; player: PlayerId; cw: boolean; from: Facing; to: Facing }
   /** A belt bend turned its rider; `cw` is the way round, from/to the amount. */
   | { type: 'conveyor-rotated'; player: PlayerId; cw: boolean; from: Facing; to: Facing }

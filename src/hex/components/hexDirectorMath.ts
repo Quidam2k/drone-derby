@@ -61,6 +61,7 @@ export function hexInterestOf(e: HexEvent): number {
       return 0.55;
     case 'racer-blocked':
     case 'pusher-fired':
+    case 'conveyor-bumped':
       return 0.5;
     case 'racer-powered-down':
     case 'racer-powered-up':
@@ -83,6 +84,9 @@ export function hexInterestOf(e: HexEvent): number {
     case 'turn-started':
     case 'turn-ended':
     case 'register-started':
+      return 0;
+    default:
+      // An event this build doesn't know (a newer server): not worth a cut.
       return 0;
   }
 }
@@ -109,6 +113,9 @@ export function hexEventPoints(e: HexEvent, ctx: HexDirectorContext): FramePoint
     case 'racer-destroyed':
     case 'crusher-crushed':
       return [ground(e.at)];
+    case 'conveyor-bumped':
+      // Every rider and the hex it was bound for (#8413).
+      return e.riders.flatMap((r) => [ground(r.from), ground(r.to)]);
     case 'pusher-fired':
       return [ground(e.at), ground(step(e.at, e.dir))];
     case 'racer-fell':
@@ -139,6 +146,8 @@ export function hexEventPoints(e: HexEvent, ctx: HexDirectorContext): FramePoint
     case 'turn-started':
     case 'turn-ended':
     case 'register-started':
+      return [];
+    default:
       return [];
   }
 }

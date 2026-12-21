@@ -592,6 +592,8 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
     dir: Facing;
     express: boolean;
     cancelled: boolean;
+    /** Why it stayed put, and which contest it belongs to (#8413). */
+    bump?: { reason: 'clash' | 'swap' | 'robot'; group: string };
   }
   const proposals: Proposal[] = [];
   for (let idx = 0; idx < s.racers.length; idx++) {
@@ -633,6 +635,7 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
       const blockerIdx = racerIndexAt(ctx, p.to, p.idx);
       if (blockerIdx !== -1 && blockerIdx !== p.idx && !hasLiveProposal(blockerIdx)) {
         p.cancelled = true;
+        p.bump ??= { reason: 'robot', group: 'robot' };
         changed = true;
         continue;
       }
@@ -640,6 +643,9 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
       if (rival) {
         p.cancelled = true;
         rival.cancelled = true;
+        const group = `clash:${p.to.q},${p.to.r}`;
+        p.bump ??= { reason: 'clash', group };
+        rival.bump ??= { reason: 'clash', group };
         changed = true;
         continue;
       }
@@ -649,9 +655,42 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
       if (swapper) {
         p.cancelled = true;
         swapper.cancelled = true;
+        const group = `swap:${Math.min(p.idx, swapper.idx)}`;
+        p.bump ??= { reason: 'swap', group };
+        swapper.bump ??= { reason: 'swap', group };
         changed = true;
       }
     }
+  }
+
+  // The riders that stayed put bump toward where they were going and slide
+  // back (#8413), one event per contest so they bump together.
+  const contests = new Map<string, Proposal[]>();
+  for (const p of proposals) {
+    if (!p.bump) continue;
+    const riders = contests.get(p.bump.group);
+    if (riders) riders.push(p);
+    else contests.set(p.bump.group, [p]);
+  }
+  // An express rider pulses twice a register: the same bump again adds nothing.
+  const bumpKey = (player: PlayerId, from: Hex, to: Hex) =>
+    `${player}|${from.q},${from.r}|${to.q},${to.r}`;
+  const bumpedThisRegister = new Set<string>();
+  for (let i = ctx.events.length - 1; i >= 0; i--) {
+    const e = ctx.events[i];
+    if (e.type === 'register-started') break;
+    if (e.type === 'conveyor-bumped') {
+      for (const r of e.riders) bumpedThisRegister.add(bumpKey(r.player, r.from, r.to));
+    }
+  }
+  for (const contest of contests.values()) {
+    const riders = contest
+      .map((p) => ({ player: s.racers[p.idx].player, from: { ...p.from }, to: { ...p.to } }))
+    // Skip only a contest that already played out whole: one with a new
+    // rider (an express rider meeting a normal one on the second pulse)
+    // bumps again with all its riders, so a clash never shows one robot.
+    if (riders.every((r) => bumpedThisRegister.has(bumpKey(r.player, r.from, r.to)))) continue;
+    emit(ctx, { type: 'conveyor-bumped', reason: contest[0].bump!.reason, riders });
   }
 
   // Survivors have distinct destinations; apply simultaneously.

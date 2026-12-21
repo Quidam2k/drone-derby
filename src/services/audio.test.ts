@@ -83,6 +83,7 @@ describe('audio service', () => {
       'robot-blocked',
       'robot-rotated',
       'conveyor-moved',
+      'conveyor-bumped',
       'conveyor-rotated',
       'gear-rotated',
       'pusher-fired',
