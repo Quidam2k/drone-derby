@@ -25,6 +25,7 @@ import { TvPlayAgain } from '../../../components/online/PlayAgain';
 import { HexBoardLegend } from '../HexBoardLegend';
 import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
+import { applyHexPendingFacings } from '../hexPendingFacing';
 
 type TvGame = NonNullable<FunctionReturnType<typeof api.games.tvGame>>;
 
@@ -114,7 +115,8 @@ export function HexTvScreen({
     );
   }
 
-  const visual = initialVisual(state);
+  // A respawned racer turns as soon as its player taps a facing (#8410).
+  const visual = applyHexPendingFacings(initialVisual(state), g.players);
   const seatStatus: SeatStatus = (seat) => {
     const p = g.players.find((q) => q.seat === seat);
     if (!p || state.racers[seat]?.eliminated) return null;

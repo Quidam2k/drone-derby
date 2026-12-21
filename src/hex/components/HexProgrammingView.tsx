@@ -4,7 +4,7 @@
 // A placed card leaves the hand; tap a filled register to take it back.
 // Locked registers show their held card.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { Card, Facing, GameState, Program } from '../engine';
 import {
@@ -60,6 +60,12 @@ interface HexProgrammingViewProps {
   compactBoard?: boolean;
   /** Hard mode (#8402): no ghost preview, as on the tabletop. */
   noGhosts?: boolean;
+  /**
+   * Online (#8410): called with the re-entry facing as soon as it is on screen
+   * and on every tap, so the TV can turn the racer before submit. Only fires
+   * for a just-respawned racer.
+   */
+  onFacingPick?: (facing: Facing) => void;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
@@ -71,6 +77,7 @@ export function HexProgrammingView({
   turnDeadline,
   compactBoard = false,
   noGhosts = false,
+  onFacingPick,
 }: HexProgrammingViewProps) {
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
@@ -83,6 +90,14 @@ export function HexProgrammingView({
   const choosingFacing = racer.justRespawned === true;
   const [respawnFacing, setRespawnFacing] = useState<Facing>(racer.facing);
   const [powerDown, setPowerDown] = useState(false);
+  // Tell the TV (#8410). The default facing is announced too, so the TV shows
+  // what the engine will do even if the player never taps. A ref keeps an
+  // inline callback from re-firing this on every render.
+  const facingPick = useRef(onFacingPick);
+  facingPick.current = onFacingPick;
+  useEffect(() => {
+    if (choosingFacing) facingPick.current?.(respawnFacing);
+  }, [choosingFacing, respawnFacing]);
 
   // Whoever is programming is "me" for the 3D camera's My-racer lock, in
   // hot-seat and online alike; cleared on the way out so a pass-and-play

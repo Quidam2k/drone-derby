@@ -49,6 +49,7 @@ function hexState(g: GameView): GameState {
 
 export function HexOnlineGame({ g }: { g: GameView }) {
   const submitProgram = useMutation(api.games.submitProgram);
+  const pickRespawnFacing = useMutation(api.games.pickRespawnFacing);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   // On for every game (the global setting), or for this game only (joined
@@ -184,6 +185,10 @@ export function HexOnlineGame({ g }: { g: GameView }) {
         turnDeadline={g.turnDeadline}
         compactBoard={controller}
         noGhosts={g.hardMode}
+        onFacingPick={(facing) => {
+          // Display-only for the TV (#8410): never blocks or fails the submit.
+          pickRespawnFacing({ gameId: g.gameId, facing, expectedTurn: g.currentTurn }).catch(() => {});
+        }}
       />
     </>
   );
