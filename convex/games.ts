@@ -369,12 +369,10 @@ async function executeCurrentTurn(
     game,
     players,
     actorUserId,
+    // Never the winner or how it ended: the notification lands on a phone
+    // while the replay is still to be watched, on the TV or here (#8414).
     finished
-      ? result.state.winner
-        ? `Game over — ${result.state.winner} wins! Watch the final turn.`
-        : ops.kind === 'hex'
-          ? 'Game over — nobody finished the race. Watch the final turn.'
-          : 'Game over — everyone was scrapped. Watch the final turn.'
+      ? 'Game over! Watch the final turn to see how it ended.'
       : `Turn ${turn} executed — watch the replay and program your move!`,
   );
 }

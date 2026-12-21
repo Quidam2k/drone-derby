@@ -1,8 +1,13 @@
-// #8396 — in TV play, a phone must not reveal who won before the TV has played
-// the final replay. Pure decision so it is testable without Convex or React.
+// #8396, #8414 — in TV play, a phone must not reveal the result of a turn (the
+// winner, damage, a smaller hand, new positions, anything) before the TV has
+// played that turn's replay. Pure decision so it is testable without Convex or
+// React.
 
 /** How long a phone waits on the TV before showing the result anyway. */
 export const RESULT_HOLD_MAX_MS = 150_000;
+
+/** In a timed game the hold lets go when this little programming time is left. */
+export const RESULT_HOLD_MIN_PROGRAM_MS = 30_000;
 
 export interface ResultHoldInput {
   /** This phone is a controller (board on a TV): it does not replay turns itself. */
@@ -14,13 +19,43 @@ export interface ResultHoldInput {
    * ever reported for this game: nothing to wait for, so nothing is held.
    */
   tvPlayedThrough: number | null;
-  /** The player tapped "Show the result now" or the wait timed out. */
-  released: boolean;
+  /**
+   * Last turn the player let go of (tapped "show me now", the wait timed out,
+   * or already marked seen). Per turn, so skipping one turn's wait never skips
+   * the next one.
+   */
+  releasedThrough: number;
+  /** When the current turn auto-fills (timed games); null = untimed. */
+  turnDeadline: number | null;
+  /** The game's per-turn limit (ms); null = untimed. */
+  turnTimerMs: number | null;
+  now: number;
 }
 
-/** True while the phone should show "the final replay is on the TV" instead of the winner. */
+/** How much programming time a hold always leaves: 30s, or half a short timer. */
+export function minProgramMs(turnTimerMs: number | null): number {
+  return turnTimerMs === null
+    ? RESULT_HOLD_MIN_PROGRAM_MS
+    : Math.min(RESULT_HOLD_MIN_PROGRAM_MS, turnTimerMs / 2);
+}
+
+/** True while the phone should show "that turn is playing on the TV" instead of its result. */
 export function holdResult(i: ResultHoldInput): boolean {
-  if (!i.controller || i.released || i.status !== 'finished') return false;
+  if (!i.controller || i.status === 'lobby') return false;
   if (i.tvPlayedThrough === null) return false;
-  return i.tvPlayedThrough < i.currentTurn - 1;
+  const latest = i.currentTurn - 1;
+  if (latest < 1 || i.releasedThrough >= latest) return false;
+  if (i.tvPlayedThrough >= latest) return false;
+  // Only a TV that kept up: one more than a turn behind has been closed or
+  // gone to sleep, and must not cost every phone the wait on every turn.
+  if (i.tvPlayedThrough < latest - 1) return false;
+  // A timed turn keeps running while the TV plays; never let the hold eat it.
+  if (
+    i.status === 'active' &&
+    i.turnDeadline !== null &&
+    i.turnDeadline - i.now <= minProgramMs(i.turnTimerMs)
+  ) {
+    return false;
+  }
+  return true;
 }

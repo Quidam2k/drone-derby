@@ -35,6 +35,8 @@ type GameSummary = NonNullable<ReturnType<typeof useQuery<typeof api.games.myGam
 function gameNote(g: GameSummary): string {
   if (g.status === 'lobby') return 'in the lobby — waiting to start';
   if (g.status === 'finished') {
+    // Not before this player has watched the final turn (#8414).
+    if (g.unseenTurns > 0) return 'game over — watch the final turn';
     if (g.winner) return `${g.winner} won`;
     return g.gameKind === 'hex' ? 'nobody finished' : 'everyone was scrapped';
   }

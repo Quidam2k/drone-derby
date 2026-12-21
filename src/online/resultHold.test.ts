@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { holdResult, type ResultHoldInput } from './resultHold';
+import { holdResult, minProgramMs, RESULT_HOLD_MIN_PROGRAM_MS, type ResultHoldInput } from './resultHold';
 
 const base: ResultHoldInput = {
   controller: true,
   status: 'finished',
   currentTurn: 8,
   tvPlayedThrough: 6,
-  released: false,
+  releasedThrough: 0,
+  turnDeadline: null,
+  turnTimerMs: null,
+  now: 1_000_000,
 };
 
-describe('holdResult (#8396)', () => {
+describe('holdResult: the winner (#8396)', () => {
   it('holds while the TV is still on a turn before the last', () => {
     expect(holdResult(base)).toBe(true);
   });
@@ -23,9 +26,52 @@ describe('holdResult (#8396)', () => {
     expect(holdResult({ ...base, tvPlayedThrough: null })).toBe(false);
   });
   it('lets the player skip the wait', () => {
-    expect(holdResult({ ...base, released: true })).toBe(false);
+    expect(holdResult({ ...base, releasedThrough: 7 })).toBe(false);
   });
-  it('only applies once the game is finished', () => {
-    expect(holdResult({ ...base, status: 'active' })).toBe(false);
+  it('never holds in the lobby', () => {
+    expect(holdResult({ ...base, status: 'lobby' })).toBe(false);
+  });
+});
+
+describe('holdResult: every turn (#8414)', () => {
+  const active: ResultHoldInput = { ...base, status: 'active', currentTurn: 4, tvPlayedThrough: 2 };
+
+  it('holds the new hand and damage while the TV replays the turn', () => {
+    expect(holdResult(active)).toBe(true);
+  });
+  it('lets go once the TV has played it', () => {
+    expect(holdResult({ ...active, tvPlayedThrough: 3 })).toBe(false);
+  });
+  it('holds nothing before the first turn has run', () => {
+    expect(holdResult({ ...active, currentTurn: 1, tvPlayedThrough: 0 })).toBe(false);
+  });
+  it('a skip only covers its own turn', () => {
+    expect(holdResult({ ...active, releasedThrough: 3 })).toBe(false);
+    expect(holdResult({ ...active, currentTurn: 5, tvPlayedThrough: 3, releasedThrough: 3 })).toBe(true);
+  });
+  it('never holds a phone that replays turns itself, or with no TV', () => {
+    expect(holdResult({ ...active, controller: false })).toBe(false);
+    expect(holdResult({ ...active, tvPlayedThrough: null })).toBe(false);
+  });
+  it('lets go in a timed game when the programming time runs low', () => {
+    const timed = { ...active, turnTimerMs: 120_000 };
+    const deadline = active.now + RESULT_HOLD_MIN_PROGRAM_MS;
+    expect(holdResult({ ...timed, turnDeadline: deadline + 1 })).toBe(true);
+    expect(holdResult({ ...timed, turnDeadline: deadline })).toBe(false);
+  });
+  it('a short timer keeps half its time for programming', () => {
+    expect(minProgramMs(30_000)).toBe(15_000);
+    expect(minProgramMs(60_000)).toBe(RESULT_HOLD_MIN_PROGRAM_MS);
+    expect(minProgramMs(null)).toBe(RESULT_HOLD_MIN_PROGRAM_MS);
+    const short = { ...active, turnTimerMs: 30_000 };
+    expect(holdResult({ ...short, turnDeadline: active.now + 20_000 })).toBe(true);
+    expect(holdResult({ ...short, turnDeadline: active.now + 15_000 })).toBe(false);
+  });
+  it('ignores a TV that fell more than a turn behind (closed or asleep)', () => {
+    expect(holdResult({ ...active, tvPlayedThrough: 1 })).toBe(false);
+    expect(holdResult({ ...base, tvPlayedThrough: 5 })).toBe(false);
+  });
+  it('the turn clock never cuts short the winner hold', () => {
+    expect(holdResult({ ...base, turnDeadline: base.now })).toBe(true);
   });
 });

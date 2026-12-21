@@ -81,25 +81,30 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
     setFocusPlayer((g.state as GameState | null)?.robots[mySeat]?.player ?? null);
   });
 
-  // Controller mode: the TV plays the turn, so this phone marks it watched
-  // instead of replaying it (HistoryBrowser still has every turn).
-  const unseenThrough =
-    g && g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
-      ? g.currentTurn - 1
-      : null;
-  useEffect(() => {
-    if (controller && g && unseenThrough !== null) {
-      void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
-    }
-  }, [controller, g?.gameId, unseenThrough]);
-
-  // TV play: keep the winner off the phone until the TV's final replay is done (#8396).
+  // TV play: keep every turn's result (the winner too) off the phone until the
+  // TV has replayed that turn (#8396, #8414).
   const resultHold = useResultHold({
     controller,
     status: g?.status ?? 'lobby',
     currentTurn: g?.currentTurn ?? 0,
     tvPlayedThrough: g?.tvPlayedThrough ?? null,
+    turnDeadline: g?.turnDeadline ?? null,
+    turnTimerMs: g?.turnTimerMs ?? null,
+    seenThrough: g?.myLastSeenTurn ?? 0,
   });
+
+  // Controller mode: the TV plays the turn, so this phone marks it watched
+  // instead of replaying it (HistoryBrowser still has every turn) — once the
+  // hold lets go, so the lobby doesn't show the result early either (#8414).
+  const unseenThrough =
+    g && g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
+      ? g.currentTurn - 1
+      : null;
+  useEffect(() => {
+    if (controller && g && unseenThrough !== null && !resultHold.holding) {
+      void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
+    }
+  }, [controller, g?.gameId, unseenThrough, resultHold.holding]);
 
   if (g === undefined) return <CenterNote>Loading game…</CenterNote>;
   if (g === null) {
@@ -123,6 +128,18 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   // GameInner sends a seatless host to the TV view; this only narrows the type.
   if (g.mySeat === null || g.myLastSeenTurn === null) return null;
 
+  // The hold comes first, so "Watch past turns" can't show a turn early (#8414).
+  if (resultHold.holding) {
+    return (
+      <ResultHold
+        onRelease={resultHold.release}
+        finished={g.status === 'finished'}
+        turn={resultHold.turn}
+        msLeft={resultHold.msLeft}
+      />
+    );
+  }
+
   // History is deliberately checked before the unseen-turn catch-up: it never
   // touches markTurnSeen, and closing it drops straight back into that logic.
   const executedThrough = g.currentTurn - 1;
@@ -142,7 +159,6 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   }
 
   if (g.status === 'finished') {
-    if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
       <GameOverScreen winner={g.winner} finalState={g.state as GameState}>
         <PlayAgainButton gameId={g.gameId} inviteCode={g.inviteCode} nextGameId={g.nextGameId} />

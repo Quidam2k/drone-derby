@@ -195,6 +195,21 @@ def main() -> int:
                 ph0.screenshot(path=f"{args.out}/phone-board-and-cards.png")
             for i, ph in enumerate(phones):
                 submit(ph, names[i])
+            # #8414: until the TV has replayed the turn, no phone shows its
+            # result (the new hand, damage, positions): it shows the hold screen.
+            # Checked soon after the turn runs, while the TV is surely still on it.
+            for i, ph in enumerate(phones):
+                try:
+                    ph.get_by_test_id("result-hold").wait_for(timeout=15000)
+                except Exception:
+                    tv0 = next(iter(tvs.values()))
+                    if tv0.locator(".tv-header h2").inner_text() == f"Turn {turn + 1}":
+                        log(f"{names[i]}: TV already finished turn {turn}; hold not checkable")
+                        continue
+                    errors.append(f"{names[i]}'s phone is not holding while the TV replays turn {turn}")
+                if ph.get_by_test_id("hand").count():
+                    errors.append(f"{names[i]}'s phone shows its next hand before the TV replay of turn {turn} ends")
+            phones[0].screenshot(path=f"{args.out}/phone-turn{turn}-hold.png")
             # TV replays the turn, then returns to the status board.
             time.sleep(25)  # past "Loading turn N…" into the replay
             for k, tv in tvs.items():

@@ -68,30 +68,47 @@ export function HexOnlineGame({ g }: { g: GameView }) {
     setFocusPlayer((g.state as GameState | null)?.racers?.[g.mySeat]?.player ?? null);
   });
 
-  // Controller mode: the TV plays the turn, so this phone marks it watched
-  // instead of replaying it ("Watch past turns" still has every turn).
-  const unseenThrough =
-    g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
-      ? g.currentTurn - 1
-      : null;
-  useEffect(() => {
-    if (controller && unseenThrough !== null) {
-      void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controller, g.gameId, unseenThrough]);
-
-  // TV play: keep the winner off the phone until the TV's final replay is done (#8396).
+  // TV play: keep every turn's result (the winner too) off the phone until the
+  // TV has replayed that turn (#8396, #8414).
   const resultHold = useResultHold({
     controller,
     status: g.status,
     currentTurn: g.currentTurn,
     tvPlayedThrough: g.tvPlayedThrough,
+    turnDeadline: g.turnDeadline,
+    turnTimerMs: g.turnTimerMs ?? null,
+    seenThrough: g.myLastSeenTurn ?? 0,
   });
+
+  // Controller mode: the TV plays the turn, so this phone marks it watched
+  // instead of replaying it ("Watch past turns" still has every turn) — once
+  // the hold lets go, so the lobby doesn't show the result early (#8414).
+  const unseenThrough =
+    g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
+      ? g.currentTurn - 1
+      : null;
+  useEffect(() => {
+    if (controller && unseenThrough !== null && !resultHold.holding) {
+      void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller, g.gameId, unseenThrough, resultHold.holding]);
 
   if (g.status === 'lobby') return <HexGameLobby g={g} />;
   // GameInner sends a seatless host to the TV view; this only narrows the type.
   if (g.mySeat === null || g.myLastSeenTurn === null) return null;
+
+  // The hold comes first, so "Watch past turns" can't show a turn early (#8414).
+  if (resultHold.holding) {
+    return (
+      <ResultHold
+        onRelease={resultHold.release}
+        finished={g.status === 'finished'}
+        turn={resultHold.turn}
+        msLeft={resultHold.msLeft}
+      />
+    );
+  }
 
   // History is checked before the unseen-turn catch-up: it never marks a turn
   // seen, and closing it drops straight back into that logic.
@@ -115,7 +132,6 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   );
 
   if (g.status === 'finished') {
-    if (resultHold.holding) return <ResultHold onRelease={resultHold.release} />;
     return (
       <HexGameOver game={state}>
         {/* Everyone to one new lobby (#8397). */}
