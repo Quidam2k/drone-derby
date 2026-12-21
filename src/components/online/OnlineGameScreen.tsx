@@ -347,7 +347,7 @@ export function SeatlessHostBox({ g }: { g: GameView }) {
 function HostTvView({ g }: { g: GameView }) {
   return (
     <>
-      <TvScreen code={g.inviteCode} />
+      <TvScreen code={g.inviteCode} embedded />
       {/* The host runs this screen, so the rematch button lives here (#8397). */}
       {g.status === 'finished' && (
         <div className="host-tv-rematch">

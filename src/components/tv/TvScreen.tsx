@@ -17,12 +17,17 @@ import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { initialVisual } from '../replay/visualState';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
 import { GameOverScreen } from '../programming/GameOverScreen';
+import { TvPlayAgain } from '../online/PlayAgain';
 import { CenterNote } from '../online/common';
 import { timerLabel, TurnTimer } from '../online/TurnTimer';
 import { HexTvScreen } from '../../hex/components/online/HexTvScreen';
 import { QrCode } from './QrCode';
 
-export function TvScreen({ code }: { code: string }) {
+/**
+ * `embedded`: the seatless host's screen (HostTvView) shows this TV inside its
+ * own page and carries its own Play again, so the TV's is left out there.
+ */
+export function TvScreen({ code, embedded = false }: { code: string; embedded?: boolean }) {
   const g = useQuery(api.games.tvGame, { inviteCode: code });
   const [played, setPlayed] = useState<number | null>(null);
 
@@ -62,7 +67,7 @@ export function TvScreen({ code }: { code: string }) {
   // Hedgerow Hustle has its own TV screens (hex board, racers); everything
   // below reads classic boards and robots.
   if (g.gameKind === 'hex') {
-    return <HexTvScreen g={g} code={code} played={played} onPlayed={setPlayed} />;
+    return <HexTvScreen g={g} code={code} played={played} onPlayed={setPlayed} embedded={embedded} />;
   }
 
   if (g.status === 'lobby') {
@@ -119,7 +124,7 @@ export function TvScreen({ code }: { code: string }) {
   if (g.status === 'finished') {
     return (
       <GameOverScreen winner={g.winner} finalState={g.state as GameState | null}>
-        <p className="setup-hint">Start a new game from a phone, then open its TV link.</p>
+        {!embedded && <TvPlayAgain inviteCode={code} nextInviteCode={g.nextInviteCode} />}
       </GameOverScreen>
     );
   }

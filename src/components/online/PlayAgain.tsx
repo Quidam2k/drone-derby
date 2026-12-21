@@ -51,6 +51,44 @@ export function usePlayAgain(
   return { start, busy, error, following: next !== null };
 }
 
+/**
+ * The TV's Play again (both games): opens the rematch lobby on the big screen
+ * (#/tv/<new code>), and follows one a phone opened. The seatless host's
+ * embedded TV leaves this out; that screen has its own PlayAgainButton.
+ */
+export function TvPlayAgain({
+  inviteCode,
+  nextInviteCode,
+}: {
+  inviteCode: string;
+  nextInviteCode: string | null;
+}) {
+  // The TV only needs the invite code; the game id is unused on this path.
+  const { start, busy, error, following } = usePlayAgain(
+    inviteCode,
+    nextInviteCode ? { gameId: '', inviteCode: nextInviteCode } : null,
+    (n) => navigate(`#/tv/${n.inviteCode}`),
+  );
+  return (
+    <div className="play-again" data-testid="tv-play-again-box">
+      <ReasonButton
+        className="primary big"
+        disabledReason={busy ? 'Opening the rematch lobby…' : null}
+        onClick={start}
+        data-testid="tv-play-again"
+      >
+        {following ? 'Go to the rematch' : 'Play again'}
+      </ReasonButton>
+      <p className="setup-hint">
+        {following
+          ? 'Rematch lobby is open. Taking the TV there…'
+          : 'Same players, same board. Everyone’s phone follows to the new lobby.'}
+      </p>
+      {error && <p className="error-note">{error}</p>}
+    </div>
+  );
+}
+
 /** The game-over Play again button for the player screens (both games). */
 export function PlayAgainButton({
   gameId,

@@ -21,6 +21,7 @@ import { HexBoardSvg } from '../HexBoardSvg';
 import { HexBoardView } from '../HexBoardView';
 import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip } from '../HexScreens';
+import { TvPlayAgain } from '../../../components/online/PlayAgain';
 import { HexBoardLegend } from '../HexBoardLegend';
 import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
@@ -32,12 +33,15 @@ export function HexTvScreen({
   code,
   played,
   onPlayed,
+  embedded,
 }: {
   g: TvGame;
   code: string;
   /** Last turn this TV has played (TvScreen's cursor); null until it is set. */
   played: number | null;
   onPlayed: (turn: number) => void;
+  /** Inside the seatless host's screen, which has its own Play again. */
+  embedded: boolean;
 }) {
   if (g.status === 'lobby') {
     const board = g.board as unknown as HexBoardDef | null;
@@ -105,7 +109,7 @@ export function HexTvScreen({
   if (g.status === 'finished') {
     return (
       <HexGameOver game={state}>
-        <p className="setup-hint">Start a new game from a phone, then open its TV link.</p>
+        {!embedded && <TvPlayAgain inviteCode={code} nextInviteCode={g.nextInviteCode} />}
       </HexGameOver>
     );
   }

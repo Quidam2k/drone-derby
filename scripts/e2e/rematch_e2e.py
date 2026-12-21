@@ -116,6 +116,11 @@ def main() -> int:
             expect(ph.get_by_test_id("play-again")).to_be_visible(timeout=60000)
         phones[0].screenshot(path=f"{args.out}/phone-gameover.png")
 
+        # The seatless host's screen embeds the TV view: one Play again, its own.
+        if seatless:
+            expect(host.get_by_test_id("play-again")).to_be_visible(timeout=60000)
+            expect(host.get_by_test_id("tv-play-again")).to_have_count(0)
+
         # One screen presses Play again; everyone else must follow on their own.
         if tv:
             expect(tv.get_by_test_id("tv-play-again")).to_be_visible(timeout=60000)
