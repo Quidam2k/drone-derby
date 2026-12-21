@@ -16,6 +16,7 @@ import { TvEntry } from './components/tv/TvEntry';
 import { HexHotSeat } from './hex/components/HexHotSeat';
 import { HexEditorScreen } from './hex/components/editor/HexEditorScreen';
 import { ReasonButton } from './components/ReasonButton';
+import { AppBackButton } from './components/AppBackButton';
 
 /** Catches render-time errors (e.g. a malformed game id in the hash). */
 class RouteBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -215,6 +216,7 @@ export function App() {
       <Screen />
       <UpdateBanner />
       <BugButton />
+      <AppBackButton />
     </>
   );
 }

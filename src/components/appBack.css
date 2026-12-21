@@ -1,0 +1,32 @@
+/* #8398 — sits beside the 🐞 button, bottom left, clear of the screen headers. */
+.app-back-btn {
+  position: fixed;
+  bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  left: calc(3.1rem + env(safe-area-inset-left, 0px));
+  z-index: 9;
+  height: 36px;
+  padding: 0 0.8rem;
+  border: none;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.45);
+  color: inherit;
+  font-size: 0.95rem;
+  line-height: 1;
+  opacity: 0.85;
+}
+.app-back-btn:hover,
+.app-back-btn:focus-visible {
+  opacity: 1;
+}
+
+/* On the TV: small, faint, tucked in the corner so it never sits over the board. */
+.app-back-btn.on-tv {
+  height: 28px;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+  opacity: 0.35;
+}
+.app-back-btn.on-tv:hover,
+.app-back-btn.on-tv:focus-visible {
+  opacity: 1;
+}
