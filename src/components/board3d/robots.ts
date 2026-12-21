@@ -274,6 +274,8 @@ const BEAM_LENGTH = 1.5;
 const BEAM_NOSE = 0.34;
 /** Gap left between the chassis's front-most point and the wedge. */
 const BEAM_GAP = 0.02;
+/** A preview ghost's beam strength relative to a live robot's. */
+const GHOST_BEAM_OPACITY = 0.6;
 let beamTexture: THREE.Texture | null | undefined;
 function headlightTexture(): THREE.Texture | null {
   if (beamTexture !== undefined) return beamTexture;
@@ -426,11 +428,15 @@ export class RobotRig {
     this.object = new THREE.Group();
     this.body = source.clone(true);
     this.object.add(this.body);
-    const tex = ghost ? null : headlightTexture();
+    const tex = headlightTexture();
     if (tex) {
+      // A ghost's beam is dimmer than a live robot's but still shows which
+      // way that ghost ends up facing (#8390).
+      const beamOpacity = ghost ? GHOST_BEAM_OPACITY : 1;
       const material = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: true,
+        opacity: beamOpacity,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         toneMapped: false,
@@ -442,7 +448,7 @@ export class RobotRig {
       beam.renderOrder = 2;
       this.object.add(beam);
       this.beam = beam;
-      this.fades.push({ material, opacity: 1, transparent: true });
+      this.fades.push({ material, opacity: beamOpacity, transparent: true });
     }
     // Clone materials so a damage flash (or the ghost's transparency) touches
     // this robot only — Object3D.clone() shares material references.

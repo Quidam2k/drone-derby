@@ -260,6 +260,8 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
             >
               {m.alive ? (
                 <div className="robot-body" style={robotBodyStyle(DIR_ANGLE[m.facing])}>
+                  {/* #8390: ghosts show which way they end up facing */}
+                  <span className="robot-headlight" aria-hidden="true" />
                   <RobotSprite seat={ghosts.seat} />
                 </div>
               ) : (
