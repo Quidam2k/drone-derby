@@ -13,7 +13,12 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../../convex/_generated/api';
 import type { Id } from '../../../../convex/_generated/dataModel';
-import { ControllerToggle, NudgeButton } from '../../../components/online/OnlineGameScreen';
+import {
+  ControllerToggle,
+  hostLabel,
+  NudgeButton,
+  SeatlessHostBox,
+} from '../../../components/online/OnlineGameScreen';
 import type { GameView } from '../../../components/online/OnlineGameScreen';
 import { CenterNote, errorMessage } from '../../../components/online/common';
 import { NotificationsButton } from '../../../components/online/NotificationsButton';
@@ -53,14 +58,16 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   // on every screen here. Re-asserted every commit, not on a dependency:
   // HexProgrammingView clears the seat as it unmounts, and this puts it back.
   useEffect(() => {
-    if (g.status === 'lobby') return;
+    if (g.status === 'lobby' || g.mySeat === null) return;
     setFocusPlayer((g.state as GameState | null)?.racers?.[g.mySeat]?.player ?? null);
   });
 
   // Controller mode: the TV plays the turn, so this phone marks it watched
   // instead of replaying it ("Watch past turns" still has every turn).
   const unseenThrough =
-    g.status !== 'lobby' && g.myLastSeenTurn < g.currentTurn - 1 ? g.currentTurn - 1 : null;
+    g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
+      ? g.currentTurn - 1
+      : null;
   useEffect(() => {
     if (controller && unseenThrough !== null) {
       void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
@@ -69,6 +76,8 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   }, [controller, g.gameId, unseenThrough]);
 
   if (g.status === 'lobby') return <HexGameLobby g={g} />;
+  // GameInner sends a seatless host to the TV view; this only narrows the type.
+  if (g.mySeat === null || g.myLastSeenTurn === null) return null;
 
   // History is checked before the unseen-turn catch-up: it never marks a turn
   // seen, and closing it drops straight back into that logic.
@@ -215,14 +224,21 @@ function HexGameLobby({ g }: { g: GameView }) {
         ))}
       </div>
 
-      <p className="setup-hint">
-        Pick your racer — one of each per race. Tap yours again to put it back.
-      </p>
-      <RacerRoster
-        ownerOf={(id) => g.players.find((p) => p.species === id)?.seat ?? -1}
-        activeSeat={g.mySeat}
-        onPick={pick}
-      />
+      {g.mySeat === null ? (
+        // A seatless host has no racer; every one stays open for the joiners.
+        <p className="setup-hint">Each player picks a racer on their own phone.</p>
+      ) : (
+        <>
+          <p className="setup-hint">
+            Pick your racer — one of each per race. Tap yours again to put it back.
+          </p>
+          <RacerRoster
+            ownerOf={(id) => g.players.find((p) => p.species === id)?.seat ?? -1}
+            activeSeat={g.mySeat}
+            onPick={pick}
+          />
+        </>
+      )}
 
       <InviteBox code={g.inviteCode} />
       <a
@@ -257,7 +273,7 @@ function HexGameLobby({ g }: { g: GameView }) {
           {g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)} per turn` : 'Untimed turns'}
         </p>
       )}
-      <ControllerToggle gameId={g.gameId} />
+      {g.hostOnly ? <SeatlessHostBox g={g} /> : <ControllerToggle gameId={g.gameId} />}
 
       {g.isHost ? (
         <>
@@ -283,7 +299,7 @@ function HexGameLobby({ g }: { g: GameView }) {
         </>
       ) : (
         <p className="setup-hint">
-          Waiting for {g.players.find((p) => p.isHost)?.name} to start…
+          Waiting for {hostLabel(g)} to start…
           {mine === null ? ' No pick by then? You get a random racer.' : ''}
         </p>
       )}

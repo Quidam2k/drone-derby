@@ -22,7 +22,8 @@ import { initialVisual } from '../replay/visualState';
 import { ProgrammingView } from '../programming/ProgrammingView';
 import { GameOverScreen } from '../programming/GameOverScreen';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
-import { CenterNote, errorMessage, SignInGate } from './common';
+import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
+import { TvScreen } from '../tv/TvScreen';
 import { HistoryBrowser } from './HistoryBrowser';
 import { NotificationsButton } from './NotificationsButton';
 import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
@@ -41,6 +42,9 @@ export type GameView = NonNullable<ReturnType<typeof useQuery<typeof api.games.g
 
 function GameInner({ gameId }: { gameId: Id<'games'> }) {
   const g = useQuery(api.games.game, { gameId });
+  // A host without a seat (#8387) runs the game: once it starts, this screen
+  // is the TV. Nothing below here ever sees a game with no seat of mine.
+  if (g?.hostOnly && g.status !== 'lobby') return <HostTvView code={g.inviteCode} />;
   // Hedgerow Hustle has its own screens (hex board, racers); everything below
   // this line is classic Drone Derby and reads classic state.
   if (g?.gameKind === 'hex') return <HexOnlineGame g={g} />;
@@ -72,7 +76,9 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   // Controller mode: the TV plays the turn, so this phone marks it watched
   // instead of replaying it (HistoryBrowser still has every turn).
   const unseenThrough =
-    g && g.status !== 'lobby' && g.myLastSeenTurn < g.currentTurn - 1 ? g.currentTurn - 1 : null;
+    g && g.status !== 'lobby' && g.myLastSeenTurn !== null && g.myLastSeenTurn < g.currentTurn - 1
+      ? g.currentTurn - 1
+      : null;
   useEffect(() => {
     if (controller && g && unseenThrough !== null) {
       void markTurnSeen({ gameId: g.gameId, turn: unseenThrough });
@@ -93,6 +99,8 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   }
 
   if (g.status === 'lobby') return <GameLobby g={g} />;
+  // GameInner sends a seatless host to the TV view; this only narrows the type.
+  if (g.mySeat === null || g.myLastSeenTurn === null) return null;
 
   // History is deliberately checked before the unseen-turn catch-up: it never
   // touches markTurnSeen, and closing it drops straight back into that logic.
@@ -195,7 +203,7 @@ function GameLobby({ g }: { g: GameView }) {
 
       <div className="setup-players">
         {g.players.map((p) => (
-          <div key={p.seat} className="setup-row">
+          <div key={p.seat} className="setup-row" data-testid={`lobby-seat-${p.seat}`}>
             <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
             <span className="lobby-player-name">
               {p.name}
@@ -247,7 +255,7 @@ function GameLobby({ g }: { g: GameView }) {
             : 'Untimed turns'}
         </p>
       )}
-      <ControllerToggle gameId={g.gameId} />
+      {g.hostOnly ? <SeatlessHostBox g={g} /> : <ControllerToggle gameId={g.gameId} />}
 
       {g.isHost ? (
         <ReasonButton
@@ -266,7 +274,7 @@ function GameLobby({ g }: { g: GameView }) {
           {g.players.length < 2 ? 'Waiting for players…' : 'Start game'}
         </ReasonButton>
       ) : (
-        <p className="setup-hint">Waiting for {g.players.find((p) => p.isHost)?.name} to start…</p>
+        <p className="setup-hint">Waiting for {hostLabel(g)} to start…</p>
       )}
       {error && <p className="error-note">{error}</p>}
       <NotificationsButton />
@@ -274,6 +282,56 @@ function GameLobby({ g }: { g: GameView }) {
         ‹ Back to the lobby
       </a>
     </div>
+  );
+}
+
+/** Who the lobby is waiting on: the seated host's name, or "the host" (#8387). */
+export function hostLabel(g: GameView): string {
+  return g.players.find((p) => p.isHost)?.name ?? 'the host';
+}
+
+/**
+ * A seatless host's lobby (#8387): says what that means, and lets them change
+ * their mind while a seat is open (joinGame admits the creator like anyone).
+ */
+export function SeatlessHostBox({ g }: { g: GameView }) {
+  const joinGame = useMutation(api.games.joinGame);
+  const [name] = useSavedName();
+  const [error, setError] = useState<string | null>(null);
+  const full = g.players.length >= g.seats;
+  return (
+    <div className="seatless-host" data-testid="seatless-host-note">
+      <p className="setup-hint">
+        You’re running this game without a seat: every seat goes to the players who join. Once it
+        starts, this screen shows the board like the TV does.
+      </p>
+      <ReasonButton
+        className="quiet"
+        disabledReason={full ? 'Every seat is taken.' : null}
+        data-testid="take-seat"
+        onClick={() => {
+          setError(null);
+          joinGame({ inviteCode: g.inviteCode, name, client: clientStamp() }).catch((e: unknown) =>
+            setError(errorMessage(e)),
+          );
+        }}
+      >
+        🪑 Take a seat myself
+      </ReasonButton>
+      {error && <p className="error-note">{error}</p>}
+    </div>
+  );
+}
+
+/** A started game seen by its seatless host (#8387): the TV view, plus a way out. */
+function HostTvView({ code }: { code: string }) {
+  return (
+    <>
+      <TvScreen code={code} />
+      <a className="quiet-link host-tv-exit" href="#/" data-testid="host-tv-exit">
+        ‹ Lobby
+      </a>
+    </>
   );
 }
 

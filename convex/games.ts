@@ -37,6 +37,7 @@ import {
 import type { AnyProgram, AnyState, KindOps } from '../src/online/gameKinds';
 import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
 import { freeDefaultName } from '../src/online/playerNames';
+import { sanitizeState, viewerRole } from '../src/online/viewer';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -130,19 +131,6 @@ async function turnSubmissions(
     .query('submissions')
     .withIndex('by_game_turn', (q) => q.eq('gameId', gameId).eq('turn', turn))
     .collect();
-}
-
-/**
- * Strip secrets from an engine GameState before it leaves the server:
- * the shared deck is server-only, and only the caller's own hand survives.
- * The board renderer and ReplayPlayer only read robots/board/winner, and
- * ProgrammingView only reads the caller's hand, so nothing else is needed.
- */
-function sanitizeState(state: GameState, myName: PlayerId | null): GameState {
-  // Both games keep their secrets in the same two fields (deck, hands).
-  const hands: GameState['hands'] = {};
-  if (myName !== null && state.hands[myName]) hands[myName] = state.hands[myName];
-  return { ...state, deck: { drawPile: [], discardPile: [] }, hands };
 }
 
 /** Names of not-yet-submitted, still-alive players for the current turn. */
@@ -372,11 +360,18 @@ export const createGame = mutation({
     gameKind: v.optional(v.union(v.literal('classic'), v.literal('hex'))),
     /** Hedgerow Hustle course by HEX_COURSES key; absent = the starter course. */
     hexCourse: v.optional(v.string()),
+    /**
+     * false = the creator runs the game without a seat (#8387): every seat
+     * goes to joiners, and the host's screen shows the game the way the TV
+     * does. Absent/true = the creator takes seat 0, as always.
+     */
+    hostPlays: v.optional(v.boolean()),
     client: clientStampValidator,
   },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
     const name = cleanName(args.name, 0);
+    const hostPlays = args.hostPlays !== false;
     const hexGame = args.gameKind === 'hex';
     if ([args.boardId, args.builtin, args.gridParts].filter(Boolean).length > 1) {
       throw new Error('Pick one of: a built-in board, a saved board, or a combined course');
@@ -486,12 +481,15 @@ export const createGame = mutation({
       ...(board ? { board } : {}),
       ...(clampTurnTimer(args.turnTimerMs) ? { turnTimerMs: clampTurnTimer(args.turnTimerMs) } : {}),
     });
-    await ctx.db.insert('players', { gameId, userId, name, seat: 0, lastSeenTurn: 0 });
+    if (hostPlays) {
+      await ctx.db.insert('players', { gameId, userId, name, seat: 0, lastSeenTurn: 0 });
+    }
     await logFlow(
       ctx,
       'game-created',
       {
         boardName,
+        ...(hostPlays ? {} : { hostPlays: false }),
         ...(hexGame ? { gameKind: 'hex' } : {}),
         ...(hexGame && args.boardId ? { savedCourse: true } : {}),
         ...(args.builtin ? { builtin: args.builtin } : {}),
@@ -821,7 +819,10 @@ export const nudge = mutation({
     const game = await ctx.db.get(args.gameId);
     if (!game) throw new Error('Game not found');
     const me = await playerFor(ctx, game._id, userId);
-    if (!me) throw new Error('You are not in this game');
+    // A seatless host (#8387) runs the game, so they may nudge it too.
+    const role = viewerRole(me !== null, game.createdBy === userId);
+    if (role === null) throw new Error('You are not in this game');
+    const senderName = me?.name ?? 'The host';
 
     const now = Date.now();
     const wait = (game.lastNudgeAt ?? 0) + NUDGE_COOLDOWN_MS - now;
@@ -835,15 +836,15 @@ export const nudge = mutation({
     if (game.status === 'active' && game.state) {
       const submissions = await turnSubmissions(ctx, game._id, game.currentTurn);
       const waiting = waitingOnNames(game, players, submissions);
-      if (waiting.includes(me.name)) {
+      if (me && waiting.includes(me.name)) {
         throw new Error('Submit your own program before nudging the others');
       }
       targets = players.filter((p) => waiting.includes(p.name)).map((p) => p.userId);
-      body = `${me.name} is waiting on you — turn ${game.currentTurn}`;
+      body = `${senderName} is waiting on you — turn ${game.currentTurn}`;
     } else if (game.status === 'lobby') {
       if (game.createdBy !== userId) throw new Error('Only the host can nudge the lobby');
       targets = players.map((p) => p.userId).filter((u) => u !== userId);
-      body = `${me.name} is waiting for you in the game lobby`;
+      body = `${senderName} is waiting for you in the game lobby`;
     } else {
       throw new Error('This game is over — nobody left to nudge');
     }
@@ -873,11 +874,25 @@ export const myGames = query({
       .query('players')
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .collect();
+    // Games I run without a seat (#8387) have no players row of mine.
+    const seated = new Set(memberships.map((m) => m.gameId));
+    const hosted = (
+      await ctx.db
+        .query('games')
+        .withIndex('by_creator', (q) => q.eq('createdBy', userId))
+        .collect()
+    ).filter((g) => !seated.has(g._id));
 
-    const out = [];
+    const entries: { game: Doc<'games'>; me: Doc<'players'> | null }[] = [
+      ...hosted.map((game) => ({ game, me: null })),
+    ];
     for (const me of memberships) {
       const game = await ctx.db.get(me.gameId);
-      if (!game) continue;
+      if (game) entries.push({ game, me });
+    }
+
+    const out = [];
+    for (const { game, me } of entries) {
       const players = await gamePlayers(ctx, game._id);
       let waitingOn: string[] = [];
       if (game.status === 'active' && game.state) {
@@ -892,10 +907,11 @@ export const myGames = query({
         status: game.status,
         currentTurn: game.currentTurn,
         playerNames: players.map((p) => p.name),
-        myName: me.name,
+        /** null = I host this game without a seat (#8387). */
+        myName: me?.name ?? null,
         winner: game.winner ?? null,
         waitingOn,
-        unseenTurns: Math.max(0, game.currentTurn - 1 - me.lastSeenTurn),
+        unseenTurns: me ? Math.max(0, game.currentTurn - 1 - me.lastSeenTurn) : 0,
       });
     }
     return out.sort((a, b) => b.createdAt - a.createdAt);
@@ -936,7 +952,8 @@ export const game = query({
     const game = await ctx.db.get(args.gameId);
     if (!game) return null;
     const me = await playerFor(ctx, game._id, userId);
-    if (!me) return null;
+    const role = viewerRole(me !== null, game.createdBy === userId);
+    if (role === null) return null;
 
     const players = await gamePlayers(ctx, game._id);
     const state = game.state as GameState | undefined;
@@ -960,10 +977,15 @@ export const game = query({
       currentTurn: game.currentTurn,
       winner: game.winner ?? null,
       isHost: game.createdBy === userId,
-      mySeat: me.seat,
-      myName: me.name,
-      myLastSeenTurn: me.lastSeenTurn,
-      mySubmitted: submitted.has(me._id),
+      /**
+       * true = I created this game and hold no seat (#8387): the screens show
+       * it the way the TV does, and every my* field below is null.
+       */
+      hostOnly: role === 'host',
+      mySeat: me?.seat ?? null,
+      myName: me?.name ?? null,
+      myLastSeenTurn: me?.lastSeenTurn ?? null,
+      mySubmitted: me ? submitted.has(me._id) : null,
       players: players.map((p) => ({
         name: p.name,
         seat: p.seat,
@@ -978,7 +1000,7 @@ export const game = query({
       /** Per-turn limit (ms) and when the current turn auto-fills; null = untimed. */
       turnTimerMs: game.turnTimerMs ?? null,
       turnDeadline: game.turnDeadline ?? null,
-      state: state ? sanitizeState(state, me.name) : null,
+      state: state ? sanitizeState(state, me?.name ?? null) : null,
     };
   },
 });
@@ -990,7 +1012,10 @@ export const turn = query({
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
     const me = await playerFor(ctx, args.gameId, userId);
-    if (!me) return null;
+    if (!me) {
+      const game = await ctx.db.get(args.gameId);
+      if (!game || viewerRole(false, game.createdBy === userId) === null) return null;
+    }
 
     const row = await ctx.db
       .query('turns')

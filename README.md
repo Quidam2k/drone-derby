@@ -149,6 +149,10 @@ Phone-readable start card: `docs/couch-how-to.md`.
    (case and spaces ignored, no sign-in). Also: **📺 Show on TV** from the
    game lobby, or **Watch on a TV** on the home screen (`#/tv/<code>`). The TV shows a QR code — friends scan it
    to join. The board and text scale to the TV (1080p and 4K checked).
+   **Host without a seat:** tick **📺 I'm just running this (no seat)** when
+   creating the game (on the TV's own browser, say). Every seat goes to
+   joiners, the lobby offers **🪑 Take a seat myself**, and once started the
+   host's screen is the TV view.
 3. Phones that join through the TV's QR (`#/join/<code>/couch`) are
    **🎮 Controller mode** for that game automatically: they skip the turn
    replays (the TV plays them) and get a **🃏 Program | 🗺 Board** switch:
@@ -372,6 +376,10 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
       ("forked from X by Y" appears on the fork's card once published)
 - [ ] Push notifications: installed PWA, allow → nudge arrives when the
       other player submits
+- [ ] **Seatless host**: tick *I'm just running this (no seat)*, create; the
+      lobby shows no seat taken + **Take a seat myself**; two phones join and
+      take the first two seats; **Start game**; the host's screen becomes the TV
+      view (`couch_e2e.py --seatless-host`, classic and `--game hex`)
 - [ ] **TV short address**: `/tv` (and `/tv/ABC 234`, `/tv/`) lands on the
       code box; typing a code + Enter opens that game's TV screen
 - [ ] **TV mode**: `#/tv/<code>` in a signed-out browser shows the QR +

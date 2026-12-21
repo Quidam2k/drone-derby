@@ -38,7 +38,10 @@ export default defineSchema({
     turnTimerMs: v.optional(v.number()),
     /** Epoch ms the current turn auto-fills at; set only while a timed game is active. */
     turnDeadline: v.optional(v.number()),
-  }).index('by_inviteCode', ['inviteCode']),
+  })
+    .index('by_inviteCode', ['inviteCode'])
+    // myGames lists games a host runs without a seat (#8387).
+    .index('by_creator', ['createdBy']),
 
   /**
    * Player-made boards (level editors). `board` is an engine BoardDef, or a

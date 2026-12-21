@@ -5,6 +5,10 @@ Run against a dev server wired to the DEV Convex deployment (never prod):
     <venv python with playwright> scripts/e2e/couch_e2e.py [--base URL] [--players 4] [--turns 2]
     ... --game hex      the same couch flow for Hedgerow Hustle (racer pick on a
                         phone shows on the TV lobby; cards via "Fill the rest")
+    ... --seatless-host the host runs the game from a TV-sized screen without a
+                        seat (#8387): every phone joins through the couch link,
+                        seats start at 0, and the host's screen turns into the
+                        TV view once the game starts
 
 HEADLESS ONLY - never opens a window. Screenshots land in screengrab/couch/.
 Exits non-zero on the first failed step.
@@ -71,10 +75,12 @@ def main() -> int:
     ap.add_argument("--out", default="screengrab/couch")
     ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
+    ap.add_argument("--seatless-host", action="store_true", help="host runs the game without a seat (#8387)")
     args = ap.parse_args()
     hex_game = args.game == "hex"
-    if hex_game and args.out == "screengrab/couch":
-        args.out = "screengrab/couch-hex"
+    seatless = args.seatless_host
+    if args.out == "screengrab/couch":
+        args.out = "screengrab/couch" + ("-hex" if hex_game else "") + ("-seatless" if seatless else "")
     submit = hex_program_and_submit if hex_game else program_and_submit
     os.makedirs(args.out, exist_ok=True)
     base = args.base.rstrip("/") + "/"
@@ -90,17 +96,25 @@ def main() -> int:
             return page
 
         phones = [new_page(PHONE, f"phone{i}") for i in range(args.players)]
-        host = phones[0]
+        # Seatless: the host is its own screen (the TV, say), not phone 0.
+        host = new_page(TV_SIZES["1080p"], "host") if seatless else phones[0]
         host.goto(base + "#/")
         guest(host)
-        host.get_by_test_id("lobby-name").fill("Ann")
         if hex_game:
             host.get_by_test_id("game-kind-hex").click()
         elif args.board:
             host.get_by_test_id(f"board-option-builtin:{args.board}").click()
+        if seatless:
+            host.get_by_test_id("host-no-seat").check()
+        else:
+            host.get_by_test_id("lobby-name").fill("Ann")
         host.get_by_test_id("create-game").click()
         code = host.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
-        log(f"game created, code {code}")
+        log(f"game created, code {code}" + (" (host has no seat)" if seatless else ""))
+        if seatless:
+            # Lobby with no seats taken; the host can still change their mind.
+            expect(host.locator(".setup-players .setup-row:not(.open-seat)")).to_have_count(0)
+            expect(host.get_by_test_id("take-seat")).to_be_visible()
 
         tvs = {k: new_page(TV_SIZES[k], f"tv-{k}") for k in args.tvs.split(",")}
         for k, tv in tvs.items():
@@ -108,7 +122,8 @@ def main() -> int:
             expect(tv.get_by_test_id("tv-qr")).to_be_visible(timeout=20000)
 
         names = ["Ann", "Bo", "Cy", "Di", "Ed", "Fay"]
-        for i, ph in enumerate(phones[1:], start=1):
+        joiners = list(enumerate(phones)) if seatless else list(enumerate(phones[1:], start=1))
+        for i, ph in joiners:
             ph.goto(base + f"#/join/{code}/couch")  # what the TV's QR encodes
             guest(ph)
             ph.get_by_test_id("join-name").fill(names[i])
@@ -119,7 +134,7 @@ def main() -> int:
         # game already; the host ticks it. Neither touches the all-games setting.
         for i, ph in enumerate(phones):
             box = ph.get_by_test_id("controller-mode")
-            if i == 0:
+            if i == 0 and not seatless:
                 box.check()
             else:
                 expect(box).to_be_checked(timeout=20000)
@@ -140,10 +155,20 @@ def main() -> int:
                 expect(tv.get_by_test_id("tv-racer-0")).to_have_text("no racer yet")
         for k, tv in tvs.items():
             tv.screenshot(path=f"{args.out}/tv-lobby-{k}.png")
+        if seatless:
+            # Every seat went to a joiner, first come first served from seat 0.
+            for i in range(args.players):
+                expect(host.get_by_test_id(f"lobby-seat-{i}")).to_contain_text(names[i], timeout=20000)
+            if host.get_by_text("(you)").count():
+                errors.append("seatless host's lobby marks a seat as (you)")
+            host.screenshot(path=f"{args.out}/host-lobby.png")
 
         expect(host.get_by_test_id("start-online-game")).to_be_enabled(timeout=20000)
         host.get_by_test_id("start-online-game").click()
         log("game started")
+        if seatless:
+            # From here the host's screen is a TV: same checks as the others.
+            tvs["host"] = host
 
         for turn in range(1, args.turns + 1):
             time.sleep(1)

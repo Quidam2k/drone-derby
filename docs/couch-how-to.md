@@ -17,6 +17,13 @@ Works today at **drone-derby.pages.dev**. No accounts, no installs.
 6. Each turn: tap a card, then a register, until all 5 are full, and tap **Submit program**. Once
    everyone is in (or the timer runs out), the TV plays the turn.
 
+## Running it from the TV, without playing
+Want to host but not play? Create the game **on the TV or laptop itself**: tick
+**📺 I'm just running this (no seat)** before **Create game**. You take no seat,
+so every seat goes to the people who scan the QR. Tap **Start game** when
+they're in, and that screen turns into the TV view. Changed your mind? **🪑 Take
+a seat myself** in the game lobby gives you a seat while one is open.
+
 ## Hedgerow Hustle on the couch
 The woodland hex race works the same way. In step 1 switch **Drone Derby** to
 **Hedgerow Hustle** before you tap **Create game**. Once everyone has joined,

@@ -57,6 +57,7 @@ function gameNote(g: GameSummary): string {
     return g.gameKind === 'hex' ? 'nobody finished' : 'everyone was scrapped';
   }
   if (g.unseenTurns > 0) return `${g.unseenTurns} turn${g.unseenTurns > 1 ? 's' : ''} to watch`;
+  if (g.myName === null) return g.waitingOn.length > 0 ? 'you’re hosting — waiting on players' : 'executing…';
   if (g.waitingOn.includes(g.myName)) return 'your move!';
   return g.waitingOn.length > 0 ? 'waiting' : 'executing…';
 }
@@ -99,6 +100,8 @@ function LobbyInner() {
   const [tvCode, setTvCode] = useState('');
   /** Per-turn time limit; null = untimed (the default). */
   const [turnTimerMs, setTurnTimerMs] = useState<number | null>(null);
+  /** Run the game without a seat (#8387): every seat goes to joiners. */
+  const [hostOnly, setHostOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [muted, setMutedLocal] = useState(() => isMuted());
@@ -154,6 +157,7 @@ function LobbyInner() {
             ...(flags ? { flagPlacements: flags } : {}),
           }),
       ...(turnTimerMs ? { turnTimerMs } : {}),
+      ...(hostOnly ? { hostPlays: false } : {}),
       client: clientStamp(),
     })
       .then(({ gameId }) => navigate(`#/game/${gameId}`))
@@ -211,13 +215,28 @@ function LobbyInner() {
                 </button>
               ))}
             </div>
-            <input
-              value={name}
-              placeholder="Your name (blank = Player 1)"
-              maxLength={16}
-              onChange={(e) => setName(e.target.value)}
-              data-testid="lobby-name"
-            />
+            {/* No seat, no player name: the box goes rather than greying out. */}
+            {!hostOnly && (
+              <input
+                value={name}
+                placeholder="Your name (blank = Player 1)"
+                maxLength={16}
+                onChange={(e) => setName(e.target.value)}
+                data-testid="lobby-name"
+              />
+            )}
+            <label
+              className="host-no-seat"
+              title="Run the game from this screen (a TV, say) without playing. Every seat goes to the players who join; you can still take a seat in the game lobby."
+            >
+              <input
+                type="checkbox"
+                checked={hostOnly}
+                onChange={(e) => setHostOnly(e.target.checked)}
+                data-testid="host-no-seat"
+              />
+              📺 I’m just running this (no seat)
+            </label>
           </div>
           <div className="lobby-create-board">
             {gameKind === 'hex' ? (
