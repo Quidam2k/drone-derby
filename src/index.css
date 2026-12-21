@@ -587,6 +587,15 @@ select:focus {
   inset: 0;
   pointer-events: none;
   z-index: 3;
+  /* #8392: a headlight on an edge robot must not poke past the board and
+     make the board-viewport scroll. */
+  overflow: clip;
+}
+.bubbles-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
 }
 
 .robot {

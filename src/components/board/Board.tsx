@@ -271,6 +271,19 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
             </div>
           ))}
 
+          {currentEvent?.type === 'laser-fired' && <BeamOverlay path={currentEvent.path} />}
+          {(currentEvent?.type === 'robot-blocked' || currentEvent?.type === 'pusher-fired') && (
+            <div
+              className="bump-flash"
+              style={{ left: cellPx(currentEvent.at.x), top: cellPx(currentEvent.at.y) }}
+            />
+          )}
+        </div>
+
+        {/* #8392: speech bubbles live outside .robots-layer, which clips its
+            contents to the board so a headlight at the edge cannot spill out and
+            add scroll bars. A bubble above the top row may still reach past it. */}
+        <div className="bubbles-layer">
           {bubbles?.map((b) => {
             const robot = visual.robots.find((r) => r.player === b.player);
             if (!robot || !robot.visible) return null;
@@ -285,14 +298,6 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
               </div>
             );
           })}
-
-          {currentEvent?.type === 'laser-fired' && <BeamOverlay path={currentEvent.path} />}
-          {(currentEvent?.type === 'robot-blocked' || currentEvent?.type === 'pusher-fired') && (
-            <div
-              className="bump-flash"
-              style={{ left: cellPx(currentEvent.at.x), top: cellPx(currentEvent.at.y) }}
-            />
-          )}
         </div>
       </div>
     </div>
