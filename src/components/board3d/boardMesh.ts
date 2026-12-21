@@ -88,14 +88,23 @@ const BARREL_ALONG = -0.38;
 /** The lens, forward of the barrel's back plate. */
 const LENS_ALONG = BARREL_ALONG + 0.19;
 
+/** How far from a gear's centre its direction chevrons sit: the tile's corners (#8393). */
+const GEAR_ARROW_RADIUS = 0.44;
+
+/**
+ * Yaw that points a gear chevron along its turn at ring angle `t` (the chevron
+ * points north, -Z, at yaw 0; the ring position is (cos t, sin t) in x,z).
+ * Clockwise seen from above is (-sin t, cos t); counter-clockwise the opposite.
+ */
+export function gearChevronYaw(cw: boolean, t: number): number {
+  return cw ? Math.PI - t : -t;
+}
+
 /**
  * World position of a board emitter's lens — the ONE definition of where a
  * board laser's beam starts. `buildBoard` places the modelled `laser_lens` here
  * and scene.ts starts the beam here, so the beam cannot drift off the muzzle.
  */
-/** How far from a gear's centre its direction chevrons sit: the tile's corners (#8393). */
-const GEAR_ARROW_RADIUS = 0.44;
-
 export function laserMuzzle(l: { pos: Position; facing: Direction }): THREE.Vector3 {
   return new THREE.Vector3(l.pos.x + 0.5, LASER_Y, l.pos.y + 0.5).addScaledVector(
     DIR_VEC[l.facing],
@@ -598,8 +607,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         // Four tangential chevrons in the tile's corners, outside the robot's
         // footprint (#8393: the old ring sat under a robot standing on the gear
         // and the turn direction vanished). A pinwheel that reads as the way
-        // this gear turns from any camera angle. A chevron points north (-Z) at yaw 0, so
-        // the clockwise tangent at angle t is yaw PI - t and the counter-clockwise one is -t.
+        // this gear turns from any camera angle (see gearChevronYaw).
         for (let k = 0; k < 4; k++) {
           const t = Math.PI / 4 + (k * Math.PI) / 2;
           gearArrows.add({
@@ -608,7 +616,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
               0.12,
               y + 0.5 + GEAR_ARROW_RADIUS * Math.sin(t),
             ),
-            yaw: def.cw ? Math.PI - t : -t,
+            yaw: gearChevronYaw(def.cw, t),
             scale: 0.8,
           });
         }

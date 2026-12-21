@@ -27,3 +27,18 @@ describe('gear rim arrows (2D)', () => {
     expect(Math.max(...nums.filter((n) => n < 60))).toBeLessThanOrEqual(52.5);
   });
 });
+
+describe('gear chevron yaw (3D)', () => {
+  it('points a chevron along the turn: clockwise at t=PI/4 heads (-sin t, cos t), counter-clockwise the opposite', async () => {
+    const { gearChevronYaw } = await import('../board3d/boardMesh');
+    // A chevron points -Z at yaw 0, so its heading at yaw y is (-sin y, -cos y) in x,z.
+    const heading = (y: number) => [-Math.sin(y), -Math.cos(y)];
+    const t = Math.PI / 4;
+    const cw = heading(gearChevronYaw(true, t));
+    expect(cw[0]).toBeCloseTo(-Math.sin(t));
+    expect(cw[1]).toBeCloseTo(Math.cos(t));
+    const ccw = heading(gearChevronYaw(false, t));
+    expect(ccw[0]).toBeCloseTo(Math.sin(t));
+    expect(ccw[1]).toBeCloseTo(-Math.cos(t));
+  });
+});

@@ -577,11 +577,11 @@ const GEAR_OUTLINE = gearPoints(26, 26, 23, 17, 8);
 
 /**
  * #8393: the turn direction also rides in the tile's four corners, outside the
- * gear's teeth and clear of a robot standing on it (the centre arrow below is
- * under the robot's art). One clockwise arc + arrowhead per corner, in the
+ * gear's teeth and clear of a robot standing on it (the centre arrow is
+ * drawn over the rim arrows, under the robot's art). One clockwise arc + arrowhead per corner, in the
  * gear's own (clockwise) drawing frame; the CCW gear mirrors the whole group.
  */
-const RIM_R = 27;
+const RIM_R = 26.5;
 const RIM_ARROWS = [45, 135, 225, 315].map((deg) => {
   const th = (deg * Math.PI) / 180;
   const at = (a: number, r: number): [number, number] => [26 + r * Math.sin(a), 26 - r * Math.cos(a)];
@@ -592,7 +592,7 @@ const RIM_ARROWS = [45, 135, 225, 315].map((deg) => {
   const n: [number, number] = [-t[1], t[0]];
   const tip: [number, number] = [bx + 5.5 * t[0], by + 5.5 * t[1]];
   const l: [number, number] = [bx + 4.2 * n[0], by + 4.2 * n[1]];
-  const r: [number, number] = [bx - 3.2 * n[0], by - 3.2 * n[1]];
+  const r: [number, number] = [bx - 4.2 * n[0], by - 4.2 * n[1]];
   return {
     arc: `M ${ax.toFixed(2)} ${ay.toFixed(2)} A ${RIM_R} ${RIM_R} 0 0 1 ${bx.toFixed(2)} ${by.toFixed(2)}`,
     head: `${tip[0].toFixed(2)},${tip[1].toFixed(2)} ${l[0].toFixed(2)},${l[1].toFixed(2)} ${r[0].toFixed(2)},${r[1].toFixed(2)}`,
