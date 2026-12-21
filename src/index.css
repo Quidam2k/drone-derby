@@ -1406,6 +1406,9 @@ button.quiet {
 
 /* One cached SVG <img> per board (BoardThumb, #8406). */
 .board-thumb {
+  display: block; /* #8406 */
+  border: 1px solid var(--line); /* #8406 */
+  background: var(--panel); /* #8406 */
   border-width: 1px;
   border-radius: 3px;
   pointer-events: none;
