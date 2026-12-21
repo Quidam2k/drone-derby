@@ -1190,6 +1190,8 @@ export const gameByInvite = query({
       boardName: game.boardName,
       status: game.status,
       playerNames: players.map((p) => p.name),
+      /** Seat numbers matching playerNames, for "Rejoin as" (#8401). */
+      playerSeats: players.map((p) => p.seat),
       /** Seats on this game's board (custom boards may have fewer spawns). */
       seats: gameSeats(game),
       full: players.length >= gameSeats(game),

@@ -10,6 +10,7 @@ import { navigate } from '../../services/route';
 import { CenterNote, errorMessage, SignInGate, useSavedName } from './common';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../ReasonButton';
+import './lobbyTools.css';
 
 /** `couch`: arrived through the TV's QR, so this phone is a controller for this game. */
 export function JoinScreen({ code, couch = false }: { code: string; couch?: boolean }) {
@@ -23,6 +24,7 @@ export function JoinScreen({ code, couch = false }: { code: string; couch?: bool
 function JoinInner({ code, couch }: { code: string; couch: boolean }) {
   const info = useQuery(api.games.gameByInvite, { inviteCode: code });
   const joinGame = useMutation(api.games.joinGame);
+  const rejoinGame = useMutation(api.games.rejoinGame);
   const [name, setName] = useSavedName();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +67,38 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
       });
   };
 
+  // #8401: a player whose phone dropped takes their seat back on this device.
+  const rejoin = (seat: number) => {
+    setBusy(true);
+    setError(null);
+    rejoinGame({ inviteCode: code, seat, client: clientStamp() })
+      .then(({ gameId }) => {
+        if (couch) markCouchGame(gameId);
+        navigate(`#/game/${gameId}`);
+      })
+      .catch((e: unknown) => {
+        setError(errorMessage(e));
+        setBusy(false);
+      });
+  };
+  const rejoinBox = info.status === 'active' && (
+    <div className="rejoin-box" data-testid="rejoin-box">
+      <p className="setup-hint">Dropped out? Tap your name to take your seat back on this device.</p>
+      <div className="rejoin-names">
+        {info.playerNames.map((n, i) => (
+          <ReasonButton
+            key={info.playerSeats[i]}
+            disabledReason={busy ? 'Taking the seat…' : null}
+            onClick={() => rejoin(info.playerSeats[i])}
+            data-testid={`rejoin-seat-${info.playerSeats[i]}`}
+          >
+            {n}
+          </ReasonButton>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <div className="screen center-screen join-screen">
       <h1 className="title">{info.gameKind === 'hex' ? 'Join the hustle' : 'Join the derby'}</h1>
@@ -74,6 +108,8 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
       {blocked ? (
         <>
           <p className="setup-hint">{blocked}</p>
+          {rejoinBox}
+          {error && <p className="error-note">{error}</p>}
           <a className="primary-link" href="#/">
             ‹ Back to the lobby
           </a>
@@ -106,6 +142,7 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
               Everyone gets new cards for turn 1.
             </p>
           )}
+          {rejoinBox}
           {info.gameKind === 'hex' ? (
             <p className="setup-hint">Hedgerow Hustle — you pick your racer after joining.</p>
           ) : (

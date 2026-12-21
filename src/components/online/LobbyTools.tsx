@@ -2,8 +2,8 @@
 // player leaves, the host clears a seat someone left behind. Shared by the
 // Drone Derby and Hedgerow Hustle lobbies.
 
-import { useState } from 'react';
-import { useMutation } from 'convex/react';
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import { clientStamp } from '../../services/telemetry';
@@ -110,5 +110,44 @@ export function LateJoinNotice({ names, currentTurn }: { names: string[]; curren
     <p className="late-join-notice" data-testid="late-join-notice">
       {who} joined late, so everyone got new cards for turn 1. Pick your cards again.
     </p>
+  );
+}
+
+/**
+ * #8401: this device is no longer in the game because its seat moved to
+ * another device. Says where it went and offers to take it back; `fallback`
+ * is shown when that is not what happened.
+ */
+export function SeatMoved({ gameId, fallback }: { gameId: Id<'games'>; fallback: ReactNode }) {
+  const moved = useQuery(api.games.seatMoved, { gameId });
+  const rejoinGame = useMutation(api.games.rejoinGame);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (moved === undefined) return null;
+  if (moved === null) return <>{fallback}</>;
+  const takeBack = () => {
+    setBusy(true);
+    setError(null);
+    rejoinGame({ inviteCode: moved.inviteCode, seat: moved.seat, client: clientStamp() })
+      .catch((e: unknown) => setError(errorMessage(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="screen center-screen" data-testid="seat-moved">
+      <h1>{moved.name} is playing on another device</h1>
+      <p className="setup-hint">Your seat moved there. If that was you, carry on over there.</p>
+      <ReasonButton
+        className="primary"
+        disabledReason={busy ? 'Taking it back…' : null}
+        onClick={takeBack}
+        data-testid="seat-take-back"
+      >
+        Take it back to this device
+      </ReasonButton>
+      {error && <p className="error-note">{error}</p>}
+      <a className="primary-link" href="#/">
+        ‹ Back to the lobby
+      </a>
+    </div>
   );
 }

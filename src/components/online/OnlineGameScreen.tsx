@@ -31,7 +31,7 @@ import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 import { ReasonButton } from '../ReasonButton';
 import { PlayAgainButton } from './PlayAgain';
-import { ChangeBoard, LateJoinNotice, SeatAction } from './LobbyTools';
+import { ChangeBoard, LateJoinNotice, SeatAction, SeatMoved } from './LobbyTools';
 import { programmingKey } from '../../online/seats';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
@@ -100,13 +100,18 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   if (g === undefined) return <CenterNote>Loading game…</CenterNote>;
   if (g === null) {
     return (
-      <div className="screen center-screen">
-        <h1>Game not found</h1>
-        <p className="setup-hint">It may not exist, or you're not one of its players.</p>
-        <a className="primary-link" href="#/">
-          ‹ Back to the lobby
-        </a>
-      </div>
+      <SeatMoved
+        gameId={gameId}
+        fallback={
+          <div className="screen center-screen">
+            <h1>Game not found</h1>
+            <p className="setup-hint">It may not exist, or you're not one of its players.</p>
+            <a className="primary-link" href="#/">
+              ‹ Back to the lobby
+            </a>
+          </div>
+        }
+      />
     );
   }
 

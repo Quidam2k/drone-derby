@@ -26,3 +26,14 @@
   border: 1px solid rgba(255, 196, 0, 0.45);
   text-align: center;
 }
+
+/* #8401: "Rejoin as" on the join page. */
+.rejoin-box {
+  margin-top: 1rem;
+}
+.rejoin-names {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
