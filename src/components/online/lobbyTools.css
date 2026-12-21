@@ -15,3 +15,14 @@
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+
+/* #8400: turn 1 was dealt again for a late joiner. */
+.late-join-notice {
+  margin: 0.5rem auto;
+  max-width: 36rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(255, 196, 0, 0.14);
+  border: 1px solid rgba(255, 196, 0, 0.45);
+  text-align: center;
+}

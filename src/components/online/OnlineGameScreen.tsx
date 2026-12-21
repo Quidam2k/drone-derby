@@ -31,7 +31,8 @@ import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 import { ReasonButton } from '../ReasonButton';
 import { PlayAgainButton } from './PlayAgain';
-import { ChangeBoard, SeatAction } from './LobbyTools';
+import { ChangeBoard, LateJoinNotice, SeatAction } from './LobbyTools';
+import { programmingKey } from '../../online/seats';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -183,8 +184,9 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
   return (
     <>
       {error && <p className="error-note floating">{error}</p>}
+      <LateJoinNotice names={g.lateJoiners} currentTurn={g.currentTurn} />
       <ProgrammingView
-        key={g.currentTurn}
+        key={programmingKey(g.currentTurn, g.players.length)}
         game={state}
         seat={g.mySeat}
         onSubmit={submit}

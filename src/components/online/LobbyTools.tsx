@@ -98,3 +98,17 @@ export function SeatAction({ g, seat, name }: { g: LobbyGame; seat: number; name
     </button>
   );
 }
+
+/**
+ * #8400: someone joined after the start, so turn 1 was dealt again. Said
+ * plainly on every phone while turn 1 is still being programmed.
+ */
+export function LateJoinNotice({ names, currentTurn }: { names: string[]; currentTurn: number }) {
+  if (currentTurn !== 1 || names.length === 0) return null;
+  const who = names.join(' and ');
+  return (
+    <p className="late-join-notice" data-testid="late-join-notice">
+      {who} joined late, so everyone got new cards for turn 1. Pick your cards again.
+    </p>
+  );
+}

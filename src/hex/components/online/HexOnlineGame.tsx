@@ -39,7 +39,8 @@ import { initialVisual } from '../hexVisualState';
 import { ReasonButton } from '../../../components/ReasonButton';
 import { ResultHold, useResultHold } from '../../../components/online/ResultHold';
 import { PlayAgainButton } from '../../../components/online/PlayAgain';
-import { ChangeBoard, SeatAction } from '../../../components/online/LobbyTools';
+import { ChangeBoard, LateJoinNotice, SeatAction } from '../../../components/online/LobbyTools';
+import { programmingKey } from '../../../online/seats';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
 function hexState(g: GameView): GameState {
@@ -174,8 +175,9 @@ export function HexOnlineGame({ g }: { g: GameView }) {
   return (
     <>
       {error && <p className="error-note floating">{error}</p>}
+      <LateJoinNotice names={g.lateJoiners} currentTurn={g.currentTurn} />
       <HexProgrammingView
-        key={g.currentTurn}
+        key={programmingKey(g.currentTurn, g.players.length)}
         game={state}
         seat={g.mySeat}
         onSubmit={submit}

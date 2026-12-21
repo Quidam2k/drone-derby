@@ -49,6 +49,11 @@ export default defineSchema({
      * Every screen still on this game follows it there.
      */
     nextGameId: v.optional(v.id('games')),
+    /**
+     * Names who joined after the start, before turn 1 played (#8400); turn 1
+     * was dealt again for each. Phones say so while turn 1 is on.
+     */
+    lateJoiners: v.optional(v.array(v.string())),
   })
     .index('by_inviteCode', ['inviteCode'])
     // myGames lists games a host runs without a seat (#8387).
@@ -89,6 +94,11 @@ export default defineSchema({
      * for every player of a started hex game.
      */
     species: v.optional(v.string()),
+    /**
+     * The device (anonymous user) this seat last moved away from (#8401). That
+     * device is told where its seat went and can take it back.
+     */
+    movedFrom: v.optional(v.id('users')),
   })
     .index('by_game', ['gameId'])
     .index('by_user', ['userId'])

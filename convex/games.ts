@@ -39,6 +39,7 @@ import { boardKindOf, checkSavedBoard } from '../src/online/boardKinds';
 import { freeDefaultName } from '../src/online/playerNames';
 import { sanitizeState, viewerRole } from '../src/online/viewer';
 import { rematchGame, rematchSeats } from '../src/online/rematch';
+import { lateJoinRefusal, rejoinRefusal } from '../src/online/seats';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -121,6 +122,16 @@ async function gamePlayers(
     .withIndex('by_game', (q) => q.eq('gameId', gameId))
     .collect();
   return players.sort((a, b) => a.seat - b.seat);
+}
+
+/** The first turn has been played out (#8400: late joiners are refused after it). */
+async function hasPlayedTurnOne(ctx: QueryCtx, game: Doc<'games'>): Promise<boolean> {
+  if (game.status === 'lobby') return false;
+  const row = await ctx.db
+    .query('turns')
+    .withIndex('by_game_turn', (q) => q.eq('gameId', game._id).eq('turn', 1))
+    .first();
+  return row !== null;
 }
 
 async function turnSubmissions(
@@ -552,12 +563,17 @@ export const joinGame = mutation({
     const existing = await playerFor(ctx, game._id, userId);
     if (existing) return { gameId: game._id };
 
-    if (game.status !== 'lobby') throw new Error('That game has already started');
     const players = await gamePlayers(ctx, game._id);
-    const seats = gameSeats(game);
-    if (players.length >= seats) {
-      throw new Error(`That game is full — ${game.boardName} fits ${seats} players`);
-    }
+    // #8400: a started game still takes players until its first turn plays.
+    const turnOnePlayed = await hasPlayedTurnOne(ctx, game);
+    const refusal = lateJoinRefusal({
+      status: game.status,
+      currentTurn: game.currentTurn,
+      turnOnePlayed,
+      seated: players.length,
+      seats: gameSeats(game),
+    });
+    if (refusal) throw new Error(refusal);
 
     const name = cleanName(
       args.name,
@@ -575,10 +591,62 @@ export const joinGame = mutation({
       seat: players.length,
       lastSeenTurn: 0,
     });
-    await logFlow(ctx, 'game-joined', { seat: players.length }, game._id, args.client);
+    if (game.status === 'active') await redealTurnOne(ctx, game, userId, name);
+    await logFlow(
+      ctx,
+      'game-joined',
+      { seat: players.length, ...(game.status === 'active' ? { lateJoin: true } : {}) },
+      game._id,
+      args.client,
+    );
     return { gameId: game._id };
   },
 });
+
+/**
+ * #8400: someone joined a started game before turn 1 played. Deal turn 1
+ * again from the same seed with everyone in it, drop the programs already
+ * sent (their cards are gone), restart the turn clock, and tell the others.
+ */
+async function redealTurnOne(
+  ctx: MutationCtx,
+  game: Doc<'games'>,
+  joinerUserId: Id<'users'>,
+  joinerName: string,
+): Promise<void> {
+  const players = await gamePlayers(ctx, game._id);
+  const ops = opsFor(game);
+  let species: string[] | undefined;
+  if (ops.kind === 'hex') {
+    // Everyone keeps the racer they were dealt; only the newcomer draws one.
+    species = assignRacers(
+      players.map((p) => p.species),
+      game.seed,
+    );
+    for (const [i, p] of players.entries()) {
+      if (p.species !== species[i]) await ctx.db.patch(p._id, { species: species[i] });
+    }
+  }
+  const state = ops.createState(
+    ops.resolveBoard(game.board),
+    players.map((p) => p.name),
+    game.seed,
+    species,
+  );
+  for (const sub of await turnSubmissions(ctx, game._id, 1)) await ctx.db.delete(sub._id);
+  await ctx.db.patch(game._id, {
+    state,
+    lateJoiners: [...(game.lateJoiners ?? []), joinerName],
+  });
+  await startTurnClock(ctx, game, 1);
+  await notifyOthers(
+    ctx,
+    game,
+    players,
+    joinerUserId,
+    `${joinerName} joined, so turn 1 was dealt again. Pick your cards again.`,
+  );
+}
 
 export const startGame = mutation({
   args: { gameId: v.id('games'), client: clientStampValidator },
@@ -736,6 +804,49 @@ export const leaveLobby = mutation({
 });
 
 /**
+ * #8401: move a seat of a game under way to this device, Jackbox-style. For a
+ * player whose phone dropped and who comes back on another device (or a
+ * cleared browser, which is a new anonymous user). The seat's programs, cards
+ * and history stay with the seat; only the device changes. The device it left
+ * can take it back the same way.
+ */
+export const rejoinGame = mutation({
+  args: { inviteCode: v.string(), seat: v.number(), client: clientStampValidator },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await gameByCode(ctx, args.inviteCode);
+    if (!game) throw new Error('No game found for that invite code');
+    const players = await gamePlayers(ctx, game._id);
+    const target = players.find((p) => p.seat === args.seat);
+    const refusal = rejoinRefusal({
+      status: game.status,
+      callerSeated: players.some((p) => p.userId === userId),
+      seatTaken: target !== undefined,
+    });
+    if (refusal) throw new Error(refusal);
+    await ctx.db.patch(target!._id, { userId, movedFrom: target!.userId });
+    await logFlow(ctx, 'seat-rejoined', { seat: args.seat }, game._id, args.client);
+    return { gameId: game._id };
+  },
+});
+
+/**
+ * For a device that is no longer in a game: did its seat move to another
+ * device (#8401)? Then which, so it can offer to take it back. null = no.
+ */
+export const seatMoved = query({
+  args: { gameId: v.id('games') },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const game = await ctx.db.get(args.gameId);
+    if (!game || game.status !== 'active') return null;
+    const seat = (await gamePlayers(ctx, game._id)).find((p) => p.movedFrom === userId);
+    return seat ? { name: seat.name, seat: seat.seat, inviteCode: game.inviteCode } : null;
+  },
+});
+
+/**
  * Hedgerow Hustle lobby: take a racer, swap to another, or (null) put yours
  * back. One of each per race — a racer someone else holds is refused. Convex
  * runs mutations one at a time against a consistent snapshot, so two phones
@@ -880,6 +991,9 @@ export const turnTimeout = internalMutation({
   handler: async (ctx, args) => {
     const game = await ctx.db.get(args.gameId);
     if (!game || game.status !== 'active' || !game.state || game.currentTurn !== args.turn) return;
+    // A clock restarted for the same turn (a late joiner, #8400) leaves the
+    // old timer behind; it fires before the new deadline and does nothing.
+    if (game.turnDeadline !== undefined && Date.now() < game.turnDeadline) return;
     const ops = opsFor(game);
     const state = game.state as AnyState;
     const players = await gamePlayers(ctx, game._id);
@@ -1069,6 +1183,7 @@ export const gameByInvite = query({
     if (!game) return null;
     const players = await gamePlayers(ctx, game._id);
     const userId = await getAuthUserId(ctx);
+    const turnOnePlayed = await hasPlayedTurnOne(ctx, game);
     return {
       gameId: game._id,
       gameKind: kindOf(game),
@@ -1078,6 +1193,14 @@ export const gameByInvite = query({
       /** Seats on this game's board (custom boards may have fewer spawns). */
       seats: gameSeats(game),
       full: players.length >= gameSeats(game),
+      /** Why a newcomer can't join (#8400: a started game takes them until turn 1 plays); null = they can. */
+      joinRefusal: lateJoinRefusal({
+        status: game.status,
+        currentTurn: game.currentTurn,
+        turnOnePlayed,
+        seated: players.length,
+        seats: gameSeats(game),
+      }),
       alreadyJoined: userId !== null && players.some((p) => p.userId === userId),
     };
   },
@@ -1144,6 +1267,8 @@ export const game = query({
       tvPlayedThrough: game.tvPlayedThrough ?? null,
       /** The rematch lobby "Play again" opened (#8397); null = none yet. */
       nextGameId: game.nextGameId ?? null,
+      /** Who joined after the start, turn 1 dealt again for them (#8400). */
+      lateJoiners: game.lateJoiners ?? [],
       state: state ? sanitizeState(state, me?.name ?? null) : null,
     };
   },

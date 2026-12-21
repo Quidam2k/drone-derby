@@ -49,12 +49,7 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
   }
   if (info.alreadyJoined) return <CenterNote>Rejoining…</CenterNote>;
 
-  const blocked =
-    info.status !== 'lobby'
-      ? 'This game has already started.'
-      : info.full
-        ? `This game is full (${info.seats} players max).`
-        : null;
+  const blocked = info.joinRefusal;
 
   const join = () => {
     setBusy(true);
@@ -105,6 +100,12 @@ function JoinInner({ code, couch }: { code: string; couch: boolean }) {
             Join game
           </ReasonButton>
           {error && <p className="error-note">{error}</p>}
+          {info.status === 'active' && (
+            <p className="setup-hint" data-testid="late-join-note">
+              This game has started, but its first turn hasn’t played yet, so you can still join.
+              Everyone gets new cards for turn 1.
+            </p>
+          )}
           {info.gameKind === 'hex' ? (
             <p className="setup-hint">Hedgerow Hustle — you pick your racer after joining.</p>
           ) : (
