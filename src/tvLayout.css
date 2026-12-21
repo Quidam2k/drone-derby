@@ -1,0 +1,83 @@
+/* Couch layouts: the phone controller (#8389) and the TV screen (#8388).
+   Kept apart from index.css so these rules can change without touching the
+   lobby/host styles other work edits. Loaded after index.css. */
+
+/* ---- phone controller: board + cards on one screen (#8389) ----------------
+   Controller mode used to flip Program | Board. Now the board (with ghosts)
+   sits above the registers and hand, sized so the whole turn fits a portrait
+   phone: the board gets about a third of the height. Scoped to portrait and
+   narrow screens so the wide landscape split (#8182, board left, cards right)
+   keeps its own layout. */
+@media (orientation: portrait), (max-width: 899px) {
+  .compact-board {
+    /* The board takes ~36% of the height; the rest is header, strip, cards. */
+    --fit-h: 64dvh;
+    --fit-w: 1.5rem;
+    padding-top: 0.4rem;
+    padding-bottom: 0.5rem;
+  }
+  /* Help panels (open on the first turn) go under the cards, not between the
+     board and the registers. */
+  .compact-board,
+  .compact-board .programming-program-col {
+    display: flex;
+    flex-direction: column;
+  }
+  .compact-board :is(.turns-help, .turn-order-help) {
+    order: 10;
+  }
+  .compact-board .programming-header {
+    gap: 0.1rem 0.5rem;
+  }
+  .compact-board .programming-header h2 {
+    margin: 0.15rem 0;
+    font-size: 1rem;
+  }
+  .compact-board .game-layout {
+    gap: 0.35rem;
+  }
+  /* One scrolling row of player cards instead of a wrapping block. */
+  .compact-board .player-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+    gap: 0.35rem;
+  }
+  .compact-board .player-card {
+    flex: 0 0 8.5rem;
+    padding: 0.2rem 0.45rem;
+  }
+  .compact-board .player-stats {
+    margin: 0.1rem 0;
+    gap: 0.5rem;
+  }
+  /* The tutorial copy lives in the help panels below the cards. */
+  .compact-board .board-legend,
+  .compact-board .registers-label,
+  .compact-board .hand-hint {
+    display: none;
+  }
+  .compact-board .ghost-caption {
+    margin: 0.1rem 0;
+    font-size: 0.7rem;
+  }
+  .compact-board .registers {
+    margin: 0.35rem 0 0.25rem;
+    gap: 0.25rem;
+  }
+  .compact-board .register-slot {
+    min-height: 74px;
+    gap: 0.1rem;
+    padding: 0.15rem 0.1rem;
+  }
+  .compact-board .hand {
+    gap: 0.25rem;
+    margin: 0.3rem 0;
+  }
+  .compact-board .hand-card {
+    width: calc((100vw - 3.5rem) / 5);
+  }
+  .compact-board .card-face {
+    padding: 0.15rem 0.1rem 0.2rem;
+  }
+}

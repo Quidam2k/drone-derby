@@ -10,6 +10,7 @@ import { installScreenBeacon } from './services/screenBeacon';
 import { installAudio } from './services/audio';
 import { installUpdatePrompt } from './services/swUpdate';
 import './index.css';
+import './tvLayout.css';
 
 // A TV types drone-derby.pages.dev/tv (or /tv/<code>); the app routes by hash.
 const tvHash = tvPathToHash(location.pathname);

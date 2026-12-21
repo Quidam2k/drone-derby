@@ -176,22 +176,22 @@ def main() -> int:
                 expect(tv.locator(".tv-header h2")).to_have_text(f"Turn {turn}", timeout=60000)
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-programming-{k}.png")
             phones[0].screenshot(path=f"{args.out}/phone-turn{turn}.png")
-            if hex_game and turn == 1:
-                # Controller phone: Program | Board switch (#16450). Cards first;
-                # Board shows the course (with tooltips) instead of the cards.
+            if turn == 1:
+                # #8389: a controller phone shows the board AND the cards on one
+                # screen (no Program | Board switch), ghosts included once a card is placed.
                 ph0 = phones[0]
                 ph0.get_by_test_id("hand").wait_for(timeout=60000)
-                expect(ph0.get_by_test_id("couch-view-program")).to_have_attribute("aria-pressed", "true")
-                if ph0.locator(".game-layout").count():
-                    errors.append("hex controller phone shows the board in Program view")
-                ph0.get_by_test_id("couch-view-board").click()
                 ph0.locator(".game-layout").wait_for(timeout=10000)
-                if ph0.get_by_test_id("hand").count():
-                    errors.append("hex controller phone shows the cards in Board view")
-                ph0.wait_for_timeout(3000)
-                ph0.screenshot(path=f"{args.out}/phone-board-view.png")
-                ph0.get_by_test_id("couch-view-program").click()
-                ph0.get_by_test_id("hand").wait_for(timeout=10000)
+                if ph0.get_by_test_id("couch-view-switch").count():
+                    errors.append("controller phone still has the Program | Board switch")
+                if not ph0.locator(".compact-board").count():
+                    errors.append("controller phone is not in the compact board+cards layout")
+                ph0.locator("[data-testid=hand] button.hand-card").first.click()
+                ph0.get_by_test_id("register-1").click()
+                ph0.wait_for_timeout(2500)
+                ph0.evaluate("window.scrollTo(0, 0)")
+                ph0.screenshot(path=f"{args.out}/phone-board-and-cards.png")
+                ph0.get_by_test_id("register-1").click()  # take the card back; submit() refills
             for i, ph in enumerate(phones):
                 submit(ph, names[i])
             # TV replays the turn, then returns to the status board.

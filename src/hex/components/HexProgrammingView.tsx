@@ -32,7 +32,6 @@ import { initialVisual } from './hexVisualState';
 import { ReasonButton } from '../../components/ReasonButton';
 import { useCardDrag } from '../../components/programming/cardDrag';
 import { firstFree, placeCard } from '../../components/programming/placement';
-import { COUCH_BOARD_HINT, CouchViewSwitch, type CouchView } from '../../components/programming/CouchViewSwitch';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -57,7 +56,7 @@ interface HexProgrammingViewProps {
   onSubmit: (program: Program, respawnFacing?: Facing, powerDown?: boolean) => void;
   /** Online timed games: epoch ms this turn auto-fills at. Absent/null = no clock. */
   turnDeadline?: number | null;
-  /** Controller mode (the course is on a TV): board and strip start folded, cards first. */
+  /** Controller mode (#8389, the course is on a TV): board and cards share one phone screen. */
   compactBoard?: boolean;
 }
 
@@ -70,10 +69,6 @@ export function HexProgrammingView({
   turnDeadline,
   compactBoard = false,
 }: HexProgrammingViewProps) {
-  // Controller mode: the phone shows ONE of program / board at a time (#16450).
-  const [couchView, setCouchView] = useState<CouchView>('program');
-  const boardOpen = !compactBoard || couchView === 'board';
-  const programOpen = !compactBoard || couchView === 'program';
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
   const def = racerDef(racer.species);
@@ -183,8 +178,6 @@ export function HexProgrammingView({
         {def ? ` the ${def.name}` : ''} — {title}
       </h2>
       <TurnTimer deadline={turnDeadline ?? null} />
-      {/* Controller mode only: Program | Board, so the board is private on the phone. */}
-      {compactBoard && <CouchViewSwitch view={couchView} onChange={setCouchView} />}
       {def && (
         <p className="racer-traits" data-testid="racer-traits">
           <span className="racer-perk">▲ {def.perk}</span>{' '}
@@ -200,14 +193,12 @@ export function HexProgrammingView({
       onSubmit(NULL_PROGRAM, undefined, stay);
     };
     return (
-      <div className="screen programming-screen">
+      <div className={`screen programming-screen${compactBoard ? ' compact-board' : ''}`}>
         {header(`turn ${game.turn}: resting`)}
-        {boardOpen && (
-          <div className="game-layout">
-            <HexBoardView board={game.board} visual={liveVisual} />
-            <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
-          </div>
-        )}
+        <div className="game-layout">
+          <HexBoardView board={game.board} visual={liveVisual} />
+          <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
+        </div>
         <div className="powered-down-panel" data-testid="powered-down-choice">
           <p className="powered-down-note">
             Your racer is resting — all damage clears as the turn starts, but it can't move, and
@@ -227,137 +218,130 @@ export function HexProgrammingView({
   }
 
   return (
-    <div className="screen programming-screen">
+    <div className={`screen programming-screen${compactBoard ? ' compact-board' : ''}`}>
       {header(`turn ${game.turn}`)}
 
-      {boardOpen && (
-        <div className="game-layout">
-          <HexBoardView board={game.board} visual={liveVisual} ghosts={ghosts} />
-          <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
-        </div>
-      )}
-      {compactBoard && couchView === 'board' && <p className="hint couch-board-hint">{COUCH_BOARD_HINT}</p>}
-      {boardOpen && <HexBoardLegend board={game.board} />}
+      <div className="game-layout">
+        <HexBoardView board={game.board} visual={liveVisual} ghosts={ghosts} />
+        <HexPlayerStrip visual={liveVisual} checkpointTarget={countCheckpoints(game.board)} activeSeat={seat} />
+      </div>
+      <HexBoardLegend board={game.board} />
 
-      {programOpen && (
-        <>
-          {choosingFacing && (
-            <div className="respawn-facing-row" data-testid="respawn-facing">
-              <span className="respawn-facing-label">Back in the race — face:</span>
-              {FACINGS.map((f) => (
-                <button
-                  key={f}
-                  className={respawnFacing === f ? 'selected' : ''}
-                  onClick={() => {
-                    play('click');
-                    setRespawnFacing(f);
-                  }}
-                  title={`face ${FACING_GLYPH[f]}`}
-                  data-testid={`respawn-facing-${f}`}
-                >
-                  {FACING_GLYPH[f]}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {ghosts && boardOpen && (
-            <p className="ghost-caption" data-testid="ghost-caption">
-              Numbered ghosts show where you end each register — course effects included, assumes no
-              pushes from other racers.
-            </p>
-          )}
-
-          <TurnsHelp game="hex" handSize={hand.length} />
-
-          <p className="registers-label" data-testid="registers-label">
-            Your program: one card per register. Registers 1–5 are the five phases of this turn and
-            run in order once everyone submits.
-          </p>
-          <div className="registers" data-testid="registers">
-            {slots.map((slot, i) => {
-              const isLocked = locked(i + 1);
-              const held = isLocked ? racer.lockedRegisters[i] : slot;
-              return (
-                <ReasonButton
-                  key={i}
-                  className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
-                  onClick={() => placeIn(i)}
-                  disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
-                  reasonShown
-                  data-register={i}
-                  data-testid={`register-${i + 1}`}
-                >
-                  <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
-                  {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
-                </ReasonButton>
-              );
-            })}
-          </div>
-
-          <div className="submit-row">
-            <ReasonButton
-              className="primary big submit-program"
-              disabledReason={ready ? null : 'Fill all five registers first.'}
-              onClick={submit}
-              data-testid="submit-program"
-            >
-              {ready ? 'Submit program ✓' : 'Submit program'}
-            </ReasonButton>
-          </div>
-
-          <p className="hint hand-hint">
-            {selected
-              ? 'Tap a register to place it, or tap the card again for the next free one'
-              : ready
-                ? 'All registers set — submit when you are happy'
-                : 'Drag a card onto a register, or tap it twice'}
-          </p>
-          <div className="hand" data-testid="hand">
-            {hand
-              .filter((card) => !placedIds.has(card.id))
-              .map((card) => (
-                <button
-                  key={card.id}
-                  className={`hand-card${selected?.id === card.id ? ' selected' : ''}`}
-                  onClick={() => pick(card)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return;
-                    e.preventDefault();
-                    placeNext(card);
-                  }}
-                  {...dragProps(card.id)}
-                  data-testid={`card-${card.id}`}
-                  data-card-type={card.type}
-                >
-                  <CardFace card={card} />
-                </button>
-              ))}
-          </div>
-
-          <div className="programming-footer">
-            <ReasonButton
-              className="quiet"
-              disabledReason={ready ? 'Every register is already set.' : null}
-              onClick={fillRest}
-              data-testid="fill-rest"
-            >
-              Fill the rest for me
-            </ReasonButton>
+      {choosingFacing && (
+        <div className="respawn-facing-row" data-testid="respawn-facing">
+          <span className="respawn-facing-label">Back in the race — face:</span>
+          {FACINGS.map((f) => (
             <button
-              className={`power-down-toggle${powerDown ? ' selected' : ''}`}
+              key={f}
+              className={respawnFacing === f ? 'selected' : ''}
               onClick={() => {
                 play('click');
-                setPowerDown(!powerDown);
+                setRespawnFacing(f);
               }}
-              title="Rest next turn: your racer sheds ALL damage but can't move or shoot, while the course still acts on it"
-              data-testid="power-down-toggle"
+              title={`face ${FACING_GLYPH[f]}`}
+              data-testid={`respawn-facing-${f}`}
             >
-              ⏻ Rest next turn{powerDown ? ' ✓' : ''}
+              {FACING_GLYPH[f]}
             </button>
-          </div>
-        </>
+          ))}
+        </div>
       )}
+
+      {ghosts && (
+        <p className="ghost-caption" data-testid="ghost-caption">
+          Numbered ghosts show where you end each register — course effects included, assumes no
+          pushes from other racers.
+        </p>
+      )}
+
+      <TurnsHelp game="hex" handSize={hand.length} />
+
+      <p className="registers-label" data-testid="registers-label">
+        Your program: one card per register. Registers 1–5 are the five phases of this turn and
+        run in order once everyone submits.
+      </p>
+      <div className="registers" data-testid="registers">
+        {slots.map((slot, i) => {
+          const isLocked = locked(i + 1);
+          const held = isLocked ? racer.lockedRegisters[i] : slot;
+          return (
+            <ReasonButton
+              key={i}
+              className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
+              onClick={() => placeIn(i)}
+              disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
+              reasonShown
+              data-register={i}
+              data-testid={`register-${i + 1}`}
+            >
+              <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
+              {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
+            </ReasonButton>
+          );
+        })}
+      </div>
+
+      <div className="submit-row">
+        <ReasonButton
+          className="primary big submit-program"
+          disabledReason={ready ? null : 'Fill all five registers first.'}
+          onClick={submit}
+          data-testid="submit-program"
+        >
+          {ready ? 'Submit program ✓' : 'Submit program'}
+        </ReasonButton>
+      </div>
+
+      <p className="hint hand-hint">
+        {selected
+          ? 'Tap a register to place it, or tap the card again for the next free one'
+          : ready
+            ? 'All registers set — submit when you are happy'
+            : 'Drag a card onto a register, or tap it twice'}
+      </p>
+      <div className="hand" data-testid="hand">
+        {hand
+          .filter((card) => !placedIds.has(card.id))
+          .map((card) => (
+            <button
+              key={card.id}
+              className={`hand-card${selected?.id === card.id ? ' selected' : ''}`}
+              onClick={() => pick(card)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                placeNext(card);
+              }}
+              {...dragProps(card.id)}
+              data-testid={`card-${card.id}`}
+              data-card-type={card.type}
+            >
+              <CardFace card={card} />
+            </button>
+          ))}
+      </div>
+
+      <div className="programming-footer">
+        <ReasonButton
+          className="quiet"
+          disabledReason={ready ? 'Every register is already set.' : null}
+          onClick={fillRest}
+          data-testid="fill-rest"
+        >
+          Fill the rest for me
+        </ReasonButton>
+        <button
+          className={`power-down-toggle${powerDown ? ' selected' : ''}`}
+          onClick={() => {
+            play('click');
+            setPowerDown(!powerDown);
+          }}
+          title="Rest next turn: your racer sheds ALL damage but can't move or shoot, while the course still acts on it"
+          data-testid="power-down-toggle"
+        >
+          ⏻ Rest next turn{powerDown ? ' ✓' : ''}
+        </button>
+      </div>
     </div>
   );
 }

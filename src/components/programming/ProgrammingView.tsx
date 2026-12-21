@@ -22,7 +22,6 @@ import { ghostMarks } from '../board/ghosts';
 import { ReasonButton } from '../ReasonButton';
 import { useCardDrag } from './cardDrag';
 import { firstFree, placeCard } from './placement';
-import { COUCH_BOARD_HINT, CouchViewSwitch, type CouchView } from './CouchViewSwitch';
 
 function CardFace({ card, small }: { card: Card; small?: boolean }) {
   return (
@@ -56,7 +55,7 @@ interface ProgrammingViewProps {
   ) => void;
   /** Online timed games: when this turn auto-fills. Absent/null = no countdown. */
   turnDeadline?: number | null;
-  /** Controller mode: board starts collapsed behind a toggle so the cards get the screen. */
+  /** Controller mode (#8389): board and cards share one phone screen; tighter layout, no replay. */
   compactBoard?: boolean;
 }
 
@@ -69,10 +68,6 @@ export function ProgrammingView({
   turnDeadline = null,
   compactBoard = false,
 }: ProgrammingViewProps) {
-  // Controller mode: the phone shows ONE of program / board at a time (#16450).
-  const [couchView, setCouchView] = useState<CouchView>('program');
-  const boardOpen = !compactBoard || couchView === 'board';
-  const programOpen = !compactBoard || couchView === 'program';
   const robot = game.robots[seat];
   const hand = game.hands[robot.player];
   // Powered down this turn: no hand, no registers — the whole turn is the
@@ -176,9 +171,6 @@ export function ProgrammingView({
     );
   };
 
-  // Controller mode only: Program | Board, so the board is private on the phone.
-  const boardToggle = compactBoard && <CouchViewSwitch view={couchView} onChange={setCouchView} />;
-
   // The powered-down turn is a single choice: stay down another turn or wake
   // up. It still submits (same await as any other player) — an all-null
   // program the engine ignores, carrying the stay/wake flag.
@@ -188,18 +180,17 @@ export function ProgrammingView({
       onSubmit(NULL_PROGRAM, undefined, undefined, stay);
     };
     return (
-      <div className="screen programming-screen">
+      <div className={`screen programming-screen${compactBoard ? ' compact-board' : ''}`}>
         <header className="programming-header">
           <h2>
             <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
             {robot.player} — turn {game.turn}: powered down
           </h2>
           <TurnTimer deadline={turnDeadline} />
-          {boardToggle}
         </header>
 
         <div className="game-layout">
-          {boardOpen && <BoardView board={game.board} visual={liveVisual} />}
+          <BoardView board={game.board} visual={liveVisual} />
           <PlayerStrip
             visual={liveVisual}
             checkpointTarget={countCheckpoints(game.board)}
@@ -230,14 +221,13 @@ export function ProgrammingView({
   }
 
   return (
-    <div className={`screen programming-screen${boardOpen && programOpen ? ' split' : ''}`}>
+    <div className={`screen programming-screen split${compactBoard ? ' compact-board' : ''}`}>
       <header className="programming-header">
         <h2>
           <span className="player-swatch" style={{ background: `var(--player-${seat})` }} />
           {robot.player} — turn {game.turn}
         </h2>
         <TurnTimer deadline={turnDeadline} />
-        {boardToggle}
       </header>
 
       {/* Wide landscape screens (12/15 playtest) put the board and the cards
@@ -246,143 +236,134 @@ export function ProgrammingView({
       <div className="programming-body">
       <div className="programming-board-col">
       <div className="game-layout">
-        {boardOpen && (
-          <BoardView
-            board={game.board}
-            visual={liveVisual}
-            ghosts={ghosts}
-          />
-        )}
+        <BoardView board={game.board} visual={liveVisual} ghosts={ghosts} />
         <PlayerStrip
           visual={liveVisual}
           checkpointTarget={countCheckpoints(game.board)}
           activeSeat={seat}
         />
       </div>
-      {compactBoard && couchView === 'board' && <p className="hint couch-board-hint">{COUCH_BOARD_HINT}</p>}
-      {boardOpen && <ClassicBoardLegend board={game.board} />}
+      <ClassicBoardLegend board={game.board} />
       </div>
 
-      {programOpen && (
-        <div className="programming-program-col">
-          {choosingFacing && (
-            <div className="respawn-facing-row" data-testid="respawn-facing">
-              <span className="respawn-facing-label">Back in play — face:</span>
-              {FACING_ARROWS.map(({ dir, glyph }) => (
-                <button
-                  key={dir}
-                  className={respawnFacing === dir ? 'selected' : ''}
-                  onClick={() => {
-                    play('click');
-                    setRespawnFacing(dir);
-                  }}
-                  title={`face ${dir}`}
-                  data-testid={`respawn-facing-${dir}`}
-                >
-                  {glyph}
-                </button>
-              ))}
-            </div>
-          )}
+      <div className="programming-program-col">
+        {choosingFacing && (
+          <div className="respawn-facing-row" data-testid="respawn-facing">
+            <span className="respawn-facing-label">Back in play — face:</span>
+            {FACING_ARROWS.map(({ dir, glyph }) => (
+              <button
+                key={dir}
+                className={respawnFacing === dir ? 'selected' : ''}
+                onClick={() => {
+                  play('click');
+                  setRespawnFacing(dir);
+                }}
+                title={`face ${dir}`}
+                data-testid={`respawn-facing-${dir}`}
+              >
+                {glyph}
+              </button>
+            ))}
+          </div>
+        )}
 
-          {ghosts && (
-            <p className="ghost-caption" data-testid="ghost-caption">
-              Numbered ghosts show where you end each register — board effects included,
-              assumes no pushes from other robots.
-            </p>
-          )}
-
-          <TurnsHelp game="classic" handSize={hand.length} />
-          <TurnOrderHelp />
-
-          <p className="registers-label" data-testid="registers-label">
-            Your program: one card per register. Registers 1–5 are the five phases of this turn and
-            run in order once everyone submits.
+        {ghosts && (
+          <p className="ghost-caption" data-testid="ghost-caption">
+            Numbered ghosts show where you end each register — board effects included,
+            assumes no pushes from other robots.
           </p>
-          <div className="registers" data-testid="registers">
-            {slots.map((slot, i) => {
-              const isLocked = locked(i + 1);
-              const held = isLocked ? robot.lockedRegisters[i] : slot;
-              return (
-                <ReasonButton
-                  key={i}
-                  className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
-                  onClick={() => placeIn(i)}
-                  disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
-                  reasonShown
-                  data-register={i}
-                  data-testid={`register-${i + 1}`}
-                >
-                  <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
-                  {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
-                </ReasonButton>
-              );
-            })}
-          </div>
+        )}
 
-          <div className="submit-row">
-            <ReasonButton
-              className="primary big submit-program"
-              disabledReason={ready ? null : 'Fill all five registers first.'}
-              onClick={submit}
-              data-testid="submit-program"
-            >
-              {ready ? 'Submit program ✓' : 'Submit program'}
-            </ReasonButton>
-          </div>
+        <TurnsHelp game="classic" handSize={hand.length} />
+        <TurnOrderHelp />
 
-          <p className="hint hand-hint">
-            {selected
-              ? 'Tap a register to place it, or tap the card again for the next free one'
-              : ready
-                ? 'All registers set — submit when you are happy'
-                : 'Drag a card onto a register, or tap it twice'}
-          </p>
-          <div className="hand" data-testid="hand">
-            {hand
-              .filter((card) => !placedIds.has(card.id))
-              .map((card) => (
-                <button
-                  key={card.id}
-                  className={`hand-card${selected?.id === card.id ? ' selected' : ''}`}
-                  onClick={() => pick(card)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return;
-                    e.preventDefault();
-                    placeNext(card);
-                  }}
-                  {...dragProps(card.id)}
-                  data-testid={`card-${card.id}`}
-                  data-card-type={card.type}
-                >
-                  <CardFace card={card} />
-                </button>
-              ))}
-          </div>
-
-          <div className="programming-footer">
-            <input
-              className="taunt-input"
-              value={taunt}
-              maxLength={60}
-              placeholder="Say something… (shown in the replay)"
-              onChange={(e) => setTaunt(e.target.value)}
-              data-testid="taunt-input"
-            />
-            <button
-              className={`power-down-toggle${powerDown ? ' selected' : ''}`}
-              onClick={() => {
-                play('click');
-                setPowerDown(!powerDown);
-              }}
-              title="Announce a power-down: next turn your robot repairs ALL damage but sits inert — no moves, no laser — while the board still acts on it"
-              data-testid="power-down-toggle"
-            >
-              ⏻ Power down next turn{powerDown ? ' ✓' : ''}
-            </button>
-          </div>
+        <p className="registers-label" data-testid="registers-label">
+          Your program: one card per register. Registers 1–5 are the five phases of this turn and
+          run in order once everyone submits.
+        </p>
+        <div className="registers" data-testid="registers">
+          {slots.map((slot, i) => {
+            const isLocked = locked(i + 1);
+            const held = isLocked ? robot.lockedRegisters[i] : slot;
+            return (
+              <ReasonButton
+                key={i}
+                className={`register-slot${isLocked ? ' locked' : ''}${held ? ' filled' : ''}`}
+                onClick={() => placeIn(i)}
+                disabledReason={isLocked ? 'Locked by damage: this card stays until you repair' : null}
+                reasonShown
+                data-register={i}
+                data-testid={`register-${i + 1}`}
+              >
+                <span className="register-label">{isLocked ? `🔒 ${i + 1}` : i + 1}</span>
+                {held ? <CardFace card={held} small /> : <span className="register-empty">—</span>}
+              </ReasonButton>
+            );
+          })}
         </div>
-      )}
+
+        <div className="submit-row">
+          <ReasonButton
+            className="primary big submit-program"
+            disabledReason={ready ? null : 'Fill all five registers first.'}
+            onClick={submit}
+            data-testid="submit-program"
+          >
+            {ready ? 'Submit program ✓' : 'Submit program'}
+          </ReasonButton>
+        </div>
+
+        <p className="hint hand-hint">
+          {selected
+            ? 'Tap a register to place it, or tap the card again for the next free one'
+            : ready
+              ? 'All registers set — submit when you are happy'
+              : 'Drag a card onto a register, or tap it twice'}
+        </p>
+        <div className="hand" data-testid="hand">
+          {hand
+            .filter((card) => !placedIds.has(card.id))
+            .map((card) => (
+              <button
+                key={card.id}
+                className={`hand-card${selected?.id === card.id ? ' selected' : ''}`}
+                onClick={() => pick(card)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  placeNext(card);
+                }}
+                {...dragProps(card.id)}
+                data-testid={`card-${card.id}`}
+                data-card-type={card.type}
+              >
+                <CardFace card={card} />
+              </button>
+            ))}
+        </div>
+
+        <div className="programming-footer">
+          <input
+            className="taunt-input"
+            value={taunt}
+            maxLength={60}
+            placeholder="Say something… (shown in the replay)"
+            onChange={(e) => setTaunt(e.target.value)}
+            data-testid="taunt-input"
+          />
+          <button
+            className={`power-down-toggle${powerDown ? ' selected' : ''}`}
+            onClick={() => {
+              play('click');
+              setPowerDown(!powerDown);
+            }}
+            title="Announce a power-down: next turn your robot repairs ALL damage but sits inert — no moves, no laser — while the board still acts on it"
+            data-testid="power-down-toggle"
+          >
+            ⏻ Power down next turn{powerDown ? ' ✓' : ''}
+          </button>
+        </div>
+      </div>
       </div>
     </div>
   );
