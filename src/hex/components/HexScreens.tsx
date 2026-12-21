@@ -39,8 +39,10 @@ export function HexSetup({
   board: HexBoardDef;
   /** The course choice, shown above the seats; the parent owns which board. */
   coursePicker?: ReactNode;
-  onStart: (names: string[], species: RacerId[]) => void;
+  onStart: (names: string[], species: RacerId[], hardMode: boolean) => void;
 }) {
+  /** Hard mode (#8402): no ghost move preview. */
+  const [hardMode, setHardMode] = useState(false);
   const [allSeats, setSeats] = useState<Seat[]>([
     { name: '', racer: null },
     { name: '', racer: null },
@@ -148,6 +150,19 @@ export function HexSetup({
         onPick={pick}
       />
 
+      <label
+        className="host-no-seat"
+        title="Old-school play: nobody sees the numbered ghosts showing where their program ends up."
+      >
+        <input
+          type="checkbox"
+          checked={hardMode}
+          onChange={(e) => setHardMode(e.target.checked)}
+          data-testid="hard-mode"
+        />
+        🎯 Hard mode: no ghost preview
+      </label>
+
       <div className="hex-setup-actions">
         <ReasonButton
           disabledReason={allPicked ? 'Everyone already has a racer.' : null}
@@ -159,7 +174,7 @@ export function HexSetup({
         <ReasonButton
           className="primary big"
           disabledReason={startReason}
-          onClick={() => onStart(trimmed, seats.map((s) => s.racer!))}
+          onClick={() => onStart(trimmed, seats.map((s) => s.racer!), hardMode)}
           data-testid="start-game"
         >
           Start race

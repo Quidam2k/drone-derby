@@ -36,6 +36,8 @@ interface Persisted {
   pendingFacings: Record<PlayerId, Facing>;
   /** Players announcing a power-down (or staying down), applied at turn end. */
   pendingPowerDown: PlayerId[];
+  /** Hard mode (#8402): no ghost move preview. Absent (older saves) = off. */
+  hardMode?: boolean;
 }
 
 interface LastTurn {
@@ -50,7 +52,7 @@ interface HexGameStore extends Persisted {
   turnError: string | null;
 
   /** `species[i]` is seat i's racer — one of each per game. */
-  startGame: (playerNames: string[], species: RacerId[], board?: HexBoardDef) => void;
+  startGame: (playerNames: string[], species: RacerId[], board?: HexBoardDef, hardMode?: boolean) => void;
   beginProgramming: () => void;
   submitProgram: (program: Program, respawnFacing?: Facing, powerDown?: boolean) => void;
   finishReplay: () => void;
@@ -87,6 +89,7 @@ function save(s: Persisted): void {
       pendingPrograms: s.pendingPrograms,
       pendingFacings: s.pendingFacings,
       pendingPowerDown: s.pendingPowerDown,
+      ...(s.hardMode ? { hardMode: true } : {}),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
   } catch {
@@ -126,10 +129,10 @@ export const useHexGameStore = create<HexGameStore>((set, get) => ({
   lastTurn: null,
   turnError: null,
 
-  startGame: (playerNames, species, board) => {
+  startGame: (playerNames, species, board, hardMode = false) => {
     const seed = Date.now() % 1_000_000_000;
     const game = createGame(board ?? FIRST_MEADOW, playerNames, seed, species);
-    set({ ...FRESH, game, initialSeed: seed, screen: 'handoff', lastTurn: null, turnError: null });
+    set({ ...FRESH, game, initialSeed: seed, screen: 'handoff', lastTurn: null, turnError: null, hardMode });
     logFlowEvent('hex-hotseat-game-started', {
       boardName: game.board.name,
       playerCount: game.racers.length,

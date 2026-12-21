@@ -86,7 +86,7 @@ export function HexHotSeat() {
               extra={[...(draft ? [{ key: 'draft', board: draft, badge: 'draft' }] : []), ...saved]}
             />
           }
-          onStart={(names, species) => store.startGame(names, species, board)}
+          onStart={(names, species, hardMode) => store.startGame(names, species, board, hardMode)}
         />
       </>
     );
@@ -109,6 +109,7 @@ export function HexHotSeat() {
           game={game}
           seat={currentSeat}
           onSubmit={store.submitProgram}
+          noGhosts={store.hardMode === true}
         />
       );
     case 'replay':
