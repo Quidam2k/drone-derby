@@ -93,6 +93,9 @@ const LENS_ALONG = BARREL_ALONG + 0.19;
  * board laser's beam starts. `buildBoard` places the modelled `laser_lens` here
  * and scene.ts starts the beam here, so the beam cannot drift off the muzzle.
  */
+/** How far from a gear's centre its direction chevrons sit: the tile's corners (#8393). */
+const GEAR_ARROW_RADIUS = 0.44;
+
 export function laserMuzzle(l: { pos: Position; facing: Direction }): THREE.Vector3 {
   return new THREE.Vector3(l.pos.x + 0.5, LASER_Y, l.pos.y + 0.5).addScaledVector(
     DIR_VEC[l.facing],
@@ -592,15 +595,21 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
             color: tint,
           });
         }
-        // Three tangential chevrons round the rim: a pinwheel that reads as the
-        // way this gear turns from any camera angle (12/15 playtest: the two
-        // small chevrons were not enough). yaw = quarter-turn(cw/ccw) - t.
-        for (let k = 0; k < 3; k++) {
-          const t = (k * Math.PI * 2) / 3 + Math.PI / 2;
+        // Four tangential chevrons in the tile's corners, outside the robot's
+        // footprint (#8393: the old ring sat under a robot standing on the gear
+        // and the turn direction vanished). A pinwheel that reads as the way
+        // this gear turns from any camera angle. A chevron points north (-Z) at yaw 0, so
+        // the clockwise tangent at angle t is yaw PI - t and the counter-clockwise one is -t.
+        for (let k = 0; k < 4; k++) {
+          const t = Math.PI / 4 + (k * Math.PI) / 2;
           gearArrows.add({
-            pos: new THREE.Vector3(x + 0.5 + 0.25 * Math.cos(t), 0.12, y + 0.5 + 0.25 * Math.sin(t)),
-            yaw: (def.cw ? Math.PI / 2 : -Math.PI / 2) - t,
-            scale: 0.85,
+            pos: new THREE.Vector3(
+              x + 0.5 + GEAR_ARROW_RADIUS * Math.cos(t),
+              0.12,
+              y + 0.5 + GEAR_ARROW_RADIUS * Math.sin(t),
+            ),
+            yaw: def.cw ? Math.PI - t : -t,
+            scale: 0.8,
           });
         }
         break;

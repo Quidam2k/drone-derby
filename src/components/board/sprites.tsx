@@ -575,6 +575,30 @@ function gearPoints(cx: number, cy: number, rOuter: number, rInner: number, teet
 
 const GEAR_OUTLINE = gearPoints(26, 26, 23, 17, 8);
 
+/**
+ * #8393: the turn direction also rides in the tile's four corners, outside the
+ * gear's teeth and clear of a robot standing on it (the centre arrow below is
+ * under the robot's art). One clockwise arc + arrowhead per corner, in the
+ * gear's own (clockwise) drawing frame; the CCW gear mirrors the whole group.
+ */
+const RIM_R = 27;
+const RIM_ARROWS = [45, 135, 225, 315].map((deg) => {
+  const th = (deg * Math.PI) / 180;
+  const at = (a: number, r: number): [number, number] => [26 + r * Math.sin(a), 26 - r * Math.cos(a)];
+  const [ax, ay] = at(th - 0.26, RIM_R);
+  const [bx, by] = at(th + 0.0, RIM_R);
+  // Arrowhead at the clockwise end: tip ahead of b along the tangent.
+  const t: [number, number] = [Math.cos(th), Math.sin(th)];
+  const n: [number, number] = [-t[1], t[0]];
+  const tip: [number, number] = [bx + 5.5 * t[0], by + 5.5 * t[1]];
+  const l: [number, number] = [bx + 4.2 * n[0], by + 4.2 * n[1]];
+  const r: [number, number] = [bx - 3.2 * n[0], by - 3.2 * n[1]];
+  return {
+    arc: `M ${ax.toFixed(2)} ${ay.toFixed(2)} A ${RIM_R} ${RIM_R} 0 0 1 ${bx.toFixed(2)} ${by.toFixed(2)}`,
+    head: `${tip[0].toFixed(2)},${tip[1].toFixed(2)} ${l[0].toFixed(2)},${l[1].toFixed(2)} ${r[0].toFixed(2)},${r[1].toFixed(2)}`,
+  };
+});
+
 export function GearSprite({ cw }: { cw: boolean }) {
   return (
     <svg className="sprite" viewBox="0 0 52 52" aria-hidden="true">
@@ -607,6 +631,14 @@ export function GearSprite({ cw }: { cw: boolean }) {
           strokeLinecap="round"
         />
         <polygon points="14.5,17 10,26.5 19,26.5" fill="#f6f7fb" />
+        {RIM_ARROWS.map((a, i) => (
+          <g key={i} data-testid="gear-rim-arrow">
+            <path d={a.arc} fill="none" stroke="rgba(20, 16, 40, 0.8)" strokeWidth="5.5" strokeLinecap="round" />
+            <polygon points={a.head} fill="rgba(20, 16, 40, 0.8)" stroke="rgba(20, 16, 40, 0.8)" strokeWidth="2" strokeLinejoin="round" />
+            <path d={a.arc} fill="none" stroke="#f6f7fb" strokeWidth="3" strokeLinecap="round" />
+            <polygon points={a.head} fill="#f6f7fb" />
+          </g>
+        ))}
       </g>
     </svg>
   );
