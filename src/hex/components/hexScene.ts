@@ -39,7 +39,8 @@ import {
 import { easeTau, lookaheadWindow, shouldReplace } from '../../components/board3d/directorMath';
 import { ROBOT_RADIUS, TV_FRAME_LIFT } from '../../components/board3d/camera';
 import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
-import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, step } from '../engine';
+import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, sameHex, step } from '../engine';
+import { stackIndex } from '../../components/replay/stacking';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
 import {
   DANGER_COLOR,
@@ -1256,6 +1257,8 @@ export async function createHexScene(
       place(rig, r.pos, r.facing);
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
+      rig.setVirtual(r.virtual === true);
+      rig.setStack(stackIndex(next.visual.racers, seat, (a, b) => sameHex(a.pos, b.pos)));
       rig.setStill(isStill);
     });
     updateGhosts(next, isStill);

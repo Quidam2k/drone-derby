@@ -7,6 +7,9 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position, TileDef } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
+import { samePos } from '../../engine'; // #8405
+import { STACK_SHIFT, stackIndex } from '../replay/stacking'; // #8405
+import { VIRTUAL_TIP } from '../help/pieces'; // #8405
 import { ghostCoversRobot, type GhostMark } from './ghosts';
 import { Tile, type WallSeg } from './Tile';
 import { RobotSprite } from './sprites';
@@ -37,6 +40,13 @@ function useSmoothAngles(robots: RobotVisual[]): Record<PlayerId, number> {
 
 function cellPx(n: number): string {
   return `calc(var(--tile) * ${n})`;
+}
+
+/** Where a robot sits; nudged aside when it shares its square (#8405). */
+function robotTransform(robots: RobotVisual[], seat: number): string {
+  const { pos } = robots[seat];
+  const shift = STACK_SHIFT * stackIndex(robots, seat, (a, b) => samePos(a.pos, b.pos));
+  return `translate(${cellPx(pos.x + shift)}, ${cellPx(pos.y - shift)})`;
 }
 
 /**
@@ -230,7 +240,9 @@ export function Board({ board, visual, currentEvent, bubbles, ghosts }: BoardPro
                   data-testid={`robot-${r.player}`}
                   data-x={r.pos.x}
                   data-y={r.pos.y}
-                  style={{ transform: `translate(${cellPx(r.pos.x)}, ${cellPx(r.pos.y)})` }}
+                  data-virtual={r.virtual || undefined}
+                  title={r.virtual ? VIRTUAL_TIP : undefined}
+                  style={{ transform: robotTransform(visual.robots, seat) }} // #8405
                 >
                   <div className="robot-body" style={robotBodyStyle(angles[r.player])}>
                     <span className="robot-headlight" aria-hidden="true" />

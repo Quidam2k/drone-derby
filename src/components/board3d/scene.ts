@@ -15,6 +15,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { detectQuality, QUALITY } from './quality';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
+import { samePos } from '../../engine'; // #8405
+import { stackIndex } from '../replay/stacking'; // #8405
 import { logFlowEvent } from '../../services/telemetry';
 import {
   getFocusPlayer,
@@ -1134,6 +1136,8 @@ export async function createBoardScene(
       rig.setTarget(r.pos, r.facing);
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
+      rig.setVirtual(r.virtual === true); // #8405
+      rig.setStack(stackIndex(next.visual.robots, seat, (a, b) => samePos(a.pos, b.pos))); // #8405
       rig.setBeamCovered(ghostCoversRobot(next.ghosts, seat, r.pos));
       // Treads, gait, wheels and the hover bob, or their rest poses.
       rig.setStill(still);

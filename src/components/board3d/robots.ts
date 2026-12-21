@@ -46,6 +46,7 @@ import {
   treadOffset,
   wheelSpin,
 } from './robotAnim';
+import { STACK_SHIFT } from '../replay/stacking';
 
 export const SEATS = 6;
 
@@ -276,6 +277,8 @@ const BEAM_NOSE = 0.34;
 const BEAM_GAP = 0.02;
 /** A preview ghost's beam strength relative to a live robot's. */
 const GHOST_BEAM_OPACITY = 0.6;
+/** A virtual robot (#8405) is drawn see-through until it materialises. */
+const VIRTUAL_OPACITY = 0.45;
 let beamTexture: THREE.Texture | null | undefined;
 function headlightTexture(): THREE.Texture | null {
   if (beamTexture !== undefined) return beamTexture;
@@ -416,6 +419,10 @@ export class RobotRig {
   private wantVisible = true;
   /** Powered down: lamps and thrusters off — the chassis reads as dead metal. */
   private poweredDown = false;
+  /** Virtual (#8405): drawn see-through; other robots pass through it. */
+  private virtual = false;
+  /** Robots already on this square before it (#8405): nudged aside per step. */
+  private stackShift = 0;
   /** Last non-zero step of `wanted`, for breaking edge-fall corner ties. */
   private travelX = 0;
   private travelZ = 0;
@@ -649,6 +656,21 @@ export class RobotRig {
     for (const e of this.emissives) {
       e.material.emissiveIntensity = down ? 0 : e.intensity;
     }
+  }
+
+  /** See-through while virtual (#8405). A death fade multiplies with it. */
+  setVirtual(virtual: boolean): void {
+    if (virtual === this.virtual) return;
+    this.virtual = virtual;
+    if (!this.death) this.setOpacity(1);
+  }
+
+  /**
+   * Nudge aside when other robots share its square (#8405): `k` is how many
+   * were drawn there before it, from stackIndex.
+   */
+  setStack(k: number): void {
+    this.stackShift = k * STACK_SHIFT;
   }
 
   /** Rock back off the wall it just hit. `dir` is the direction it tried to go. */
@@ -964,15 +986,19 @@ export class RobotRig {
 
   /** Fade the whole chassis. `transparent` toggles do not recompile a shader. */
   private setOpacity(o: number): void {
-    const solid = o >= 1;
+    const k = this.virtual ? o * VIRTUAL_OPACITY : o;
+    const solid = k >= 1;
     for (const f of this.fades) {
       f.material.transparent = solid ? f.transparent : true;
-      f.material.opacity = solid ? f.opacity : f.opacity * o;
+      f.material.opacity = solid ? f.opacity : f.opacity * k;
     }
   }
 
   private applyTransform(): void {
     this.object.position.copy(this.pos);
+    // Diagonal, so it reads the same on the square and the hex board.
+    this.object.position.x += this.stackShift;
+    this.object.position.z -= this.stackShift;
     if (this.dropT >= 0) {
       // Accelerating downward: still at the top, fastest at touchdown.
       const u = clamp01(this.dropT / DROP_SECONDS);

@@ -45,7 +45,7 @@ export const PIECE_TIP: Record<PieceKey, string> = {
     'Flag: end a register ON the next flag, in number order, to claim it — passing over it mid-move does not count. Any flag you stop on becomes your respawn point.',
   wrench: 'Wrench (not a flag): end the turn here to repair 1 damage. It also becomes your respawn point, but it is not one of the flags you race to.',
   spawn: 'Start square: where you begin, and your respawn point until you stop on a flag or wrench.',
-  conveyor: 'Belt: carries you 1 space every register, after the cards. Curved belts turn you.',
+  conveyor: 'Belt: carries you 1 space every register, after the cards. Carried onto a belt that turns — a curve, or one joining from the side — you turn with it.',
   express: 'Express belt: the fast belt, carries you 2 spaces every register (a plain belt carries 1).',
   gear: 'Gear: turns you on the spot every register, after the belts.',
   pit: 'Pit: fall in — walking, pushed or carried — and you lose a life.',
@@ -67,6 +67,13 @@ export const PIECE_TIP: Record<PieceKey, string> = {
   wall: 'Wall: blocks moves, pushes, belts and lasers.',
   oneWay: 'One-way wall: blocks crossing in one direction only.',
 };
+
+/**
+ * A virtual robot (#8405): respawned onto a square another robot holds. Shown
+ * on its sprite in both games.
+ */
+export const VIRTUAL_TIP =
+  'Virtual: came back on a shared start square. Other robots pass through it — no pushing, blocking or shooting — until it starts a turn alone.';
 
 /** The short name, i.e. the tip up to its colon. */
 export function pieceName(key: PieceKey): string {

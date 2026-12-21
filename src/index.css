@@ -625,6 +625,15 @@ select:focus {
   filter: grayscale(0.8) brightness(0.8);
 }
 
+/* Virtual (#8405): came back on a shared start square — see-through, with a
+   dashed ring, until it starts a turn alone. */
+.robot[data-virtual] .robot-body {
+  opacity: 0.5;
+  outline: 2px dashed rgba(255, 255, 255, 0.75);
+  outline-offset: -3px;
+  border-radius: 50%;
+}
+
 /* Programming-preview ghosts: one per programmed register, same sprite,
    translucent, drawn over the live robots. The badge stays opaque so the
    register number reads at a glance. Inherits .robot's transform transition,

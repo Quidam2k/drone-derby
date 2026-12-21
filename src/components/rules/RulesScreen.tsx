@@ -186,7 +186,8 @@ export function RulesScreen() {
         <div className="rules-legend">
           <LegendRow sprite={<ConveyorSprite dir="N" express={false} />} name="Conveyor belt" tileClass="rules-tile-conveyor">
             carries a robot standing on it 1 space when the floor moves. Belts never push — if the
-            destination is occupied, you stay put.
+            destination is occupied, you stay put. {/* #8404, shipped with #8405 */}Carried onto a belt that turns — a curve, or a
+            belt joining from the side — you turn with it.
           </LegendRow>
           <LegendRow sprite={<ConveyorSprite dir="N" express />} name="Express belt" tileClass="rules-tile-conveyor">
             pulses twice — carries you 2 spaces per register. Great for travel, terrible when it's
@@ -306,6 +307,14 @@ export function RulesScreen() {
           checkpoint (or its spawn dock) — with 2 damage as a souvenir. You pick which way it
           faces while programming your next turn. Out of lives, out of the game; if everyone else
           is eliminated, the last robot standing wins.
+        </p>
+        {/* #8405: virtual robots */}
+        <p>
+          If another robot is already on that square (or two come back to it together), the
+          newcomer returns <strong>virtual</strong>: see-through, with a dashed ring. Other robots
+          pass straight through it — no pushing, blocking or shooting either way — but belts,
+          gears, pits, flags and board lasers still count. It turns solid at the start of the
+          first turn it begins alone on its square.
         </p>
       </section>
 

@@ -3,12 +3,13 @@
 // when its scene throws — and it is what the headless checks read, so every
 // racer carries its hex and facing as data attributes.
 
-import { phaseText, registersBadge, tileTitle } from '../../components/help/pieces';
+import { phaseText, registersBadge, tileTitle, VIRTUAL_TIP } from '../../components/help/pieces';
+import { STACK_SHIFT, stackIndex } from '../../components/replay/stacking';
 import { hexPhasePieces, isArmed, liveRegister, type PhaseKind } from '../../components/board/phaseTimed';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { registerCellLocator } from '../../components/board/cellLocator';
 import { nearestHex } from './hexLayout';
-import { parseKey } from '../engine';
+import { parseKey, sameHex } from '../engine';
 import type { Facing } from '../engine';
 import type { Hex } from '../engine';
 import {
@@ -282,7 +283,10 @@ export function HexBoardSvg({
 
       {visual.racers.map((r, seat) => {
         if (!r.visible) return null;
-        const c = at(r.pos);
+        // Nudged aside when it shares its hex with a virtual racer (#8405).
+        const shift = STACK_SHIFT * PX * stackIndex(visual.racers, seat, (a, b) => sameHex(a.pos, b.pos));
+        const c0 = at(r.pos);
+        const c = { x: c0.x + shift, y: c0.y - shift };
         return (
           <g
             key={r.player}
@@ -291,10 +295,17 @@ export function HexBoardSvg({
             data-q={r.pos.q}
             data-r={r.pos.r}
             data-facing={r.facing}
-            opacity={r.poweredDown ? 0.55 : 1}
+            data-virtual={r.virtual || undefined}
+            opacity={r.poweredDown ? 0.55 : r.virtual ? 0.5 : 1}
             style={{ transition: 'transform 0.32s ease', transform: `translate(${c.x}px, ${c.y}px) rotate(${facingDegrees(r.facing)}deg)` }}
           >
             <Token seat={seat} initial={racerInitial(r.species)} spin={facingDegrees(r.facing)} />
+            {r.virtual && (
+              <>
+                <title>{VIRTUAL_TIP}</title>
+                <circle r={PX * 0.42} fill="none" stroke="#fff" strokeWidth={2} strokeDasharray="4 3" />
+              </>
+            )}
           </g>
         );
       })}
