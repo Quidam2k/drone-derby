@@ -1404,6 +1404,7 @@ button.quiet {
   justify-content: center;
 }
 
+/* One cached SVG <img> per board (BoardThumb, #8406). */
 .board-thumb {
   border-width: 1px;
   border-radius: 3px;

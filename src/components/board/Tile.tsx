@@ -53,7 +53,8 @@ interface TileProps {
   joined?: string;
 }
 
-function tileContent(def: TileDef, joined = '') {
+/** A tile kind's sprite (null for floor); also composed into cached thumbnails (thumbSvg.tsx, #8406). */
+export function tileContent(def: TileDef, joined = '') {
   if (joined && ((def.kind === 'pit' && def.style !== 'drain') || def.kind === 'oil'))
     return <PoolSprite kind={def.kind} joined={joined} />;
   switch (def.kind) {

@@ -43,7 +43,11 @@ Run `npm run typecheck` and `npm test` before committing.
   transparent hit layer and finds cells with `document.elementFromPoint` +
   `data-x`/`data-y`; that cannot work over a tilted 3D canvas, and
   raycasting would be a rewrite of the authoring tool for zero player
-  benefit. `BoardThumb` stays DOM/SVG too. Both are permanent.
+  benefit. `BoardThumb` stays DOM/SVG too. Both are permanent. Since #8406
+  a thumbnail is ONE cached SVG `<img>` per board, composed from the same
+  tile sprites (`board/thumbSvg.tsx`), never per-tile DOM: the lobby's 31
+  live thumbnails were 34k elements and lagged every click and keystroke on
+  a laptop (`scripts/e2e/lobby_perf.py` measures it).
 - **The player-facing board is WebGL by default** (Phase 3D-1 onward,
   `src/components/board3d/`; the default since the 3D-7 cutover). Mesh
   animation — rolling treads, a hexapod walk cycle, spinning wheels — is not

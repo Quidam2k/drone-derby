@@ -1,11 +1,12 @@
-// Miniature live board render for pickers and lobbies: the real Tile
-// renderer at a tiny fixed --tile, so thumbnails inherit sprites (and any
-// future art) for free. Decorative only — no robots, no interaction.
+// Miniature board for pickers and lobbies: the real tile sprites composed
+// into ONE cached SVG image per board (thumbSvg.tsx), so a thumbnail is a
+// single <img>, not ~1,000 DOM nodes. The lobby's 31 live thumbnails were
+// 34k elements and made a laptop lag on every click and keystroke (#8406).
+// Decorative only: no robots, no interaction.
 
-import type { CSSProperties } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { BoardDef } from '../../engine';
-import { boardCellMaps } from './Board';
-import { Tile } from './Tile';
+import { boardThumbUrl, cachedThumbUrl } from './thumbSvg';
 
 interface BoardThumbProps {
   board: BoardDef;
@@ -14,37 +15,41 @@ interface BoardThumbProps {
   maxPx?: number;
 }
 
-export function BoardThumb({ board, tilePx = 8, maxPx = 160 }: BoardThumbProps) {
-  const { wallsByCell, emittersByCell, pushersByCell, crushersByCell, flamersByCell, flagsByCell } =
-    boardCellMaps(board);
-  return (
-    <div
-      className="board board-thumb"
-      aria-hidden
-      style={
-        {
-          gridTemplateColumns: `repeat(${board.width}, var(--tile))`,
-          '--tile': `min(${tilePx}px, calc(${maxPx}px / ${board.width}), calc(${maxPx}px / ${board.height}))`,
-        } as CSSProperties
-      }
-    >
-      {board.tiles.map((row, y) =>
-        row.map((def, x) => (
-          <Tile
-            key={`${x},${y}`}
-            def={def}
-            walls={wallsByCell.get(`${x},${y}`) ?? []}
-            emitterFacings={emittersByCell.get(`${x},${y}`) ?? []}
-            pushers={pushersByCell.get(`${x},${y}`)}
-            crushers={crushersByCell.get(`${x},${y}`)}
-            flamers={flamersByCell.get(`${x},${y}`)}
-            flag={flagsByCell.get(`${x},${y}`)}
-          />
-        )),
-      )}
-    </div>
-  );
+/** Thumbnail size in px: tilePx per tile, shrunk to fit maxPx on both axes. */
+export function thumbSize(board: BoardDef, tilePx = 8, maxPx = 160): { width: number; height: number } {
+  const tile = Math.min(tilePx, maxPx / board.width, maxPx / board.height);
+  return { width: Math.round(tile * board.width), height: Math.round(tile * board.height) };
 }
+
+export const BoardThumb = memo(function BoardThumb({ board, tilePx = 8, maxPx = 160 }: BoardThumbProps) {
+  const { width, height } = thumbSize(board, tilePx, maxPx);
+  const url = cachedThumbUrl(board);
+  const [, setBuilt] = useState(0);
+  // Build each uncached image in its own task, so a picker full of boards
+  // fills in over a moment instead of freezing the screen on first open.
+  useEffect(() => {
+    if (cachedThumbUrl(board)) return;
+    const id = setTimeout(() => {
+      boardThumbUrl(board);
+      setBuilt((n) => n + 1);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [board]);
+  if (!url) return <span className="board-thumb" style={{ width, height }} aria-hidden />;
+  return (
+    <img
+      className="board-thumb"
+      src={url}
+      width={width}
+      height={height}
+      alt=""
+      aria-hidden
+      draggable={false}
+      loading="lazy"
+      decoding="async"
+    />
+  );
+});
 
 export interface BoardOption {
   value: string;
