@@ -31,7 +31,7 @@ import { TimerPicker, timerLabel, TurnTimer } from './TurnTimer';
 import { HexOnlineGame } from '../../hex/components/online/HexOnlineGame';
 import { ReasonButton } from '../ReasonButton';
 import { PlayAgainButton } from './PlayAgain';
-import { ChangeBoard, LateJoinNotice, SeatAction, SeatMoved } from './LobbyTools';
+import { ChangeBoard, HardModeToggle, LateJoinNotice, SeatAction, SeatMoved } from './LobbyTools';
 import { programmingKey } from '../../online/seats';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
@@ -197,6 +197,7 @@ function ClassicGame({ g, gameId }: { g: GameView | null | undefined; gameId: Id
         onSubmit={submit}
         turnDeadline={g.turnDeadline}
         compactBoard={controller}
+        noGhosts={g.hardMode}
       />
     </>
   );
@@ -273,6 +274,7 @@ function GameLobby({ g }: { g: GameView }) {
             : 'Untimed turns'}
         </p>
       )}
+      <HardModeToggle g={g} />
       {g.hostOnly ? <SeatlessHostBox g={g} /> : <ControllerToggle gameId={g.gameId} />}
 
       {g.isHost ? (

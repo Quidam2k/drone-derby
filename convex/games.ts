@@ -505,6 +505,8 @@ export const createGame = mutation({
      * does. Absent/true = the creator takes seat 0, as always.
      */
     hostPlays: v.optional(v.boolean()),
+    /** Hard mode (#8402): no ghost move preview for anyone. */
+    hardMode: v.optional(v.boolean()),
     client: clientStampValidator,
   },
   handler: async (ctx, args) => {
@@ -526,6 +528,7 @@ export const createGame = mutation({
       ...(hexGame ? { gameKind: 'hex' as const } : {}),
       ...(chosen.board !== undefined ? { board: chosen.board } : {}),
       ...(clampTurnTimer(args.turnTimerMs) ? { turnTimerMs: clampTurnTimer(args.turnTimerMs) } : {}),
+      ...(args.hardMode ? { hardMode: true } : {}),
     });
     if (hostPlays) {
       await ctx.db.insert('players', { gameId, userId, name, seat: 0, lastSeenTurn: 0 });
@@ -536,6 +539,7 @@ export const createGame = mutation({
       {
         boardName,
         ...(hostPlays ? {} : { hostPlays: false }),
+        ...(args.hardMode ? { hardMode: true } : {}),
         ...(hexGame ? { gameKind: 'hex' } : {}),
         ...(hexGame && args.boardId ? { savedCourse: true } : {}),
         ...(args.builtin ? { builtin: args.builtin } : {}),
@@ -843,6 +847,20 @@ export const seatMoved = query({
     if (!game || game.status !== 'active') return null;
     const seat = (await gamePlayers(ctx, game._id)).find((p) => p.movedFrom === userId);
     return seat ? { name: seat.name, seat: seat.seat, inviteCode: game.inviteCode } : null;
+  },
+});
+
+/** Hard mode on or off (#8402): host only, before the start, like the turn timer. */
+export const setHardMode = mutation({
+  args: { gameId: v.id('games'), hardMode: v.boolean(), client: clientStampValidator },
+  handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
+    const game = await ctx.db.get(args.gameId);
+    if (!game) throw new Error('Game not found');
+    if (game.createdBy !== userId) throw new Error('Only the host can change hard mode');
+    if (game.status !== 'lobby') throw new Error('Hard mode can only change before the game starts');
+    await ctx.db.patch(game._id, { hardMode: args.hardMode || undefined });
+    await logFlow(ctx, 'hard-mode-set', { hardMode: args.hardMode }, game._id, args.client);
   },
 });
 
@@ -1271,6 +1289,8 @@ export const game = query({
       nextGameId: game.nextGameId ?? null,
       /** Who joined after the start, turn 1 dealt again for them (#8400). */
       lateJoiners: game.lateJoiners ?? [],
+      /** Hard mode (#8402): the programming screens show no ghost preview. */
+      hardMode: game.hardMode === true,
       state: state ? sanitizeState(state, me?.name ?? null) : null,
     };
   },

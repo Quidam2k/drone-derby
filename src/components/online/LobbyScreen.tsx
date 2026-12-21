@@ -74,6 +74,8 @@ function LobbyInner() {
   const [turnTimerMs, setTurnTimerMs] = useState<number | null>(null);
   /** Run the game without a seat (#8387): every seat goes to joiners. */
   const [hostOnly, setHostOnly] = useState(false);
+  /** Hard mode (#8402): no ghost move preview in this game. */
+  const [hardMode, setHardMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [muted, setMutedLocal] = useState(() => isMuted());
@@ -91,6 +93,7 @@ function LobbyInner() {
       ...(gameKind === 'hex' ? { gameKind: 'hex' as const } : {}),
       ...(turnTimerMs ? { turnTimerMs } : {}),
       ...(hostOnly ? { hostPlays: false } : {}),
+      ...(hardMode ? { hardMode: true } : {}),
       client: clientStamp(),
     })
       .then(({ gameId }) => navigate(`#/game/${gameId}`))
@@ -169,6 +172,18 @@ function LobbyInner() {
                 data-testid="host-no-seat"
               />
               📺 I’m just running this (no seat)
+            </label>
+            <label
+              className="host-no-seat"
+              title="Old-school play: nobody sees the numbered ghosts showing where their program ends up."
+            >
+              <input
+                type="checkbox"
+                checked={hardMode}
+                onChange={(e) => setHardMode(e.target.checked)}
+                data-testid="hard-mode"
+              />
+              🎯 Hard mode: no ghost preview
             </label>
           </div>
           <div className="lobby-create-board">{choice.picker}</div>

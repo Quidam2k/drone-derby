@@ -54,6 +54,8 @@ export default defineSchema({
      * was dealt again for each. Phones say so while turn 1 is on.
      */
     lateJoiners: v.optional(v.array(v.string())),
+    /** Hard mode (#8402): no ghost move preview for anyone. Absent = ghosts on. */
+    hardMode: v.optional(v.boolean()),
   })
     .index('by_inviteCode', ['inviteCode'])
     // myGames lists games a host runs without a seat (#8387).

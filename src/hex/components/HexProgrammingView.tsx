@@ -58,6 +58,8 @@ interface HexProgrammingViewProps {
   turnDeadline?: number | null;
   /** Controller mode (#8389, the course is on a TV): board and cards share one phone screen. */
   compactBoard?: boolean;
+  /** Hard mode (#8402): no ghost preview, as on the tabletop. */
+  noGhosts?: boolean;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
@@ -68,6 +70,7 @@ export function HexProgrammingView({
   onSubmit,
   turnDeadline,
   compactBoard = false,
+  noGhosts = false,
 }: HexProgrammingViewProps) {
   const racer = game.racers[seat];
   const hand = game.hands[racer.player];
@@ -104,10 +107,13 @@ export function HexProgrammingView({
   // Ghost preview: one numbered ghost per programmed register, at that
   // register's end pose — a solo engine run, so other racers are excluded.
   const ghosts = useMemo(() => {
+    // Hard mode (#8402) drops only the ghosts and their route; the respawn
+    // facing preview above (liveVisual) stays.
+    if (noGhosts) return undefined;
     const poses = previewPoses(game, racer.player, slots, choosingFacing ? respawnFacing : undefined);
     if (poses.length === 0) return undefined;
     return { marks: ghostMarks(poses), seat, trail: [racer.pos, ...poses.map((p) => p.pos)] };
-  }, [game, racer.player, racer.pos, slots, choosingFacing, respawnFacing, seat]);
+  }, [game, racer.player, racer.pos, slots, choosingFacing, respawnFacing, seat, noGhosts]);
 
   const placedIds = new Set(slots.filter((c): c is Card => c !== null).map((c) => c.id));
   const locked = (r: number) => isLocked(racer, r);
@@ -247,6 +253,11 @@ export function HexProgrammingView({
         </div>
       )}
 
+      {noGhosts && (
+        <p className="ghost-caption" data-testid="hard-mode-caption">
+          Hard mode: no ghost preview. Work out your moves the old-school way.
+        </p>
+      )}
       {ghosts && (
         <p className="ghost-caption" data-testid="ghost-caption">
           Numbered ghosts show where you end each register — course effects included, assumes no

@@ -151,3 +151,41 @@ export function SeatMoved({ gameId, fallback }: { gameId: Id<'games'>; fallback:
     </div>
   );
 }
+
+/**
+ * Hard mode (#8402): the host ticks it before the start; everyone else sees
+ * which way it is set. The programming screens then show no ghosts.
+ */
+export function HardModeToggle({ g }: { g: LobbyGame & { hardMode: boolean } }) {
+  const setHardMode = useMutation(api.games.setHardMode);
+  const [error, setError] = useState<string | null>(null);
+  if (!g.isHost) {
+    return g.hardMode ? (
+      <p className="setup-hint" data-testid="hard-mode-note">
+        🎯 Hard mode: no ghost preview this game.
+      </p>
+    ) : null;
+  }
+  return (
+    <>
+      <label
+        className="host-no-seat"
+        title="Old-school play: nobody sees the numbered ghosts showing where their program ends up."
+      >
+        <input
+          type="checkbox"
+          checked={g.hardMode}
+          onChange={(e) => {
+            setError(null);
+            setHardMode({ gameId: g.gameId, hardMode: e.target.checked, client: clientStamp() }).catch(
+              (err: unknown) => setError(errorMessage(err)),
+            );
+          }}
+          data-testid="hard-mode"
+        />
+        🎯 Hard mode: no ghost preview
+      </label>
+      {error && <p className="error-note">{error}</p>}
+    </>
+  );
+}

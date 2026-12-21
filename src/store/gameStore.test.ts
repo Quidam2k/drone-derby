@@ -50,6 +50,17 @@ async function freshStore() {
 }
 
 describe('hot-seat persistence', () => {
+  it('hard mode (#8402) survives a reload, and defaults to off', async () => {
+    const first = await freshStore();
+    first.getState().startGame(['Ada', 'Rex'], undefined, true);
+    expect(first.getState().hardMode).toBe(true);
+    expect((await freshStore()).getState().hardMode).toBe(true);
+
+    const plain = await freshStore();
+    plain.getState().startGame(['Ada', 'Rex']);
+    expect((await freshStore()).getState().hardMode).toBe(false);
+  });
+
   it('saves a started game so a reload can resume it', async () => {
     const first = await freshStore();
     first.getState().startGame(['Ada', 'Rex']);

@@ -33,6 +33,8 @@ interface SavedGame {
   pendingFacings: Record<PlayerId, Direction>;
   pendingPowerDown: PlayerId[];
   screen: Screen;
+  /** Hard mode (#8402); absent in saves from before it = off. */
+  hardMode?: boolean;
 }
 
 interface LastTurn {
@@ -56,6 +58,8 @@ interface GameStore {
   /** Players announcing a power-down (or staying down), applied at turn end. */
   pendingPowerDown: PlayerId[];
   lastTurn: LastTurn | null;
+  /** Hard mode (#8402): no ghost move preview this game. */
+  hardMode: boolean;
   /**
    * Set when the engine threw executing a turn. The game is left standing so
    * the state is still there to inspect; the UI surfaces this instead of a
@@ -64,7 +68,7 @@ interface GameStore {
   turnError: string | null;
 
   /** Start a hot-seat game; `board` overrides the default (editor test-drives). */
-  startGame: (playerNames: string[], board?: BoardDef) => void;
+  startGame: (playerNames: string[], board?: BoardDef, hardMode?: boolean) => void;
   /** Handoff screen's Ready button: reveal the current seat's hand. */
   beginProgramming: () => void;
   submitProgram: (
@@ -93,6 +97,7 @@ function saveGame(s: {
   pendingFacings: Record<PlayerId, Direction>;
   pendingPowerDown: PlayerId[];
   screen: Screen;
+  hardMode: boolean;
 }): void {
   try {
     if (typeof localStorage === 'undefined') return;
@@ -107,6 +112,7 @@ function saveGame(s: {
       pendingFacings: s.pendingFacings,
       pendingPowerDown: s.pendingPowerDown,
       screen: s.screen,
+      ...(s.hardMode ? { hardMode: true } : {}),
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
   } catch {
@@ -173,9 +179,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
   // Never restored: it holds the previous turn's event log, and a resume goes
   // to the next handoff rather than re-watching a replay.
   lastTurn: null,
+  hardMode: restored?.hardMode === true,
   turnError: null,
 
-  startGame: (playerNames, board) => {
+  startGame: (playerNames, board, hardMode = false) => {
     const seed = Date.now() % 1_000_000_000;
     const game = createGame(board ?? provingGrounds(), playerNames, seed);
     set({
@@ -187,6 +194,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       pendingFacings: {},
       pendingPowerDown: [],
       lastTurn: null,
+      hardMode,
       turnError: null,
       screen: 'handoff',
     });

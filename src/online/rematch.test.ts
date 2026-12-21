@@ -17,6 +17,10 @@ describe('rematch (#8397)', () => {
     });
   });
 
+  it('carries hard mode (#8402)', () => {
+    expect(rematchGame({ createdBy: 'u1', boardName: 'B', hardMode: true }).hardMode).toBe(true);
+  });
+
   it('adds no optional fields the old game did not have', () => {
     expect(rematchGame({ createdBy: 'u1', boardName: 'Proving Grounds' })).toEqual({
       createdBy: 'u1',

@@ -9,6 +9,8 @@ export interface RematchSource<UserId> {
   board?: unknown;
   gameKind?: 'classic' | 'hex';
   turnTimerMs?: number;
+  /** Hard mode (#8402) carries into the rematch. */
+  hardMode?: boolean;
 }
 
 /** The parts of a players row a rematch carries over. */
@@ -20,7 +22,7 @@ export interface RematchSeat<UserId> {
 
 /**
  * Same host, same board snapshot (custom flags and combined courses
- * included), same game and turn timer. Everything else starts over.
+ * included), same game, turn timer and hard mode. Everything else starts over.
  */
 export function rematchGame<U>(old: RematchSource<U>) {
   return {
@@ -31,6 +33,7 @@ export function rematchGame<U>(old: RematchSource<U>) {
     ...(old.board !== undefined ? { board: old.board } : {}),
     ...(old.gameKind ? { gameKind: old.gameKind } : {}),
     ...(old.turnTimerMs ? { turnTimerMs: old.turnTimerMs } : {}),
+    ...(old.hardMode ? { hardMode: true } : {}),
   };
 }
 

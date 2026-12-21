@@ -57,6 +57,8 @@ interface ProgrammingViewProps {
   turnDeadline?: number | null;
   /** Controller mode (#8389): board and cards share one phone screen; tighter layout, no replay. */
   compactBoard?: boolean;
+  /** Hard mode (#8402): no ghost preview, as on the tabletop. */
+  noGhosts?: boolean;
 }
 
 const NULL_PROGRAM: Program = [null, null, null, null, null];
@@ -67,6 +69,7 @@ export function ProgrammingView({
   onSubmit,
   turnDeadline = null,
   compactBoard = false,
+  noGhosts = false,
 }: ProgrammingViewProps) {
   const robot = game.robots[seat];
   const hand = game.hands[robot.player];
@@ -116,11 +119,14 @@ export function ProgrammingView({
   // at that register's end pose — a solo engine sim, so board effects play
   // out but other robots are excluded (they may push us; the caption says so).
   const ghosts = useMemo(() => {
+    // Hard mode (#8402) drops only the ghosts and their route; the respawn
+    // facing preview above (liveVisual) stays.
+    if (noGhosts) return undefined;
     const poses = previewPoses(game, robot.player, slots, choosingFacing ? respawnFacing : undefined);
     if (poses.length === 0) return undefined;
     // The dashed route: live robot, then each ghost in register order.
     return { marks: ghostMarks(poses), seat, trail: [robot.pos, ...poses.map((p) => p.pos)] };
-  }, [game, robot.player, robot.pos, slots, choosingFacing, respawnFacing, seat]);
+  }, [game, robot.player, robot.pos, slots, choosingFacing, respawnFacing, seat, noGhosts]);
 
   const placedIds = new Set(slots.filter((c): c is Card => c !== null).map((c) => c.id));
   const locked = (r: number) => isRegisterLocked(robot.damage, r);
@@ -267,6 +273,11 @@ export function ProgrammingView({
           </div>
         )}
 
+        {noGhosts && (
+          <p className="ghost-caption" data-testid="hard-mode-caption">
+            Hard mode: no ghost preview. Work out your moves the old-school way.
+          </p>
+        )}
         {ghosts && (
           <p className="ghost-caption" data-testid="ghost-caption">
             Numbered ghosts show where you end each register — board effects included,

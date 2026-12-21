@@ -60,6 +60,7 @@ def main() -> int:
     ap.add_argument("--base", default="http://localhost:5173/")
     ap.add_argument("--game", choices=["classic", "hex"], default="classic")
     ap.add_argument("--out", default="screengrab/late-join")
+    ap.add_argument("--hard", action="store_true", help="hard mode (#8402): no ghost preview on any phone")
     args = ap.parse_args()
     hex_game = args.game == "hex"
     os.makedirs(args.out, exist_ok=True)
@@ -80,6 +81,8 @@ def main() -> int:
         if hex_game:
             ann.get_by_test_id("game-kind-hex").click()
         ann.get_by_test_id("lobby-name").fill("Ann")
+        if args.hard:
+            ann.get_by_test_id("hard-mode").check()
         ann.get_by_test_id("create-game").click()
         code = ann.get_by_test_id("invite-code").inner_text(timeout=20000).strip()
         ann.get_by_test_id("controller-mode").check()
@@ -93,6 +96,9 @@ def main() -> int:
             log(f"{name} joined")
 
         join(bo, "Bo")
+        if args.hard:
+            expect(bo.get_by_test_id("hard-mode-note")).to_be_visible(timeout=20000)
+            expect(ann.get_by_test_id("hard-mode")).to_be_checked(timeout=20000)
         expect(ann.get_by_test_id("start-online-game")).to_be_enabled(timeout=20000)
         ann.get_by_test_id("start-online-game").click()
         log("game started with 2")
@@ -113,6 +119,25 @@ def main() -> int:
         ann.screenshot(path=f"{args.out}/ann-redealt.png")
         expect(cy.get_by_test_id("hand")).to_be_visible(timeout=60000)
 
+        if args.hard or not hex_game:
+            # A card in register 1: ghosts show normally, none in hard mode.
+            bo.get_by_test_id("hand").wait_for(timeout=60000)
+            if not hex_game:
+                bo.locator("[data-testid=hand] button.hand-card").first.click()
+                bo.get_by_test_id("register-1").click()
+            else:
+                bo.get_by_test_id("fill-rest").click()
+            bo.wait_for_timeout(1500)
+            ghost = bo.get_by_test_id("ghost-caption").count()
+            hard = bo.get_by_test_id("hard-mode-caption").count()
+            if args.hard and (ghost or not hard):
+                errors.append(f"hard mode: ghost caption {ghost}, hard-mode caption {hard}")
+            if not args.hard and not ghost:
+                errors.append("normal mode: no ghost caption after placing a card")
+            bo.screenshot(path=f"{args.out}/bo-programming{'-hard' if args.hard else ''}.png")
+            if not hex_game:
+                bo.get_by_test_id("register-1").click()  # take it back; submit() refills
+            log(f"ghost preview {'absent (hard mode)' if args.hard else 'present'}")
         for page, name in ((ann, "Ann"), (bo, "Bo"), (cy, "Cy")):
             submit(page, name, hex_game)
         # Turn 1 plays; turn 2's cards arrive and the notice is gone.

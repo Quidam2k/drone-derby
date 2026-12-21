@@ -17,11 +17,13 @@ const BOARD_OPTIONS: BoardOption[] = Object.entries(BUILTIN_BOARDS).map(([key, b
 }));
 
 interface SetupScreenProps {
-  onStart: (names: string[], board?: BoardDef) => void;
+  onStart: (names: string[], board?: BoardDef, hardMode?: boolean) => void;
 }
 
 export function SetupScreen({ onStart }: SetupScreenProps) {
   const [names, setNames] = useState<string[]>(['', '']);
+  /** Hard mode (#8402): no ghost move preview. */
+  const [hardMode, setHardMode] = useState(false);
   const [boardKey, setBoardKey] = useState('proving-grounds');
   /** Custom flag positions; null = the board's printed flags (untouched). */
   const [flags, setFlags] = useState<Position[] | null>(null);
@@ -115,10 +117,25 @@ export function SetupScreen({ onStart }: SetupScreenProps) {
       />
       {baseBoard && <FlagPlacer board={baseBoard} placements={flags} onChange={setFlags} />}
 
+      <label
+        className="host-no-seat"
+        title="Old-school play: nobody sees the numbered ghosts showing where their program ends up."
+      >
+        <input
+          type="checkbox"
+          checked={hardMode}
+          onChange={(e) => setHardMode(e.target.checked)}
+          data-testid="hard-mode"
+        />
+        🎯 Hard mode: no ghost preview
+      </label>
+
       <ReasonButton
         className="primary big"
         disabledReason={startReason}
-        onClick={() => baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard)}
+        onClick={() =>
+          baseBoard && onStart(trimmed, flags ? applyFlagPlacements(baseBoard, flags) : baseBoard, hardMode)
+        }
         data-testid="start-game"
       >
         Start game

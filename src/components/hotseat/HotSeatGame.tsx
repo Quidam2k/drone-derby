@@ -62,6 +62,7 @@ export function HotSeatGame() {
           game={game!}
           seat={currentSeat}
           onSubmit={store.submitProgram}
+          noGhosts={store.hardMode}
         />
       );
     case 'replay':

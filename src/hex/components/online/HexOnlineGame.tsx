@@ -39,7 +39,7 @@ import { initialVisual } from '../hexVisualState';
 import { ReasonButton } from '../../../components/ReasonButton';
 import { ResultHold, useResultHold } from '../../../components/online/ResultHold';
 import { PlayAgainButton } from '../../../components/online/PlayAgain';
-import { ChangeBoard, LateJoinNotice, SeatAction } from '../../../components/online/LobbyTools';
+import { ChangeBoard, HardModeToggle, LateJoinNotice, SeatAction } from '../../../components/online/LobbyTools';
 import { programmingKey } from '../../../online/seats';
 
 /** The query types `state` as the classic GameState; a hex game's is this. */
@@ -183,6 +183,7 @@ export function HexOnlineGame({ g }: { g: GameView }) {
         onSubmit={submit}
         turnDeadline={g.turnDeadline}
         compactBoard={controller}
+        noGhosts={g.hardMode}
       />
     </>
   );
@@ -291,6 +292,7 @@ function HexGameLobby({ g }: { g: GameView }) {
           {g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)} per turn` : 'Untimed turns'}
         </p>
       )}
+      <HardModeToggle g={g} />
       {g.hostOnly ? <SeatlessHostBox g={g} /> : <ControllerToggle gameId={g.gameId} />}
 
       {g.isHost ? (
