@@ -299,15 +299,18 @@ describe('falling off the edge', () => {
     expect(respawned.destroyed).toBe(false);
     expect(respawned.damage).toBe(2);
     expect(respawned.facing).toBe(0);
-    expect(respawned.pos).not.toEqual(b); // a stands on b's archive hex
+    // a stands on b's archive hex, so b shares it, virtual (#8405)
+    expect(respawned.pos).toEqual(b);
+    expect(respawned.virtual).toBe(true);
   });
 
-  it('the displaced respawn lands on the first nearest free hex (lowest q, then r)', () => {
+  it('respawning onto an occupied archive shares it, virtual (#8405)', () => {
     const s = makeState(board(), [racer('a', 5, 1, 0), racer('b', 5, 0, 2)]);
     const r = run(s, { a: prog(card('move1', 500)) });
     expect(racerOf(r, 'a').pos).toEqual({ q: 5, r: 0 });
-    // ring around (5,0): (4,0) (4,1) (5,1) (6,0); (4,0) wins the scan
-    expect(racerOf(r, 'b').pos).toEqual({ q: 4, r: 0 });
+    expect(racerOf(r, 'a').virtual).toBeUndefined();
+    expect(racerOf(r, 'b').pos).toEqual({ q: 5, r: 0 });
+    expect(racerOf(r, 'b').virtual).toBe(true);
     expect(racerOf(r, 'b').lives).toBe(2);
     expect(racerOf(r, 'b').facing).toBe(0);
   });
@@ -356,9 +359,9 @@ describe('falling off the edge', () => {
     expect(racerOf(r, 'a').pos).toEqual({ q: 5, r: 0 });
     expect(eventsOf(r.events, 'card-revealed').filter((e) => e.player === 'b')).toHaveLength(1);
     expect(eventsOf(r.events, 'racer-moved').filter((e) => e.player === 'b')).toHaveLength(0);
-    // b respawns at its archive after the turn, displaced because a stands on it
+    // b respawns at its archive after the turn, virtual because a stands on it
     expect(eventsOf(r.events, 'racer-respawned')).toEqual([
-      { type: 'racer-respawned', player: 'b', pos: { q: 4, r: 0 }, facing: 0 },
+      { type: 'racer-respawned', player: 'b', pos: { q: 5, r: 0 }, facing: 0, virtual: true },
     ]);
   });
 });

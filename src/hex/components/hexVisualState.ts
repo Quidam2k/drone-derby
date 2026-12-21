@@ -17,6 +17,8 @@ export interface RacerVisual {
   /** False while destroyed (fell/exploded) or eliminated — not drawn. */
   visible: boolean;
   poweredDown?: boolean;
+  /** Drawn see-through — respawned onto a shared archive (#8405). */
+  virtual?: boolean;
   eliminated: boolean;
 }
 
@@ -40,6 +42,7 @@ export function initialVisual(state: GameState): HexVisual {
       checkpoints: r.checkpoints,
       visible: !r.destroyed && !r.eliminated,
       poweredDown: r.poweredDown === true,
+      virtual: r.virtual === true,
       eliminated: r.eliminated,
     })),
     register: 0,
@@ -84,7 +87,10 @@ export function applyEvent(v: HexVisual, e: HexEvent): HexVisual {
         damage: RESPAWN_DAMAGE,
         visible: true,
         poweredDown: false,
+        virtual: e.virtual === true,
       });
+    case 'racer-materialized':
+      return patch(v, e.player, { virtual: false });
     case 'racer-powered-down':
       return patch(v, e.player, { poweredDown: true });
     case 'racer-powered-up':

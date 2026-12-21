@@ -90,12 +90,15 @@ function checkInvariants(state: GameState, where: string, final = false): void {
     expect(robot.damage, `${who}: damage in range`).toBeLessThan(10);
     expect(robot.lives, `${who}: lives in range`).toBeGreaterThan(0);
 
-    // Robots resting between turns are on the board, not sharing a cell, and
-    // never sitting in a pit (falling in kills, and respawn avoids pits).
+    // Robots resting between turns are on the board, no two SOLID robots
+    // share a cell (a virtual one may, #8405), and none sits in a pit
+    // (falling in kills, and respawn avoids pits).
     expect(robot.destroyed, `${who}: nobody rests destroyed`).toBe(false);
     const cell = `${robot.pos.x},${robot.pos.y}`;
-    expect(occupied.has(cell), `${who}: shares ${cell} with ${occupied.get(cell)}`).toBe(false);
-    occupied.set(cell, robot.player);
+    if (!robot.virtual) {
+      expect(occupied.has(cell), `${who}: shares ${cell} with ${occupied.get(cell)}`).toBe(false);
+      occupied.set(cell, robot.player);
+    }
     expect(robot.pos.x, `${who}: on board`).toBeGreaterThanOrEqual(0);
     expect(robot.pos.x, `${who}: on board`).toBeLessThan(state.board.width);
     expect(robot.pos.y, `${who}: on board`).toBeGreaterThanOrEqual(0);

@@ -103,6 +103,7 @@ export function executeTurn(
 
   prepareTurn(ctx, programs);
   emit(ctx, { type: 'turn-started', turn: s.turn });
+  materializeRacers(ctx);
   applyRespawnFacing(ctx, choices?.respawnFacing);
   powerDownRepair(ctx);
 
@@ -177,8 +178,39 @@ function isActive(ctx: Ctx, idx: number): boolean {
   return !r.destroyed && !r.eliminated;
 }
 
-function racerIndexAt(ctx: Ctx, pos: Hex): number {
-  return ctx.s.racers.findIndex((r) => !r.destroyed && !r.eliminated && sameHex(r.pos, pos));
+/**
+ * The solid racer at `pos`, or -1. Virtual racers (#8405) are not there to
+ * other racers, so they are never returned; and a virtual `viewer` sees
+ * nobody — it passes through everything.
+ */
+function racerIndexAt(ctx: Ctx, pos: Hex, viewer?: number): number {
+  if (viewer !== undefined && ctx.s.racers[viewer].virtual) return -1;
+  return ctx.s.racers.findIndex(
+    (r) => !r.destroyed && !r.eliminated && !r.virtual && sameHex(r.pos, pos),
+  );
+}
+
+/** Every racer in play at `pos`, solid or virtual, in seat order. */
+function racersAt(ctx: Ctx, pos: Hex): number[] {
+  const out: number[] = [];
+  ctx.s.racers.forEach((r, idx) => {
+    if (!r.destroyed && !r.eliminated && sameHex(r.pos, pos)) out.push(idx);
+  });
+  return out;
+}
+
+/**
+ * Virtual racers (#8405): one that respawned onto a shared archive becomes
+ * solid at the start of the first turn it begins alone on its hex. Checked
+ * once per turn, never mid-turn.
+ */
+function materializeRacers(ctx: Ctx): void {
+  ctx.s.racers.forEach((racer, idx) => {
+    if (!racer.virtual || !isActive(ctx, idx)) return;
+    if (racersAt(ctx, racer.pos).length > 1) return;
+    delete racer.virtual;
+    emit(ctx, { type: 'racer-materialized', player: racer.player, pos: { ...racer.pos } });
+  });
 }
 
 /** Tile kind under an on-board hex ('floor' off the board — never asked). */
@@ -364,7 +396,7 @@ function teleportJump(ctx: Ctx, idx: number, hexes: number): boolean {
     killRacer(ctx, idx, { type: 'racer-fell', player: racer.player, cause: 'edge', at: last });
     return true;
   }
-  if (racerIndexAt(ctx, dest) !== -1) return false;
+  if (racerIndexAt(ctx, dest, idx) !== -1) return false;
   racer.pos = { ...dest };
   emit(ctx, {
     type: 'racer-teleported',
@@ -438,7 +470,7 @@ function tryStep(ctx: Ctx, idx: number, dir: Facing, moverPushed = false, leap =
       repulse(ctx, chain[chain.length - 1], dir);
       return false;
     }
-    const occupant = racerIndexAt(ctx, next);
+    const occupant = racerIndexAt(ctx, next, idx);
     if (occupant === -1) break;
     // Immovable: a racer's shove stops dead against it. Pushers fire outside
     // card movement, so they still move it.
@@ -541,7 +573,7 @@ function maybePortal(ctx: Ctx, idx: number): void {
   const tile = tileAt(s.board, racer.pos);
   if (tile?.kind !== 'portal') return;
   const twin = twinPortal(s.board, racer.pos, tile.color);
-  if (!twin || racerIndexAt(ctx, twin) !== -1) return; // unpaired/occupied → inert
+  if (!twin || racerIndexAt(ctx, twin, idx) !== -1) return; // unpaired/occupied → inert
   const from = { ...racer.pos };
   racer.pos = { ...twin };
   emit(ctx, { type: 'racer-teleported', player: racer.player, from, to: { ...twin }, via: 'portal' });
@@ -586,6 +618,10 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
   }
 
   const live = () => proposals.filter((p) => !p.cancelled);
+  // Two riders only contend when both are solid: a virtual racer ignores
+  // the others and they ignore it (#8405).
+  const contend = (p: Proposal, q: Proposal) =>
+    q !== p && !s.racers[p.idx].virtual && !s.racers[q.idx].virtual;
   const hasLiveProposal = (idx: number) => live().some((p) => p.idx === idx);
 
   // Cancel until stable: converging racers, head-on swaps, and moves into a
@@ -594,13 +630,13 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
   while (changed) {
     changed = false;
     for (const p of live()) {
-      const blockerIdx = racerIndexAt(ctx, p.to);
+      const blockerIdx = racerIndexAt(ctx, p.to, p.idx);
       if (blockerIdx !== -1 && blockerIdx !== p.idx && !hasLiveProposal(blockerIdx)) {
         p.cancelled = true;
         changed = true;
         continue;
       }
-      const rival = live().find((q) => q !== p && sameHex(q.to, p.to));
+      const rival = live().find((q) => contend(p, q) && sameHex(q.to, p.to));
       if (rival) {
         p.cancelled = true;
         rival.cancelled = true;
@@ -608,7 +644,7 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
         continue;
       }
       const swapper = live().find(
-        (q) => q !== p && sameHex(q.to, p.from) && sameHex(p.to, q.from),
+        (q) => contend(p, q) && sameHex(q.to, p.from) && sameHex(p.to, q.from),
       );
       if (swapper) {
         p.cancelled = true;
@@ -679,15 +715,16 @@ function openTrapdoors(ctx: Ctx): void {
 function firePushers(ctx: Ctx, register: number): void {
   for (const pusher of ctx.s.board.pushers ?? []) {
     if (!pusher.registers.includes(register)) continue;
-    const idx = racerIndexAt(ctx, pusher.pos);
-    if (idx === -1) continue;
-    emit(ctx, {
-      type: 'pusher-fired',
-      at: { ...pusher.pos },
-      dir: pusher.facing,
-      player: ctx.s.racers[idx].player,
-    });
-    tryStep(ctx, idx, pusher.facing, true);
+    // A virtual racer sharing the hex is shoved too, on its own (#8405).
+    for (const idx of racersAt(ctx, pusher.pos)) {
+      emit(ctx, {
+        type: 'pusher-fired',
+        at: { ...pusher.pos },
+        dir: pusher.facing,
+        player: ctx.s.racers[idx].player,
+      });
+      tryStep(ctx, idx, pusher.facing, true);
+    }
   }
 }
 
@@ -695,11 +732,11 @@ function firePushers(ctx: Ctx, register: number): void {
 function fireCrushers(ctx: Ctx, register: number): void {
   for (const crusher of ctx.s.board.crushers ?? []) {
     if (!crusher.registers.includes(register)) continue;
-    const idx = racerIndexAt(ctx, crusher.pos);
-    if (idx === -1) continue;
-    const racer = ctx.s.racers[idx];
-    emit(ctx, { type: 'crusher-crushed', player: racer.player, at: { ...crusher.pos } });
-    killRacer(ctx, idx, { type: 'racer-destroyed', player: racer.player, at: { ...racer.pos } });
+    for (const idx of racersAt(ctx, crusher.pos)) {
+      const racer = ctx.s.racers[idx];
+      emit(ctx, { type: 'crusher-crushed', player: racer.player, at: { ...crusher.pos } });
+      killRacer(ctx, idx, { type: 'racer-destroyed', player: racer.player, at: { ...racer.pos } });
+    }
   }
 }
 
@@ -732,17 +769,26 @@ function traceBeam(
   facing: Facing,
   includeStart: boolean,
   range = Infinity,
-): { path: Hex[]; hit: number } {
+): { path: Hex[]; hit: number; virtualHits: number[] } {
+  // Only a board beam (includeStart) burns virtual racers (#8405) — every
+  // one on a hex it reaches, including the hex a solid racer stops it on —
+  // and none of them ever stops a beam. Racer shots ignore virtual racers.
+  const virtualsOn = (path: Hex[]) =>
+    includeStart
+      ? path.flatMap((h) => racersAt(ctx, h).filter((i) => ctx.s.racers[i].virtual))
+      : [];
   if (includeStart) {
     const here = racerIndexAt(ctx, start);
-    if (here !== -1) return { path: [start], hit: here };
+    if (here !== -1) return { path: [start], hit: here, virtualHits: virtualsOn([start]) };
   }
   const fire = lineOfFire(ctx.s.board, start, facing, (p) => racerIndexAt(ctx, p) !== -1);
   const reached = fire.path.length <= range;
   const path = reached ? fire.path : fire.path.slice(0, range);
+  const full = includeStart ? [start, ...path] : path;
   return {
-    path: includeStart ? [start, ...path] : path,
+    path: full,
     hit: fire.hit && reached ? racerIndexAt(ctx, fire.hit) : -1,
+    virtualHits: virtualsOn(full),
   };
 }
 
@@ -754,9 +800,9 @@ function traceBeam(
  */
 function fireLasers(ctx: Ctx): void {
   const { s } = ctx;
-  const shots: { event: HexEvent; hit: number; strength: number }[] = [];
+  const shots: { event: HexEvent; hit: number; virtualHits: number[]; strength: number }[] = [];
   for (const laser of s.board.lasers ?? []) {
-    const { path, hit } = traceBeam(ctx, laser.pos, laser.facing, true);
+    const { path, hit, virtualHits } = traceBeam(ctx, laser.pos, laser.facing, true);
     shots.push({
       event: {
         type: 'laser-fired',
@@ -768,6 +814,7 @@ function fireLasers(ctx: Ctx): void {
         strength: laser.strength,
       },
       hit,
+      virtualHits,
       strength: laser.strength,
     });
   }
@@ -775,6 +822,7 @@ function fireLasers(ctx: Ctx): void {
     if (!isActive(ctx, idx)) continue;
     const racer = s.racers[idx];
     if (racer.poweredDown) continue; // systems off: doesn't fire, still gets hit
+    if (racer.virtual) continue; // not there to other racers: neither fires nor is shot
     const { shotRange, shotStrength } = statsOf(racer);
     const { path, hit } = traceBeam(ctx, racer.pos, racer.facing, false, shotRange);
     shots.push({
@@ -789,12 +837,14 @@ function fireLasers(ctx: Ctx): void {
         strength: shotStrength,
       },
       hit,
+      virtualHits: [],
       strength: shotStrength,
     });
   }
   for (const shot of shots) emit(ctx, shot.event);
   for (const shot of shots) {
     if (shot.hit !== -1) applyDamage(ctx, shot.hit, shot.strength);
+    for (const idx of shot.virtualHits) applyDamage(ctx, idx, shot.strength);
   }
 }
 
@@ -868,6 +918,7 @@ function killRacer(ctx: Ctx, idx: number, causeEvent: HexEvent): void {
   racer.destroyed = true;
   racer.lockedRegisters = [null, null, null, null, null];
   delete racer.poweredDown; // destruction ends a power-down
+  delete racer.virtual; // decided afresh when it respawns
   // Burrower: a pit is just a hole to it — out for the turn, but no life lost.
   if (
     causeEvent.type === 'racer-fell' &&
@@ -1015,34 +1066,48 @@ function applyPowerDownChoices(ctx: Ctx, names: PlayerId[] | undefined): void {
   }
 }
 
+/**
+ * Respawn on the archive (#8405): a racer coming back onto an archive
+ * another racer is standing on, or that another racer is coming back to at
+ * the same time, comes back VIRTUAL — it shares the hex and passes through
+ * racers until it starts a turn alone. Nobody is bumped.
+ */
 function respawnRacers(ctx: Ctx): void {
   const { s } = ctx;
+  const returning = s.racers.filter((r) => r.destroyed && !r.eliminated);
   for (let idx = 0; idx < s.racers.length; idx++) {
     const racer = s.racers[idx];
     if (!racer.destroyed || racer.eliminated) continue;
     racer.pos = respawnSpot(ctx, racer.archive);
+    const shared =
+      racersAt(ctx, racer.pos).length > 0 ||
+      (sameHex(racer.pos, racer.archive) &&
+        returning.some((r) => r !== racer && sameHex(r.archive, racer.archive)));
     racer.facing = RESPAWN_FACING; // the player's choice arrives with next turn's program
     racer.damage = RESPAWN_DAMAGE;
     racer.destroyed = false;
     racer.justRespawned = true;
+    if (shared) racer.virtual = true;
     emit(ctx, {
       type: 'racer-respawned',
       player: racer.player,
       pos: { ...racer.pos },
       facing: racer.facing,
+      ...(shared ? { virtual: true as const } : {}),
     });
   }
 }
 
 /**
- * The archive cell, or if occupied the nearest free non-pit cell by hex
- * distance (ties: lowest q, then lowest r — deterministic).
+ * The archive cell — shared, if need be (see respawnRacers). Only an archive
+ * that is off the board or a pit falls back to the nearest empty non-pit
+ * hex by hex distance (ties: lowest q, then lowest r — deterministic).
  */
 function respawnSpot(ctx: Ctx, archive: Hex): Hex {
   const { s } = ctx;
-  const free = (p: Hex) =>
-    inBounds(s.board, p) && kindAt(ctx, p) !== 'pit' && racerIndexAt(ctx, p) === -1;
-  if (free(archive)) return { ...archive };
+  const standable = (p: Hex) => inBounds(s.board, p) && kindAt(ctx, p) !== 'pit';
+  if (standable(archive)) return { ...archive };
+  const free = (p: Hex) => standable(p) && racersAt(ctx, p).length === 0;
   let best: Hex | null = null;
   for (const h of allHexes(s.board)) {
     if (!free(h)) continue;

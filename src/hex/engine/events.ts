@@ -59,7 +59,16 @@ export type HexEvent =
   | { type: 'racer-destroyed'; player: PlayerId; at: Hex }
   | { type: 'life-lost'; player: PlayerId; remaining: number }
   | { type: 'player-eliminated'; player: PlayerId }
-  | { type: 'racer-respawned'; player: PlayerId; pos: Hex; facing: Facing }
+  | {
+      type: 'racer-respawned';
+      player: PlayerId;
+      pos: Hex;
+      facing: Facing;
+      /** Came back onto a shared archive, so it is virtual (#8405). */
+      virtual?: true;
+    }
+  /** A virtual racer started a turn alone on its hex and is solid again (#8405). */
+  | { type: 'racer-materialized'; player: PlayerId; pos: Hex }
   | { type: 'racer-powered-down'; player: PlayerId }
   | { type: 'racer-powered-up'; player: PlayerId }
   | { type: 'checkpoint-claimed'; player: PlayerId; checkpoint: number }

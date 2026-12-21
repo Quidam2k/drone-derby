@@ -52,6 +52,8 @@ export function hexInterestOf(e: HexEvent): number {
       return 0.7;
     case 'racer-respawned':
       return 0.65;
+    case 'racer-materialized':
+      return 0.3;
     case 'repulsed':
     case 'crusher-crushed':
       return 0.6;
@@ -112,6 +114,7 @@ export function hexEventPoints(e: HexEvent, ctx: HexDirectorContext): FramePoint
     case 'racer-fell':
       return e.cause === 'edge' ? [ground(e.at), ...offBoardPoints(e.at, ctx.board)] : [ground(e.at)];
     case 'racer-respawned':
+    case 'racer-materialized':
       return [ground(e.pos)];
     case 'laser-fired': {
       // Both ends of the beam, so muzzle and impact are both on screen.

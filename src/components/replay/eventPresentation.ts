@@ -61,6 +61,8 @@ export function eventDuration(e: EngineEvent): number {
       return 400;
     case 'robot-respawned':
       return 550;
+    case 'robot-materialized':
+      return 450;
     case 'robot-powered-down':
     case 'robot-powered-up':
       return 500;
@@ -122,7 +124,11 @@ export function caption(e: EngineEvent): string {
     case 'player-eliminated':
       return `${e.player} is eliminated!`;
     case 'robot-respawned':
-      return `${e.player} respawns`;
+      return e.virtual
+        ? `${e.player} respawns virtual — sharing the archive`
+        : `${e.player} respawns`;
+    case 'robot-materialized':
+      return `${e.player} is solid again`;
     case 'robot-powered-down':
       return `${e.player} powers down — all systems off`;
     case 'robot-powered-up':

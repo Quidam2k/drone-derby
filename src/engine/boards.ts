@@ -161,23 +161,25 @@ export function spinCycle(): BoardDef {
  * a two-lane walled corridor swept end-to-end by one laser per lane —
  * fastest walk, paid in damage; the east express belts skirt a pit column —
  * fast and free if the program is exact. Each lane of the gauntlet is
- * sealed at one end (the wall also stops that lane's beam at the corridor),
- * so a full transit must switch lanes mid-corridor. Checkpoint 2 sits
+ * sealed at one end, and that lane's laser is mounted on the seal, firing
+ * out through the open end (#8407: every emitter sits on a wall), so a full
+ * transit must switch lanes mid-corridor. Checkpoint 2 sits
  * southwest so no single route wins all three legs.
  *
  * Layout sketch (x → E, y → S):
- *   y=1    checkpoint 1 at (5,1) at the corridor's north exit; gear CCW
- *          (6,1) in the pocket behind lane 6's sealed exit; wrench at (3,1)
- *          pays out the gauntlet's toll for whoever survives it
- *   y=2    checkpoint 3 at (10,2); laser (5,2) firing S down lane 5;
- *          wall N of (6,2) seals lane 6's exit and stops its beam
+ *   y=1    checkpoint 1 at (4,1), just off the corridor's north exit (lane
+ *          5's beam leaves through (5,1)); gear CCW (6,1) in the pocket
+ *          behind lane 6's sealed exit; wrench at (3,1) pays out the
+ *          gauntlet's toll for whoever survives it
+ *   y=2    checkpoint 3 at (10,2); wall N of (6,2) seals lane 6's exit and
+ *          carries its laser, firing S down lane 6
  *   y=2..9 the gauntlet: lanes x=5,6, walled W of 5 and E of 6
  *   y=3..6 walls E of (1,3..6) commit the west safe lane mid-board
  *   y=4..6 pit column at (9,4..6); express belts N at (10,4..7) beside it
  *   y=7    express belt E at (9,7) bends the on-ramp around the pits
  *   y=8..9 express on-ramp N at (9,8..9)
- *   y=9    laser (6,9) firing N up lane 6; wall S of (5,9) seals lane 5's
- *          mouth and stops its beam
+ *   y=9    wall S of (5,9) seals lane 5's mouth and carries its laser,
+ *          firing N up lane 5
  *   y=9    wrench at (10,9) at the foot of the east on-ramp
  *   y=10   checkpoint 2 at (1,10); gear CW (5,10) in the pocket at lane
  *          5's sealed mouth
@@ -194,7 +196,7 @@ export function theGauntlet(): BoardDef {
   setTile(board, 0, 11, { kind: 'spawn', n: 5 });
   setTile(board, 11, 11, { kind: 'spawn', n: 6 });
 
-  setTile(board, 5, 1, { kind: 'checkpoint', n: 1 });
+  setTile(board, 4, 1, { kind: 'checkpoint', n: 1 });
   setTile(board, 1, 10, { kind: 'checkpoint', n: 2 });
   setTile(board, 10, 2, { kind: 'checkpoint', n: 3 });
 
@@ -230,7 +232,7 @@ export function theGauntlet(): BoardDef {
     // Gauntlet corridor sides, lanes x=5,6, rows y=2..9.
     ...Array.from({ length: 8 }, (_, i) => ({ x: 5, y: 2 + i, side: 'W' as Direction })),
     ...Array.from({ length: 8 }, (_, i) => ({ x: 6, y: 2 + i, side: 'E' as Direction })),
-    // Mouth caps: seal one end of each lane and stop its beam there.
+    // Mouth caps: seal one end of each lane; each carries that lane's laser.
     { x: 5, y: 9, side: 'S' },
     { x: 6, y: 2, side: 'N' },
     // West safe lane, committed mid-board.
@@ -241,8 +243,8 @@ export function theGauntlet(): BoardDef {
   ];
 
   board.lasers = [
-    { pos: { x: 5, y: 2 }, facing: 'S', strength: 1 },
-    { pos: { x: 6, y: 9 }, facing: 'N', strength: 1 },
+    { pos: { x: 5, y: 9 }, facing: 'N', strength: 1 },
+    { pos: { x: 6, y: 2 }, facing: 'S', strength: 1 },
   ];
 
   // Pushers on the corridor walls force the mid-corridor lane switch on a

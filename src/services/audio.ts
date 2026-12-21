@@ -69,6 +69,7 @@ export const EVENT_SOUND = {
   'repulsed': 'bump',
   'player-eliminated': 'eliminated',
   'robot-respawned': 'respawn',
+  'robot-materialized': null,
   // No new clips (phase 33): powering down borrows the register-lock clunk,
   // powering up the restorative respawn chime.
   'robot-powered-down': 'lock',

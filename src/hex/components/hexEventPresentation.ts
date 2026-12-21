@@ -48,6 +48,8 @@ export function eventDuration(e: HexEvent): number {
       return 400;
     case 'racer-respawned':
       return 550;
+    case 'racer-materialized':
+      return 450;
     case 'racer-powered-down':
     case 'racer-powered-up':
       return 500;
@@ -118,7 +120,11 @@ export function caption(e: HexEvent, limitOf: (player: string) => number = () =>
     case 'player-eliminated':
       return `${e.player} is out of the race!`;
     case 'racer-respawned':
-      return `${e.player} is back in the race`;
+      return e.virtual
+        ? `${e.player} is back in the race — virtual, sharing the archive`
+        : `${e.player} is back in the race`;
+    case 'racer-materialized':
+      return `${e.player} is solid again`;
     case 'racer-powered-down':
       return `${e.player} rests next turn`;
     case 'racer-powered-up':

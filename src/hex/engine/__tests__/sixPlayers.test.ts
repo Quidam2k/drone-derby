@@ -129,8 +129,11 @@ describe('6-player game on First Meadow', () => {
         if (r.eliminated) continue;
         expect(state.hands[r.player]).toHaveLength(handSize(r.damage));
         expect(r.destroyed).toBe(false);
-        expect(seen.has(hexKey(r.pos)), `turn ${turn}: ${r.player} shares a hex`).toBe(false);
-        seen.add(hexKey(r.pos));
+        // Only solid racers are exclusive; a virtual one may share (#8405).
+        if (!r.virtual) {
+          expect(seen.has(hexKey(r.pos)), `turn ${turn}: ${r.player} shares a hex`).toBe(false);
+          seen.add(hexKey(r.pos));
+        }
         expect(FIRST_MEADOW.cells[hexKey(r.pos)], `turn ${turn}: ${r.player} on board`).toBeDefined();
         expect(FIRST_MEADOW.cells[hexKey(r.pos)].kind).not.toBe('pit');
       }

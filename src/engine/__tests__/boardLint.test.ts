@@ -18,16 +18,6 @@ import { unmountedLasers } from '../validate';
  */
 const UNFED_CURVE_OK: Record<string, string> = {};
 
-/**
- * Boards allowed an unmounted laser for now, each with its reason. The
- * Gauntlet's fix moves its checkpoint, which changes the golden-game
- * fixture, so it lands with the #8404/#8405 engine work and its single
- * fixture regeneration.
- */
-const UNMOUNTED_LASER_OK: Record<string, string> = {
-  'the-gauntlet': 'fixed with #8404/#8405 (one golden-game regen)',
-};
-
 /** Curves whose entry edge has no belt pointing into them. */
 function unfedCurves(board: BoardDef): Position[] {
   const out: Position[] = [];
@@ -56,9 +46,7 @@ const ALL: [string, () => BoardDef][] = [
 ];
 
 describe('board lint (#8407)', () => {
-  it.each(ALL)('%s: every laser is mounted on a wall', (key, factory) => {
-    const bare = key.replace(/^part:/, '');
-    if (UNMOUNTED_LASER_OK[bare]) return;
+  it.each(ALL)('%s: every laser is mounted on a wall', (_key, factory) => {
     const bad = unmountedLasers(factory()).map((l) => `${l.pos.x},${l.pos.y} ${l.facing}`);
     expect(bad).toEqual([]);
   });
@@ -72,11 +60,5 @@ describe('board lint (#8407)', () => {
       .map((p) => `${p.x},${p.y}`)
       .filter((cell) => !UNFED_CURVE_OK[`${bare} ${cell}`]);
     expect(bad).toEqual([]);
-  });
-
-  it('allowlists name only real problems', () => {
-    for (const key of Object.keys(UNMOUNTED_LASER_OK)) {
-      expect(unmountedLasers(BUILTIN_BOARDS[key].factory()).length).toBeGreaterThan(0);
-    }
   });
 });

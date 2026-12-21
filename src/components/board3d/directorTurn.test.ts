@@ -78,6 +78,7 @@ function legacyFocus(
     case 'crusher-crushed':
       return e.at;
     case 'robot-respawned':
+    case 'robot-materialized':
       return e.pos;
     case 'laser-fired': {
       const a = e.path[0];

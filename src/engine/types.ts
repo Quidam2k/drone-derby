@@ -251,6 +251,14 @@ export interface RobotState {
    */
   justRespawned?: boolean;
   /**
+   * Virtual (#8405, 2005 rule): respawned onto an archive another robot
+   * shared. Other robots pass through it — it can't push, be pushed, block,
+   * shoot or be shot by robots — but board elements and board lasers still
+   * act on it. Becomes solid at the start of a turn it begins alone on its
+   * square. Optional so stored states stay valid (absent = solid).
+   */
+  virtual?: boolean;
+  /**
    * Powered down for the CURRENT turn (1994 rule, announced while
    * programming the PREVIOUS turn). All damage is removed at the start of
    * the turn, the robot needs no program, executes no registers and fires

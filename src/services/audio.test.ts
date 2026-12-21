@@ -99,6 +99,7 @@ describe('audio service', () => {
       'life-lost',
       'player-eliminated',
       'robot-respawned',
+      'robot-materialized',
       'robot-powered-down',
       'robot-powered-up',
       'checkpoint-claimed',

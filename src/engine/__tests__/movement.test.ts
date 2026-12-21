@@ -71,10 +71,12 @@ describe('pushing', () => {
       { type: 'robot-fell', player: 'b', cause: 'edge', at: { x: 5, y: 0 } },
     ]);
     expect(eventsOf(r.events, 'life-lost')).toMatchObject([{ player: 'b', remaining: 2 }]);
-    // b respawns at end of turn; a is parked on b's archive cell, so b is
-    // displaced to the nearest free cell (deterministic scan)
+    // b respawns at end of turn; a is parked on b's archive cell, so b
+    // shares it, virtual (#8405)
     expect(robotOf(r, 'b').destroyed).toBe(false);
-    expect(robotOf(r, 'b').pos).toEqual({ x: 4, y: 0 });
+    expect(robotOf(r, 'b').pos).toEqual({ x: 5, y: 0 });
+    expect(robotOf(r, 'b').virtual).toBe(true);
+    expect(robotOf(r, 'a').virtual).toBeUndefined();
     expect(robotOf(r, 'b').damage).toBe(2);
   });
 
@@ -107,9 +109,9 @@ describe('pushing', () => {
     // register 1: b moves N off the edge and dies; register 2: a moves N twice
     expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 0 });
     // b idles its register-2 card (dead), respawns at archive after the turn,
-    // displaced to the nearest free cell because a is standing on it
+    // virtual because a is standing on it (#8405)
     const respawn = eventsOf(r.events, 'robot-respawned');
     expect(respawn).toHaveLength(1);
-    expect(respawn[0].pos).not.toEqual({ x: 5, y: 0 });
+    expect(respawn[0]).toMatchObject({ pos: { x: 5, y: 0 }, virtual: true });
   });
 });

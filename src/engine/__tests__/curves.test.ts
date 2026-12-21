@@ -1,7 +1,8 @@
-// Curved conveyors (Phase 31, 1994 rule): a robot the BELT carries onto a
-// curved section rotates 90° in the curve's direction. Walking, being pushed,
-// and respawning onto a curve do NOT rotate; neither does riding out of one
-// or being conveyed in from a non-entry side.
+// Belt turns (Phase 31, widened by #8404 to the 2005 rule): a robot the BELT
+// carries onto a belt pointing a quarter-turn away from the way it was carried
+// rotates with it — a curve's entry edge, or a merge / T-merge from either
+// side. Walking, being pushed, and respawning onto a belt do NOT rotate;
+// neither does riding out of one, a straight run, or a head-on belt.
 
 import { describe, expect, it } from 'vitest';
 import { emptyBoard, setTile } from '../board';
@@ -119,5 +120,61 @@ describe('curved conveyors', () => {
     expect(eventsOf(r.events, 'conveyor-moved')).toHaveLength(1);
     expect(robotOf(r, 'a').pos).toEqual({ x: 4, y: 5 });
     expect(robotOf(r, 'a').facing).toBe('S');
+  });
+});
+
+describe('belt turns at merges (#8404)', () => {
+  it('a side belt feeding a straight belt turns its rider (cw)', () => {
+    const b = emptyBoard('merge', 10, 10);
+    // Main line runs S down x=4; a side belt from the east feeds it moving W.
+    setTile(b, 4, 4, { kind: 'conveyor', dir: 'S', express: false });
+    setTile(b, 4, 5, { kind: 'conveyor', dir: 'S', express: false });
+    setTile(b, 5, 5, { kind: 'conveyor', dir: 'W', express: false });
+    const s = makeState(b, [robot('a', 5, 5, 'N')]);
+    const r = run(s);
+    // Carried W onto a S belt: W→S is a ccw quarter turn.
+    const rotated = eventsOf(r.events, 'conveyor-rotated');
+    expect(rotated[0]).toMatchObject({ player: 'a', cw: false, from: 'N', to: 'W' });
+    expect(rotated).toHaveLength(1);
+  });
+
+  it('a T-merge turns riders from both sides, each its own way', () => {
+    const b = emptyBoard('merge', 10, 10);
+    // Stem at (4,5) runs S; feeders from the west (moving E) and the east
+    // (moving W) both point into it.
+    setTile(b, 4, 5, { kind: 'conveyor', dir: 'S', express: false });
+    setTile(b, 3, 5, { kind: 'conveyor', dir: 'E', express: false });
+    setTile(b, 5, 5, { kind: 'conveyor', dir: 'W', express: false });
+    // Only one rider per run: two would collide on the stem and both stay.
+    const west = run(makeState(b, [robot('a', 3, 5, 'E')]));
+    expect(eventsOf(west.events, 'conveyor-rotated')[0]).toMatchObject({
+      cw: true,
+      from: 'E',
+      to: 'S',
+    });
+    const east = run(makeState(b, [robot('a', 5, 5, 'W')]));
+    expect(eventsOf(east.events, 'conveyor-rotated')[0]).toMatchObject({
+      cw: false,
+      from: 'W',
+      to: 'S',
+    });
+  });
+
+  it('riding straight along a belt never turns', () => {
+    const b = emptyBoard('merge', 10, 10);
+    for (let y = 2; y <= 7; y++) setTile(b, 4, y, { kind: 'conveyor', dir: 'S', express: false });
+    const r = run(makeState(b, [robot('a', 4, 2, 'E')]));
+    expect(eventsOf(r.events, 'conveyor-moved').length).toBeGreaterThan(1);
+    expect(eventsOf(r.events, 'conveyor-rotated')).toHaveLength(0);
+    expect(robotOf(r, 'a').facing).toBe('E');
+  });
+
+  it('a head-on belt stops the ride but never turns the rider', () => {
+    const b = emptyBoard('merge', 10, 10);
+    setTile(b, 3, 5, { kind: 'conveyor', dir: 'E', express: false });
+    setTile(b, 4, 5, { kind: 'conveyor', dir: 'W', express: false });
+    const r = run(makeState(b, [robot('a', 3, 5, 'N')]));
+    expect(eventsOf(r.events, 'conveyor-rotated')).toHaveLength(0);
+    expect(robotOf(r, 'a').facing).toBe('N');
   });
 });

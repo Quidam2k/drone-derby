@@ -84,8 +84,10 @@ const EXPECTED_TURNS: TurnDigest[] = [
   { turn: 8, events: 57, racers: ['a 5,5 f1 d3 l2 c0', 'b 4,4 f0 d5 l1 c0', 'c 5,6 f1 d5 l1 c0'] },
   { turn: 9, events: 47, racers: ['a 10,0 f5 d3 l2 c0', 'b 4,2 f0 d5 l0 c0 X', 'c 9,2 f5 d5 l1 c0'] },
   { turn: 10, events: 38, racers: ['a 9,0 f0 d4 l2 c0', 'b 4,2 f0 d5 l0 c0 X', 'c 9,2 f0 d5 l1 c0'] },
-  { turn: 11, events: 47, racers: ['a 8,-1 f0 d2 l1 c1', 'b 4,2 f0 d5 l0 c0 X', 'c 9,-1 f0 d4 l1 c1'] },
-  { turn: 12, events: 32, racers: ['a 8,-3 f3 d2 l1 c1', 'b 4,2 f0 d5 l0 c0 X', 'c 7,-1 f5 d4 l0 c1 X'] },
+  // Turn 11: a respawns virtual on its archive, shared with c (#8405), so in
+  // turn 12 it neither shoots nor is shot by c: three fewer laser events.
+  { turn: 11, events: 47, racers: ['a 9,-1 f0 d2 l1 c1', 'b 4,2 f0 d5 l0 c0 X', 'c 9,-1 f0 d4 l1 c1'] },
+  { turn: 12, events: 29, racers: ['a 9,-3 f3 d2 l1 c1', 'b 4,2 f0 d5 l0 c0 X', 'c 7,-1 f5 d4 l0 c1 X'] },
 ];
 
 /** Event-type totals across the whole game: pins payload-free drift in every rule family. */
@@ -94,7 +96,7 @@ const EXPECTED_COUNTS = {
   'checkpoint-claimed': 2,
   damage: 11,
   'game-won': 1,
-  'laser-fired': 132,
+  'laser-fired': 129,
   'life-lost': 8,
   'player-eliminated': 2,
   'racer-blocked': 4,

@@ -96,7 +96,7 @@ describe('golden game — regression tripwire', () => {
     // test of the first GOLDEN_MAX_TURNS turns of an unfinished game.
     expect(actual.final.over).toBe(true);
     expect(actual.turns.length).toBeLessThan(GOLDEN_MAX_TURNS);
-    expect(actual.final.winner).toBe('Cy');
+    expect(actual.final.winner).toBe('Rex');
   });
 });
 
@@ -254,6 +254,33 @@ describe('golden game — rule waypoints', () => {
         );
       }
     }
+  });
+
+  it('brings a robot back virtual onto a shared archive, solid again once it starts a turn alone', () => {
+    const virtual = all('robot-respawned').filter(
+      ({ e }) => e.type === 'robot-respawned' && e.virtual,
+    );
+    expect(virtual.length).toBeGreaterThan(0);
+    for (const { turn, e } of virtual) {
+      if (e.type !== 'robot-respawned') continue;
+      // It came back onto a square someone else holds (or is coming back to).
+      const after = actual.turns.find((t) => t.turn === turn)!.robots;
+      const sharing = after.filter((r) => !r.eliminated && r.x === e.pos.x && r.y === e.pos.y);
+      expect(sharing.length, `${e.player} on turn ${turn}`).toBeGreaterThan(1);
+      expect(after.find((r) => r.player === e.player)!.virtual).toBe(true);
+    }
+    for (const { turn, e } of all('robot-materialized')) {
+      if (e.type !== 'robot-materialized') continue;
+      // Materialising is checked at turn start: nobody else on its square.
+      const before = actual.turns.find((t) => t.turn === turn - 1)!.robots;
+      const others = before.filter(
+        (r) => r.player !== e.player && !r.eliminated && r.x === e.pos.x && r.y === e.pos.y,
+      );
+      expect(others, `${e.player} on turn ${turn}`).toEqual([]);
+      const after = actual.turns.find((t) => t.turn === turn)!.robots;
+      expect(after.find((r) => r.player === e.player)!.virtual).toBe(false);
+    }
+    expect(all('robot-materialized').length).toBeGreaterThan(0);
   });
 
   it('ends the game the moment one robot is left standing', () => {

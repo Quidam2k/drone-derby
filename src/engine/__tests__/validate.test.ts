@@ -19,10 +19,7 @@ describe('validateBoard', () => {
     for (const [key, { name, factory }] of Object.entries(BUILTIN_BOARDS)) {
       const board = factory();
       expect(board.name, key).toBe(name);
-      // The Gauntlet's laser mounts land with the #8404/#8405 golden regen
-      // (boardLint.test.ts allowlists it until then).
-      const warnings = key === 'the-gauntlet' ? [] : validateBoard(board).warnings;
-      expect({ errors: validateBoard(board).errors, warnings }, key).toEqual({ errors: [], warnings: [] });
+      expect(validateBoard(board), key).toEqual({ errors: [], warnings: [] });
     }
   });
 

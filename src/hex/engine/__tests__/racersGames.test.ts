@@ -198,39 +198,36 @@ function playGolden(seed: number) {
 
 const EXPECTED_TURNS: TurnDigest[] = [
   { turn: 1, events: 92, racers: ['a 9,4 f0 d1 l3 c0', 'b 7,3 f1 d2 l3 c0', 'c 3,5 f5 d0 l3 c0', 'd 8,5 f0 d2 l2 c0', 'e 1,9 f0 d2 l2 c0', 'f 7,4 f2 d0 l3 c0'] },
-  { turn: 2, events: 94, racers: ['a 11,2 f1 d4 l3 c0', 'b 11,-2 f1 d2 l3 c0', 'c 3,6 f4 d0 l3 c0', 'd 7,5 f0 d2 l1 c0', 'e 1,7 f2 d2 l2 c0', 'f 8,5 f5 d0 l3 c0'] },
-  { turn: 3, events: 99, racers: ['a 5,7 f0 d2 l2 c0', 'b 6,6 f0 d2 l2 c0', 'c 3,6 f2 d0 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 1,8 f0 d5 l2 c0', 'f 0,8 f4 d1 l3 c0'] },
-  { turn: 4, events: 98, racers: ['a 6,3 f1 d7 l2 c0', 'b 6,5 f5 d2 l2 c0', 'c 7,2 f1 d3 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 5,4 f5 d5 l2 c0', 'f 0,8 f3 d1 l3 c0'] },
-  { turn: 5, events: 86, racers: ['a 7,2 f2 d9 l2 c0', 'b 6,6 f0 d2 l1 c0', 'c 8,2 f3 d7 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 7,5 f0 d5 l2 c0', 'f 10,4 f0 d2 l2 c0'] },
-  { turn: 6, events: 79, racers: ['a 8,2 f3 d9 l2 c0', 'b 6,5 f3 d3 l1 c0', 'c 7,4 f4 d7 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 8,5 f3 d7 l2 c0', 'f 10,4 f0 d2 l1 c0'] },
-  { turn: 7, events: 76, racers: ['a 6,2 f0 d2 l1 c0', 'b 8,3 f1 d4 l1 c0', 'c 6,5 f3 d9 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 1,9 f0 d2 l1 c0', 'f 9,4 f5 d3 l1 c0'] },
-  { turn: 8, events: 80, racers: ['a 8,2 f5 d2 l1 c0', 'b 11,3 f2 d4 l0 c0 X', 'c 6,6 f2 d9 l3 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 2,8 f0 d2 l1 c0', 'f 7,6 f3 d4 l0 c0 X'] },
-  { turn: 9, events: 50, racers: ['a 8,2 f0 d2 l1 c0', 'b 11,3 f2 d4 l0 c0 X', 'c 3,8 f0 d2 l2 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 7,2 f4 d2 l1 c0', 'f 7,6 f3 d4 l0 c0 X'] },
-  { turn: 10, events: 71, racers: ['a 7,2 f5 d6 l1 c0', 'b 11,3 f2 d4 l0 c0 X', 'c 3,4 f0 d3 l2 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 7,1 f1 d4 l1 c0', 'f 7,6 f3 d4 l0 c0 X'] },
-  { turn: 11, events: 59, racers: ['a 4,2 f5 d6 l0 c0 X', 'b 11,3 f2 d4 l0 c0 X', 'c 3,8 f0 d2 l1 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 11,-3 f0 d4 l1 c1', 'f 7,6 f3 d4 l0 c0 X'] },
-  { turn: 12, events: 37, racers: ['a 4,2 f5 d6 l0 c0 X', 'b 11,3 f2 d4 l0 c0 X', 'c 3,5 f0 d2 l1 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 11,-3 f0 d4 l1 c1', 'f 7,6 f3 d4 l0 c0 X'] },
-  { turn: 13, events: 25, racers: ['a 4,2 f5 d6 l0 c0 X', 'b 11,3 f2 d4 l0 c0 X', 'c 5,2 f1 d2 l1 c0', 'd 1,6 f3 d6 l0 c0 X', 'e 11,-3 f1 d4 l0 c1 X', 'f 7,6 f3 d4 l0 c0 X'] },
+  { turn: 2, events: 94, racers: ['a 11,2 f1 d4 l3 c0', 'b 11,-2 f1 d2 l3 c0', 'c 3,6 f4 d0 l3 c0', 'd 8,5 f0 d2 l1 c0', 'e 1,7 f2 d2 l2 c0', 'f 8,5 f5 d0 l3 c0'] },
+  { turn: 3, events: 81, racers: ['a 5,7 f0 d2 l2 c0', 'b 6,6 f0 d2 l2 c0', 'c 3,6 f2 d0 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 1,8 f0 d4 l2 c0', 'f 0,8 f4 d1 l3 c0'] },
+  { turn: 4, events: 98, racers: ['a 6,3 f1 d7 l2 c0', 'b 6,5 f5 d2 l2 c0', 'c 7,2 f1 d3 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 5,4 f2 d4 l2 c0', 'f 0,8 f1 d1 l3 c0'] },
+  { turn: 5, events: 83, racers: ['a 5,7 f0 d2 l1 c0', 'b 6,6 f0 d2 l1 c0', 'c 6,3 f4 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 5,7 f4 d4 l2 c0', 'f 10,4 f0 d2 l2 c0'] },
+  { turn: 6, events: 68, racers: ['a 3,5 f5 d2 l1 c0', 'b 5,7 f3 d3 l0 c0 X', 'c 5,3 f5 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 1,9 f0 d2 l1 c0', 'f 10,4 f0 d2 l1 c0'] },
+  { turn: 7, events: 72, racers: ['a 3,4 f5 d2 l1 c0', 'b 5,7 f3 d3 l0 c0 X', 'c 7,3 f5 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 2,8 f2 d2 l1 c0', 'f 11,3 f3 d2 l1 c0'] },
+  { turn: 8, events: 69, racers: ['a 4,2 f4 d2 l0 c0 X', 'b 5,7 f3 d3 l0 c0 X', 'c 1,9 f1 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 7,4 f5 d2 l1 c0', 'f 11,4 f2 d2 l0 c0 X'] },
+  { turn: 9, events: 41, racers: ['a 4,2 f4 d2 l0 c0 X', 'b 5,7 f3 d3 l0 c0 X', 'c 3,7 f5 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 4,5 f0 d3 l1 c0', 'f 11,4 f2 d2 l0 c0 X'] },
+  { turn: 10, events: 19, racers: ['a 4,2 f4 d2 l0 c0 X', 'b 5,7 f3 d3 l0 c0 X', 'c 1,7 f5 d4 l3 c0', 'd 8,5 f3 d2 l0 c0 X', 'e 4,2 f0 d3 l0 c0 X', 'f 11,4 f2 d2 l0 c0 X'] },
 ];
 
 /** Event-type totals across the whole game: pins payload-free drift in every rule family. */
 const EXPECTED_COUNTS = {
-  'card-revealed': 237,
-  'checkpoint-claimed': 1,
-  damage: 45,
+  'card-revealed': 188,
+  damage: 24,
   'game-won': 1,
-  'laser-fired': 224,
-  'life-lost': 17,
+  'laser-fired': 166,
+  'life-lost': 15,
   'player-eliminated': 5,
-  'racer-blocked': 1,
+  'racer-blocked': 4,
   'racer-destroyed': 1,
-  'racer-fell': 16,
-  'racer-moved': 164,
-  'racer-respawned': 12,
-  'racer-rotated': 116,
-  'register-locked': 17,
-  'register-started': 63,
-  'turn-ended': 13,
-  'turn-started': 13,
+  'racer-fell': 14,
+  'racer-materialized': 1,
+  'racer-moved': 124,
+  'racer-respawned': 10,
+  'racer-rotated': 91,
+  'register-locked': 6,
+  'register-started': 47,
+  'turn-ended': 10,
+  'turn-started': 10,
 };
 
 describe('racers: golden game (hare, badger, otter, mouse, hedgehog, stoat; seed 0)', () => {
@@ -248,8 +245,8 @@ describe('racers: golden game (hare, badger, otter, mouse, hedgehog, stoat; seed
     expect(game.counts).toEqual(EXPECTED_COUNTS);
   });
 
-  it('ends on turn 13 with a last-standing win for c (the otter)', () => {
-    expect(game.state.turn).toBe(13);
+  it('ends on turn 10 with a last-standing win for c (the otter)', () => {
+    expect(game.state.turn).toBe(10);
     expect(game.state.winner).toBe('c');
     expect(events.filter((e) => e.type === 'game-won')).toEqual([
       { type: 'game-won', player: 'c', reason: 'last-standing' },
@@ -296,6 +293,14 @@ describe('racers: golden game (hare, badger, otter, mouse, hedgehog, stoat; seed
         pushed: false,
         leap: true,
       },
+      {
+        type: 'racer-moved',
+        player: 'a',
+        from: { q: 6, r: 5 },
+        to: { q: 4, r: 5 },
+        pushed: false,
+        leap: true,
+      },
     ]);
   });
 
@@ -303,19 +308,33 @@ describe('racers: golden game (hare, badger, otter, mouse, hedgehog, stoat; seed
     const dmg = events.filter((e) => e.type === 'damage');
     const spines = dmg.filter((e) => e.source === 'spines');
     const bully = dmg.filter((e) => e.source === 'bully');
-    expect(spines).toHaveLength(4);
-    expect(bully).toHaveLength(4);
+    expect(spines).toHaveLength(2);
+    expect(bully).toHaveLength(2);
     // The stoat (f) is the only bully, so it is never its own victim; the
     // hedgehog (e) is the only spiny one, so it is never pricked.
     expect(bully.every((e) => e.player !== 'f')).toBe(true);
     expect(spines.every((e) => e.player !== 'e')).toBe(true);
   });
 
-  it('falls, a flag claim and eliminations all happen', () => {
-    expect(events.filter((e) => e.type === 'racer-fell')).toHaveLength(16);
-    expect(events.filter((e) => e.type === 'checkpoint-claimed')).toEqual([
-      { type: 'checkpoint-claimed', player: 'e', checkpoint: 1 },
-    ]);
+  it('falls and eliminations happen (no flag is claimed since #8405 shortened it)', () => {
+    expect(events.filter((e) => e.type === 'racer-fell')).toHaveLength(14);
+    expect(events.filter((e) => e.type === 'checkpoint-claimed')).toEqual([]);
     expect(events.filter((e) => e.type === 'player-eliminated')).toHaveLength(5);
+  });
+
+  it('shared archives bring racers back virtual, and a lone one turns solid (#8405)', () => {
+    const virtual = game.allEvents.map((turn) =>
+      turn.flatMap((e) =>
+        (e.type === 'racer-respawned' && e.virtual) || e.type === 'racer-materialized'
+          ? [`${e.type}:${e.player}`]
+          : [],
+      ),
+    );
+    // Turn 2: d dies and comes back onto its archive under f. Turn 5: a comes
+    // back onto e's hex. Turn 7: a starts the turn alone and is solid again.
+    expect(virtual[1]).toEqual(['racer-respawned:d']);
+    expect(virtual[4]).toEqual(['racer-respawned:a']);
+    expect(virtual[6]).toEqual(['racer-materialized:a']);
+    expect(virtual.flat()).toHaveLength(3);
   });
 });

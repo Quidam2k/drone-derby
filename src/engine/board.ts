@@ -19,6 +19,11 @@ export function rotate(dir: Direction, quarterTurnsCW: number): Direction {
   return DIRECTIONS[(((i + quarterTurnsCW) % 4) + 4) % 4];
 }
 
+/** Clockwise quarter turns from `from` to `to`: 0, 1 (cw), 2 (about-face), 3 (ccw). */
+export function quarterTurnsBetween(from: Direction, to: Direction): number {
+  return (DIRECTIONS.indexOf(to) - DIRECTIONS.indexOf(from) + 4) % 4;
+}
+
 export function step(pos: Position, dir: Direction): Position {
   const v = DIR_VECTORS[dir];
   return { x: pos.x + v.x, y: pos.y + v.y };

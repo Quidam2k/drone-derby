@@ -17,6 +17,8 @@ export interface RobotVisual {
   checkpoints: number;
   /** False while destroyed (fell/exploded) or eliminated — not drawn. */
   visible: boolean;
+  /** Drawn see-through — respawned onto a shared archive (#8405). */
+  virtual?: boolean;
   /** Drawn dimmed — all systems off for the current turn. */
   poweredDown?: boolean;
   eliminated: boolean;
@@ -41,6 +43,7 @@ export function initialVisual(state: GameState): VisualState {
       lives: r.lives,
       checkpoints: r.checkpoints,
       visible: !r.destroyed && !r.eliminated,
+      virtual: r.virtual === true, // #8405
       poweredDown: r.poweredDown === true,
       eliminated: r.eliminated,
     })),
@@ -101,7 +104,10 @@ export function applyEvent(v: VisualState, e: EngineEvent): VisualState {
         damage: RESPAWN_DAMAGE,
         visible: true,
         poweredDown: false,
+        virtual: e.virtual === true, // #8405
       });
+    case 'robot-materialized': // #8405: a lone virtual robot is solid again
+      return updateRobot(v, e.player, { virtual: false });
     case 'robot-powered-down':
       return updateRobot(v, e.player, { poweredDown: true });
     case 'robot-powered-up':

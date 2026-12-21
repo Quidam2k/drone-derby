@@ -5,6 +5,7 @@ import {
   flagAt,
   inBounds,
   opposite,
+  quarterTurnsBetween,
   rotate,
   samePos,
   step,
@@ -102,6 +103,7 @@ export function executeTurn(
 
   prepareTurn(ctx, programs);
   emit(ctx, { type: 'turn-started', turn: s.turn });
+  materializeRobots(ctx);
   applyRespawnFacing(ctx, choices?.respawnFacing);
   powerDownRepair(ctx);
 
@@ -192,8 +194,39 @@ function isActive(ctx: Ctx, idx: number): boolean {
   return !r.destroyed && !r.eliminated;
 }
 
-function robotIndexAt(ctx: Ctx, pos: Position): number {
-  return ctx.s.robots.findIndex((r) => !r.destroyed && !r.eliminated && samePos(r.pos, pos));
+/**
+ * The solid robot at `pos`, or -1. Virtual robots (#8405) are not there to
+ * other robots, so they are never returned; and a virtual `viewer` sees
+ * nobody — it passes through everything.
+ */
+function robotIndexAt(ctx: Ctx, pos: Position, viewer?: number): number {
+  if (viewer !== undefined && ctx.s.robots[viewer].virtual) return -1;
+  return ctx.s.robots.findIndex(
+    (r) => !r.destroyed && !r.eliminated && !r.virtual && samePos(r.pos, pos),
+  );
+}
+
+/** Every robot in play at `pos`, solid or virtual, in seat order. */
+function robotsAt(ctx: Ctx, pos: Position): number[] {
+  const out: number[] = [];
+  ctx.s.robots.forEach((r, idx) => {
+    if (!r.destroyed && !r.eliminated && samePos(r.pos, pos)) out.push(idx);
+  });
+  return out;
+}
+
+/**
+ * Virtual robots (#8405, the 2005 rule): one that respawned onto a shared
+ * archive becomes solid at the start of the first turn it begins alone on
+ * its square. Checked once per turn, never mid-turn.
+ */
+function materializeRobots(ctx: Ctx): void {
+  ctx.s.robots.forEach((robot, idx) => {
+    if (!robot.virtual || !isActive(ctx, idx)) return;
+    if (robotsAt(ctx, robot.pos).length > 1) return;
+    delete robot.virtual;
+    emit(ctx, { type: 'robot-materialized', player: robot.player, pos: { ...robot.pos } });
+  });
 }
 
 /**
@@ -351,7 +384,7 @@ function teleportJump(ctx: Ctx, idx: number, distance: number): boolean {
     killRobot(ctx, idx, { type: 'robot-fell', player: robot.player, cause: 'edge', at: last });
     return true;
   }
-  if (robotIndexAt(ctx, dest) !== -1) return false;
+  if (robotIndexAt(ctx, dest, idx) !== -1) return false;
   robot.pos = { ...dest };
   emit(ctx, {
     type: 'robot-teleported',
@@ -419,7 +452,7 @@ function tryStep(ctx: Ctx, idx: number, dir: Direction, moverPushed = false): bo
       repulse(ctx, chain[chain.length - 1], dir);
       return false;
     }
-    const occupant = robotIndexAt(ctx, next);
+    const occupant = robotIndexAt(ctx, next, idx);
     if (occupant === -1) break;
     chain.push(occupant);
     scan = next;
@@ -483,7 +516,7 @@ function maybePortal(ctx: Ctx, idx: number): void {
   const tile = tileAt(s.board, robot.pos);
   if (tile.kind !== 'portal') return;
   const twin = twinPortal(s.board, robot.pos, tile.color);
-  if (!twin || robotIndexAt(ctx, twin) !== -1) return; // unpaired/occupied → inert
+  if (!twin || robotIndexAt(ctx, twin, idx) !== -1) return; // unpaired/occupied → inert
   const from = { ...robot.pos };
   robot.pos = { ...twin };
   emit(ctx, { type: 'robot-teleported', player: robot.player, from, to: { ...twin }, via: 'portal' });
@@ -527,6 +560,10 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
   }
 
   const live = () => proposals.filter((p) => !p.cancelled);
+  // Two riders only contend when both are solid: a virtual robot ignores
+  // the others and they ignore it (#8405).
+  const contend = (p: Proposal, q: Proposal) =>
+    q !== p && !s.robots[p.idx].virtual && !s.robots[q.idx].virtual;
   const hasLiveProposal = (idx: number) => live().some((p) => p.idx === idx);
 
   // Cancel until stable: converging robots, head-on swaps, and moves into a
@@ -535,13 +572,13 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
   while (changed) {
     changed = false;
     for (const p of live()) {
-      const blockerIdx = robotIndexAt(ctx, p.to);
+      const blockerIdx = robotIndexAt(ctx, p.to, p.idx);
       if (blockerIdx !== -1 && blockerIdx !== p.idx && !hasLiveProposal(blockerIdx)) {
         p.cancelled = true;
         changed = true;
         continue;
       }
-      const rival = live().find((q) => q !== p && samePos(q.to, p.to));
+      const rival = live().find((q) => contend(p, q) && samePos(q.to, p.to));
       if (rival) {
         p.cancelled = true;
         rival.cancelled = true;
@@ -549,7 +586,7 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
         continue;
       }
       const swapper = live().find(
-        (q) => q !== p && samePos(q.to, p.from) && samePos(p.to, q.from),
+        (q) => contend(p, q) && samePos(q.to, p.from) && samePos(p.to, q.from),
       );
       if (swapper) {
         p.cancelled = true;
@@ -574,15 +611,16 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
       to: p.to,
       express: p.express,
     });
-    // 1994 curve rule: a robot the BELT carries onto a curved section, in
-    // across the curve's entry edge, rotates with the bend. Walking, pushing
-    // and respawning onto curves never rotate (they don't come through here),
-    // and neither does being conveyed in from a non-entry side.
+    // Belt turn (#8404, the 2005 rule, as Hedgerow Hustle): a robot the BELT
+    // carries onto a belt pointing a quarter-turn away from the way it was
+    // carried turns with it — a curve's entry edge, and a merge or T-merge
+    // from either side. Walking, pushing and respawning onto a belt never
+    // turn (they don't come through here); nor does a head-on belt.
     const dest = tileAt(s.board, p.to);
-    if (dest.kind === 'conveyor' && dest.curve) {
-      const cw = dest.curve === 'cw';
-      const entryDir = rotate(dest.dir, cw ? -1 : 1);
-      if (p.dir === entryDir) {
+    if (dest.kind === 'conveyor') {
+      const bend = quarterTurnsBetween(p.dir, dest.dir);
+      if (bend === 1 || bend === 3) {
+        const cw = bend === 1;
         const from = robot.facing;
         robot.facing = rotate(from, cw ? 1 : -1);
         emit(ctx, { type: 'conveyor-rotated', player: robot.player, cw, from, to: robot.facing });
@@ -625,15 +663,16 @@ function openTrapdoors(ctx: Ctx): void {
 function firePushers(ctx: Ctx, register: number): void {
   for (const pusher of ctx.s.board.pushers ?? []) {
     if (!pusher.registers.includes(register)) continue;
-    const idx = robotIndexAt(ctx, pusher.pos);
-    if (idx === -1) continue;
-    emit(ctx, {
-      type: 'pusher-fired',
-      at: { ...pusher.pos },
-      dir: pusher.facing,
-      player: ctx.s.robots[idx].player,
-    });
-    tryStep(ctx, idx, pusher.facing, true);
+    // A virtual robot sharing the cell is shoved too, on its own (#8405).
+    for (const idx of robotsAt(ctx, pusher.pos)) {
+      emit(ctx, {
+        type: 'pusher-fired',
+        at: { ...pusher.pos },
+        dir: pusher.facing,
+        player: ctx.s.robots[idx].player,
+      });
+      tryStep(ctx, idx, pusher.facing, true);
+    }
   }
 }
 
@@ -647,11 +686,11 @@ function firePushers(ctx: Ctx, register: number): void {
 function fireCrushers(ctx: Ctx, register: number): void {
   for (const crusher of ctx.s.board.crushers ?? []) {
     if (!crusher.registers.includes(register)) continue;
-    const idx = robotIndexAt(ctx, crusher.pos);
-    if (idx === -1) continue;
-    const robot = ctx.s.robots[idx];
-    emit(ctx, { type: 'crusher-crushed', player: robot.player, at: { ...crusher.pos } });
-    killRobot(ctx, idx, { type: 'robot-destroyed', player: robot.player, at: { ...robot.pos } });
+    for (const idx of robotsAt(ctx, crusher.pos)) {
+      const robot = ctx.s.robots[idx];
+      emit(ctx, { type: 'crusher-crushed', player: robot.player, at: { ...crusher.pos } });
+      killRobot(ctx, idx, { type: 'robot-destroyed', player: robot.player, at: { ...robot.pos } });
+    }
   }
 }
 
@@ -671,31 +710,44 @@ function rotateGears(ctx: Ctx): void {
 // ---------------------------------------------------------------------------
 // Lasers and damage
 
-/** Trace a beam; returns cells crossed and the index of the robot hit (-1 if none). */
+/**
+ * Trace a beam; returns cells crossed, the index of the solid robot that
+ * stops it (-1 if none), and the virtual robots it passes through (#8405).
+ * Only a board beam (`hitsVirtual`) burns virtual robots — every one on a
+ * cell it reaches, including the cell where a solid robot stops it — and
+ * none of them ever stops a beam. Robot lasers ignore virtual robots.
+ */
 function traceBeam(
   ctx: Ctx,
   start: Position,
   dir: Direction,
   includeStart: boolean,
-): { path: Position[]; hit: number } {
+  hitsVirtual: boolean,
+): { path: Position[]; hit: number; virtualHits: number[] } {
   const { s } = ctx;
   const path: Position[] = [];
+  const virtualHits: number[] = [];
+  const enter = (cell: Position): number => {
+    path.push(cell);
+    if (hitsVirtual) {
+      for (const idx of robotsAt(ctx, cell)) if (s.robots[idx].virtual) virtualHits.push(idx);
+    }
+    return robotIndexAt(ctx, cell);
+  };
   let cur = start;
   if (includeStart) {
-    path.push(cur);
-    const hit = robotIndexAt(ctx, cur);
-    if (hit !== -1) return { path, hit };
+    const hit = enter(cur);
+    if (hit !== -1) return { path, hit, virtualHits };
   }
   for (;;) {
     if (wallBlocked(s.board, cur, dir)) break;
     const next = step(cur, dir);
     if (!inBounds(s.board, next)) break;
     cur = next;
-    path.push(cur);
-    const hit = robotIndexAt(ctx, cur);
-    if (hit !== -1) return { path, hit };
+    const hit = enter(cur);
+    if (hit !== -1) return { path, hit, virtualHits };
   }
-  return { path, hit: -1 };
+  return { path, hit: -1, virtualHits };
 }
 
 /**
@@ -711,11 +763,12 @@ function fireLasers(ctx: Ctx): void {
   interface Shot {
     event: EngineEvent;
     hit: number;
+    virtualHits: number[];
     strength: number;
   }
   const shots: Shot[] = [];
   for (const laser of s.board.lasers) {
-    const { path, hit } = traceBeam(ctx, laser.pos, laser.facing, true);
+    const { path, hit, virtualHits } = traceBeam(ctx, laser.pos, laser.facing, true, true);
     shots.push({
       event: {
         type: 'laser-fired',
@@ -725,6 +778,7 @@ function fireLasers(ctx: Ctx): void {
         strength: laser.strength,
       },
       hit,
+      virtualHits,
       strength: laser.strength,
     });
   }
@@ -734,7 +788,9 @@ function fireLasers(ctx: Ctx): void {
     // Powered down: all systems off — it doesn't fire, but it still gets hit
     // (isActive is untouched, so beams and robotIndexAt still find it).
     if (robot.poweredDown) continue;
-    const { path, hit } = traceBeam(ctx, robot.pos, robot.facing, false);
+    // Virtual: not there to other robots, so it neither fires nor is shot.
+    if (robot.virtual) continue;
+    const { path, hit } = traceBeam(ctx, robot.pos, robot.facing, false, false);
     shots.push({
       event: {
         type: 'laser-fired',
@@ -745,12 +801,14 @@ function fireLasers(ctx: Ctx): void {
         strength: ROBOT_LASER_STRENGTH,
       },
       hit,
+      virtualHits: [],
       strength: ROBOT_LASER_STRENGTH,
     });
   }
   for (const shot of shots) emit(ctx, shot.event);
   for (const shot of shots) {
     if (shot.hit !== -1) applyDamage(ctx, shot.hit, shot.strength);
+    for (const idx of shot.virtualHits) applyDamage(ctx, idx, shot.strength);
   }
 }
 
@@ -827,6 +885,7 @@ function killRobot(ctx: Ctx, idx: number, causeEvent: EngineEvent): void {
   robot.destroyed = true;
   robot.lockedRegisters = [null, null, null, null, null];
   delete robot.poweredDown; // destruction ends a power-down
+  delete robot.virtual; // decided afresh when it respawns
   robot.lives -= 1;
   emit(ctx, { type: 'life-lost', player: robot.player, remaining: robot.lives });
   if (robot.lives <= 0) {
@@ -979,34 +1038,49 @@ function applyPowerDownChoices(ctx: Ctx, names: PlayerId[] | undefined): void {
   }
 }
 
+/**
+ * Respawn on the archive (2005 rule, #8405): a robot coming back onto an
+ * archive another robot is standing on, or that another robot is coming
+ * back to at the same time, comes back VIRTUAL — it shares the square and
+ * passes through robots until it starts a turn alone. Nobody is bumped.
+ */
 function respawnRobots(ctx: Ctx): void {
   const { s } = ctx;
+  const returning = s.robots.filter((r) => r.destroyed && !r.eliminated);
   for (let idx = 0; idx < s.robots.length; idx++) {
     const robot = s.robots[idx];
     if (!robot.destroyed || robot.eliminated) continue;
     robot.pos = respawnSpot(ctx, robot.archive);
+    const shared =
+      robotsAt(ctx, robot.pos).length > 0 ||
+      (samePos(robot.pos, robot.archive) &&
+        returning.some((r) => r !== robot && samePos(r.archive, robot.archive)));
     robot.facing = 'N'; // player's facing choice arrives with next turn's program
     robot.damage = RESPAWN_DAMAGE;
     robot.destroyed = false;
     robot.justRespawned = true;
+    if (shared) robot.virtual = true;
     emit(ctx, {
       type: 'robot-respawned',
       player: robot.player,
       pos: { ...robot.pos },
       facing: robot.facing,
+      ...(shared ? { virtual: true as const } : {}),
     });
   }
 }
 
 /**
- * The archive cell, or if occupied the nearest free non-pit cell (scanning
- * outward by Manhattan distance, then row-major — deterministic).
+ * The archive cell — shared, if need be (see respawnRobots). Only an archive
+ * that is off the board or a pit falls back to the nearest empty non-pit
+ * cell (scanning outward by Manhattan distance, then row-major —
+ * deterministic).
  */
 function respawnSpot(ctx: Ctx, archive: Position): Position {
   const { s } = ctx;
-  const free = (p: Position) =>
-    inBounds(s.board, p) && tileAt(s.board, p).kind !== 'pit' && robotIndexAt(ctx, p) === -1;
-  if (free(archive)) return { ...archive };
+  const standable = (p: Position) => inBounds(s.board, p) && tileAt(s.board, p).kind !== 'pit';
+  if (standable(archive)) return { ...archive };
+  const free = (p: Position) => standable(p) && robotsAt(ctx, p).length === 0;
   const maxRadius = s.board.width + s.board.height;
   for (let radius = 1; radius <= maxRadius; radius++) {
     for (let y = archive.y - radius; y <= archive.y + radius; y++) {

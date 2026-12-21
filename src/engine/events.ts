@@ -53,7 +53,16 @@ export type EngineEvent =
   | { type: 'robot-destroyed'; player: PlayerId; at: Position }
   | { type: 'life-lost'; player: PlayerId; remaining: number }
   | { type: 'player-eliminated'; player: PlayerId }
-  | { type: 'robot-respawned'; player: PlayerId; pos: Position; facing: Direction }
+  | {
+      type: 'robot-respawned';
+      player: PlayerId;
+      pos: Position;
+      facing: Direction;
+      /** Came back onto a shared archive, so it is virtual (#8405). */
+      virtual?: true;
+    }
+  /** A virtual robot started a turn alone on its square and is solid again (#8405). */
+  | { type: 'robot-materialized'; player: PlayerId; pos: Position }
   | { type: 'robot-powered-down'; player: PlayerId }
   | { type: 'robot-powered-up'; player: PlayerId }
   | { type: 'checkpoint-claimed'; player: PlayerId; checkpoint: number }

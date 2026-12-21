@@ -183,6 +183,8 @@ export function interestOf(e: EngineEvent): number {
       return e.source === 'robot' ? 0.4 : 0.15;
     case 'robot-respawned':
       return 0.65;
+    case 'robot-materialized':
+      return 0.3;
     case 'robot-teleported':
       // A robot blinking across the board is a story on par with a hit.
       return 0.7;
@@ -271,6 +273,7 @@ export function eventPoints(e: EngineEvent, ctx: DirectorContext): { x: number; 
         ? [{ x: e.at.x, y: e.at.y }, ...offBoardPoints(e.at, ctx)]
         : [{ x: e.at.x, y: e.at.y }];
     case 'robot-respawned':
+    case 'robot-materialized':
       return [{ x: e.pos.x, y: e.pos.y }];
     case 'laser-fired': {
       // Both ends of the beam, so muzzle and impact are both on screen.

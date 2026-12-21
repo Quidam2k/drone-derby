@@ -76,9 +76,9 @@ describe('pits, lives, respawn', () => {
     expect(racerOf(r, 'a').pos).toEqual({ q: 5, r: 4 });
     expect(racerOf(r, 'a').lives).toBe(3);
     expect(racerOf(r, 'b').lives).toBe(2);
-    // b's archive was (5,4) and a now stands there, so b respawns at the first
-    // nearest free hex in q-then-r scan order
-    expect(racerOf(r, 'b').pos).toEqual({ q: 4, r: 4 });
+    // b's archive was (5,4) and a now stands there, so b shares it, virtual
+    expect(racerOf(r, 'b').pos).toEqual({ q: 5, r: 4 });
+    expect(racerOf(r, 'b').virtual).toBe(true);
   });
 
   it('only the head of a pushed chain falls into the pit', () => {
@@ -217,7 +217,7 @@ describe('pits, lives, respawn', () => {
     expect(racerOf(r, 'a').lockedRegisters).toEqual([null, null, null, null, null]);
   });
 
-  it('respawn on an occupied archive picks the nearest free hex deterministically', () => {
+  it('respawn on an occupied archive shares it, virtual (#8405)', () => {
     const b = axialBoard(10, 10);
     setTile(b, { q: 6, r: 5 }, { kind: 'pit' });
     const s = makeState(b, [racer('a', 5, 5, 2), racer('b', 4, 5, 2)]);
@@ -227,35 +227,46 @@ describe('pits, lives, respawn', () => {
       b: prog(null, card('move1', 500)),
     });
     expect(racerOf(r, 'b').pos).toEqual({ q: 5, r: 5 });
-    // ring around (5,5), scanned by q then r: (4,5) comes first and is free
-    expect(racerOf(r, 'a').pos).toEqual({ q: 4, r: 5 });
+    expect(racerOf(r, 'a').pos).toEqual({ q: 5, r: 5 });
+    expect(racerOf(r, 'a').virtual).toBe(true);
+    expect(racerOf(r, 'b').virtual).toBeUndefined();
   });
 
-  it('the displaced respawn skips pit hexes', () => {
+  // Only an archive that is itself a pit sends a racer elsewhere: the first
+  // nearest empty non-pit hex, scanned by q then r. Here a's archive is the
+  // pit it falls into, (6,5); its ring is (5,5) (5,6) (6,4) (6,6) (7,4) (7,5).
+  it('a pit archive falls back to the nearest empty hex, skipping racers and pits', () => {
     const b = axialBoard(10, 10);
     setTile(b, { q: 6, r: 5 }, { kind: 'pit' });
-    setTile(b, { q: 4, r: 5 }, { kind: 'pit' });
-    const s = makeState(b, [racer('a', 5, 5, 2), racer('b', 5, 4, 3)]);
+    setTile(b, { q: 5, r: 6 }, { kind: 'pit' });
+    const s = makeState(b, [
+      racer('a', 5, 5, 2, { archive: { q: 6, r: 5 } }),
+      racer('b', 5, 4, 3),
+    ]);
     const r = run(s, {
       a: prog(card('move1', 600)), // into the pit at (6,5)
       b: prog(null, card('move1', 500)), // b steps down onto (5,5)
     });
     expect(racerOf(r, 'b').pos).toEqual({ q: 5, r: 5 });
-    // (4,5) is a pit, so the scan moves on to (4,6)
-    expect(racerOf(r, 'a').pos).toEqual({ q: 4, r: 6 });
+    // (5,5) has b and (5,6) is a pit, so the scan moves on to (6,4)
+    expect(racerOf(r, 'a').pos).toEqual({ q: 6, r: 4 });
+    expect(racerOf(r, 'a').virtual).toBeUndefined();
   });
 
-  it('the displaced respawn never lands in a hole outside the sparse board', () => {
+  it('the pit-archive fallback never lands in a hole outside the sparse board', () => {
     const b = axialBoard(10, 10);
-    delete b.cells['4,5'];
-    delete b.cells['4,6'];
+    delete b.cells['5,6'];
+    delete b.cells['6,4'];
     setTile(b, { q: 6, r: 5 }, { kind: 'pit' });
-    const s = makeState(b, [racer('a', 5, 5, 2), racer('b', 5, 4, 3)]);
+    const s = makeState(b, [
+      racer('a', 5, 5, 2, { archive: { q: 6, r: 5 } }),
+      racer('b', 5, 4, 3),
+    ]);
     const r = run(s, {
       a: prog(card('move1', 600)),
       b: prog(null, card('move1', 500)),
     });
-    // ring around (5,5) minus the holes and the pit: (5,4) was vacated by b
-    expect(racerOf(r, 'a').pos).toEqual({ q: 5, r: 4 });
+    // ring around (6,5) minus b on (5,5) and the two holes: (6,6)
+    expect(racerOf(r, 'a').pos).toEqual({ q: 6, r: 6 });
   });
 });

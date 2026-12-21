@@ -101,11 +101,14 @@ function checkInvariants(state: GameState, where: string, final = false): void {
     expect(racer.damage, `${who}: damage in range`).toBeLessThan(10);
     expect(racer.lives, `${who}: lives in range`).toBeGreaterThan(0);
 
-    // Resting racers are on the board, not sharing a hex, never in a pit.
+    // Resting racers are on the board, no two SOLID racers share a hex (a
+    // virtual one may, #8405), and none sits in a pit.
     expect(racer.destroyed, `${who}: nobody rests destroyed`).toBe(false);
     const key = hexKey(racer.pos);
-    expect(occupied.has(key), `${who}: shares ${key} with ${occupied.get(key)}`).toBe(false);
-    occupied.set(key, racer.player);
+    if (!racer.virtual) {
+      expect(occupied.has(key), `${who}: shares ${key} with ${occupied.get(key)}`).toBe(false);
+      occupied.set(key, racer.player);
+    }
     expect(inBounds(state.board, racer.pos), `${who}: on board`).toBe(true);
     expect(tileAt(state.board, racer.pos)?.kind, `${who}: not resting in a pit`).not.toBe('pit');
     expect(inBounds(state.board, racer.archive), `${who}: archive on board`).toBe(true);

@@ -167,6 +167,14 @@ export interface RacerState {
   poweredDown?: boolean;
   /** Out of lives. Permanent. */
   eliminated: boolean;
+  /**
+   * Virtual (#8405): respawned onto an archive another racer shared. Other
+   * racers pass through it — it can't push, be pushed, block, shoot or be
+   * shot by racers — but board elements and board lasers still act on it.
+   * Becomes solid at the start of a turn it begins alone on its hex.
+   * Optional so stored states stay valid (absent = solid).
+   */
+  virtual?: boolean;
 }
 
 /** The single shared 84-card deck all players draw from. */

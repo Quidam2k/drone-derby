@@ -64,7 +64,7 @@ describe('pits, lives, respawn', () => {
     expect(robotOf(r, 'a').checkpoints).toBe(1); // claims survive death
   });
 
-  it('respawn on an occupied archive picks the nearest free cell deterministically', () => {
+  it('respawn on an occupied archive shares it, virtual (#8405)', () => {
     const b = emptyBoard('pits', 10, 10);
     setTile(b, 6, 5, { kind: 'pit' });
     const s = makeState(b, [robot('a', 5, 5, 'E'), robot('b', 4, 5, 'E')]);
@@ -74,7 +74,8 @@ describe('pits, lives, respawn', () => {
       b: prog(null, card('move1', 500)),
     });
     expect(robotOf(r, 'b').pos).toEqual({ x: 5, y: 5 });
-    // nearest free non-pit cell by Manhattan distance, scanning N row first
-    expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 4 });
+    expect(robotOf(r, 'a').pos).toEqual({ x: 5, y: 5 });
+    expect(robotOf(r, 'a').virtual).toBe(true);
+    expect(robotOf(r, 'b').virtual).toBeUndefined();
   });
 });

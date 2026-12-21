@@ -28,10 +28,16 @@ import { theGauntlet } from '../boards';
  * the game it deals actually exercises the rules — the first one tried ended on
  * turn 7 with everyone in a pit, having never fired a pusher, claimed a
  * checkpoint or ridden a belt. A golden like that passes while half the
- * rulebook rots. This one runs 18 turns to a real winner and fires every
+ * rulebook rots. This one runs 11 turns to a real winner and fires every
  * mechanic the waypoint assertions below name.
+ *
+ * Re-chosen for #8404/#8405/#8407 (The Gauntlet's lasers moved onto its
+ * walls, which changed every game on it): of 20,000 seeds scanned from
+ * 3393000, 53 still fired every waypoint, and this is the only one that also
+ * brings a robot back virtual onto a shared archive and sees it go solid.
+ * (The old seed, 3393007, stopped riding an express belt.)
  */
-export const GOLDEN_SEED = 3393007;
+export const GOLDEN_SEED = 3411141;
 export const GOLDEN_PLAYERS = ['Ada', 'Rex', 'Cy'];
 /** Long enough for pits, respawns and checkpoints; short enough to read. */
 export const GOLDEN_MAX_TURNS = 25;
@@ -72,6 +78,8 @@ function snapshotRobots(state: GameState) {
     checkpoints: r.checkpoints,
     destroyed: r.destroyed,
     eliminated: r.eliminated,
+    /** Respawned onto a shared archive and not yet solid again (#8405). */
+    virtual: r.virtual === true,
     /** Damage locks registers from 5 downward; repair releases them again. */
     lockedCount: r.lockedRegisters.filter((c) => c !== null).length,
   }));
