@@ -147,10 +147,19 @@ export function plainHexes(board: HexBoardDef): string[] {
 /** Nothing on a hex stands closer to its centre than this, so a racer never stands in it. */
 export const CLEAR_RADIUS = 0.34;
 
+/** Is this ground within `reach` of a pit's middle? Nothing grows close enough to lean over one. */
+export function nearPit(board: HexBoardDef): (p: Ground, reach: number) => boolean {
+  const pits = Object.keys(board.cells).filter((k) => board.cells[k].kind === 'pit').map((k) => hexToWorld(parseKey(k)));
+  return (p, reach) => pits.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < reach);
+}
+/** A pit's own half-width, and as far again as a plant this tall hides from the lowest view of play. */
+const pitClear = (tall: number) => HEX_SIZE + tall * 1.8;
+
 /** Grass tufts and small flowers near the corners of some plain hexes. */
 export function meadowSpots(board: HexBoardDef): { tufts: Spot[]; flowers: Spot[] } {
   const tufts: Spot[] = [];
   const flowers: Spot[] = [];
+  const pitBy = nearPit(board);
   for (const key of plainHexes(board)) {
     const { q, r } = parseKey(key);
     const c = hexToWorld({ q, r });
@@ -167,15 +176,18 @@ export function meadowSpots(board: HexBoardDef): { tufts: Spot[]; flowers: Spot[
         yaw: hash01(q, r, i, 16) * Math.PI * 2,
         tint: hash01(q, r, i, 17),
       };
+      if (pitBy(spot, pitClear(0.17 * spot.scale))) continue;
       (hash01(q, r, i, 18) < 0.3 ? flowers : tufts).push(spot);
     }
   }
   return { tufts, flowers };
 }
 
+const REED_HEIGHT = 0.48;
 /** Reeds on plain hexes that touch water, along the shared edge. */
 export function reedSpots(board: HexBoardDef): Spot[] {
   const out: Spot[] = [];
+  const pitBy = nearPit(board);
   for (const key of plainHexes(board)) {
     const h = parseKey(key);
     for (const f of FACINGS) {
@@ -185,14 +197,15 @@ export function reedSpots(board: HexBoardDef): Spot[] {
       const v = facingVector(f);
       for (let i = 0; i < 2; i++) {
         const t = (hash01(h.q, h.r, f, i, 22) - 0.5) * HEX_SIZE * 0.8;
-        out.push({
+        const spot: Spot = {
           x: mid.x - v.x * 0.06 - v.z * t,
           y: 0,
           z: mid.z - v.z * 0.06 + v.x * t,
           scale: 0.8 + hash01(h.q, h.r, f, i, 23) * 0.5,
           yaw: hash01(h.q, h.r, f, i, 24) * Math.PI * 2,
           tint: hash01(h.q, h.r, f, i, 25),
-        });
+        };
+        if (!pitBy(spot, pitClear(REED_HEIGHT * spot.scale))) out.push(spot);
       }
     }
   }

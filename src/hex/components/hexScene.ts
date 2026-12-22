@@ -83,16 +83,18 @@ import {
 import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
 import { buildSpectators } from './spectators';
 import { buildWoodland, type Woodland } from './woodland';
+import { facingArrow } from '../../components/board3d/facingArrow';
 import { createDaylight } from './daylight';
+import { atTheStart, noteRace, opensNow } from './openingShot';
 import { HexFx } from './hexFx';
 import { buildTurf } from './turf';
 import { buildWater, type Water } from './water';
 
+/** Six ways to face, not four: a slimmer head than the derby's, so its tip is never taken for a tail. */
+const ARROW = { from: 0.46, to: 1.1, halfWidth: 0.19, edge: 0.035, y: 0.13 };
+
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
-
-/** Courses that have already had their opening flyover on this page. */
-const flownCourses = new Set<string>();
 
 export type HexSceneInput = HexBoardProps;
 
@@ -316,6 +318,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       const at = (mesh: THREE.Mesh) => {
         mesh.position.set(c.x - v.x * 0.36, BEAM_HEIGHT, c.z - v.z * 0.36);
         mesh.rotation.y = facingYaw(l.facing);
+        mesh.name = 'missile stone';
         mesh.castShadow = true;
         group.add(mesh);
       };
@@ -412,6 +415,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       if (board.cells[key].kind !== 'trapdoor') continue;
       const c = hexToWorld(parseKey(key));
       const rimMesh = new THREE.Mesh(rim.geometry, rim.material);
+      rimMesh.name = 'burrow';
       rimMesh.position.set(c.x, 0, c.z);
       rimMesh.receiveShadow = true;
       group.add(rimMesh);
@@ -419,6 +423,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       if (lidPiece) {
         // The lid's origin is its hinge, on the burrow's north edge.
         lid = new THREE.Mesh(lidPiece.geometry, lidPiece.material);
+        lid.name = 'burrow';
         lid.position.set(c.x, LID_HINGE_Y, c.z - LID_RADIUS);
         lid.rotation.x = -LID_REST;
         lid.castShadow = true;
@@ -590,6 +595,8 @@ export async function createHexScene(
   let cameraPlaced = false;
   /** Seconds into the opening, or null when it is not playing. */
   let openT: number | null = null;
+  /** When its first frame was drawn: it runs on the wall clock, so slow frames never make it longer. */
+  let openFrom: number | null = null;
   /** The win: how long ago, and where. */
   let win: { t: number; x: number; z: number } | null = null;
   /** So a follow-mode change re-aims even when the frame would do. */
@@ -645,11 +652,10 @@ export async function createHexScene(
     flyIfNew();
   }
 
-  /** Open low in the grass the first time a course appears on this page. */
+  /** Open low in the grass at the start of a game, and at no other time. */
   function flyIfNew(): void {
-    if (still() || flownCourses.has(board.name)) return;
-    flownCourses.add(board.name);
-    openT = 0;
+    openT = opensNow(current) && !still() ? 0 : null;
+    openFrom = null;
   }
 
   // ---------------------------------------------------------------- camera
@@ -706,7 +712,7 @@ export async function createHexScene(
   }
 
   /** Ease the camera. Returns true while moving. */
-  function stepCamera(dt: number): boolean {
+  function stepCamera(dt: number, now: number): boolean {
     const want = getView();
     const kv = cameraPlaced ? 1 - Math.exp(-dt / VIEW_TAU) : 1;
     // Yaw wraps: take the short way round.
@@ -735,7 +741,9 @@ export async function createHexScene(
       win.t += dt;
       pose = blend(pose, winPose(win), winShare(win.t));
     } else if (openT !== null) {
-      openT += dt;
+      // The first frame stands still: it is a slow one, with everything to compile.
+      openFrom ??= openT > 0 ? now : null;
+      openT = openFrom === null ? 1e-3 : Math.max(1e-3, (now - openFrom) / 1000);
       if (still() || openT >= OPENING_SECONDS) openT = null;
       else pose = blend(pose, openingPose(current.visual.racers.map((r) => hexToWorld(r.pos)), lens()), openingLeft(openT));
     }
@@ -758,6 +766,10 @@ export async function createHexScene(
     if (!rig) {
       rig = makeRig(seat);
       rigs.set(player, rig);
+      const arrow = facingArrow(SEAT_COLORS[seat % SEAT_COLORS.length], ARROW);
+      // The player's colour as it is on the cards, not as the evening sun would tone it.
+      for (const part of arrow.children) ((part as THREE.Mesh).material as THREE.Material).toneMapped = false;
+      rig.object.add(arrow);
       scene.add(rig.object);
       place(rig, pos, facing);
       rig.snap();
@@ -791,6 +803,10 @@ export async function createHexScene(
   function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
     if (!e) return;
     fx.play(e, isStill);
+    if (e.type === 'racer-fell' || e.type === 'racer-destroyed') {
+      const arrow = rigs.get(e.player)?.object.getObjectByName('facing-arrow');
+      if (arrow) arrow.visible = false;
+    }
     switch (e.type) {
       case 'damage':
         rigs.get(e.player)?.hit();
@@ -967,7 +983,7 @@ export async function createHexScene(
     if (!settled && last && !pinned && governor.sample(now - last)) stepDown();
     const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
     last = now;
-    let moving = stepCamera(dt);
+    let moving = stepCamera(dt, now);
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     moving = fx.step(dt) || moving;
@@ -1034,10 +1050,13 @@ export async function createHexScene(
   }
   // Any tap or key ends the opening: nobody waits for it.
   const skipOpening = () => {
-    if (openT !== null) openT = Math.max(openT, OPENING_SECONDS - 0.7);
+    if (openT === null) return;
+    openT = null;
+    requestFrame();
   };
-  window.addEventListener('pointerdown', skipOpening);
-  window.addEventListener('keydown', skipOpening);
+  // In the capture phase, so a card that keeps its taps to itself still ends it.
+  window.addEventListener('pointerdown', skipOpening, true);
+  window.addEventListener('keydown', skipOpening, true);
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
 
@@ -1093,12 +1112,18 @@ export async function createHexScene(
         rig.setWorldTarget(at.x, at.z, Math.PI + THREE.MathUtils.degToRad(view.yaw + winPose(at).yaw + 24));
       }
       rig.setVisible(r.visible);
+      // Once the race is over there is no way forward to show.
+      const arrow = rig.object.getObjectByName('facing-arrow');
+      if (arrow) arrow.visible = next.visual.winner === null;
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true);
       rig.setStack(stackIndex(next.visual.racers, seat, (a, b) => sameHex(a.pos, b.pos)));
       rig.setStill(isStill);
     });
     updateGhosts(next, isStill);
+    // The race moves on without waiting for the opening.
+    if (next.events || !atTheStart(next)) openT = null;
+    noteRace(next);
     refocus();
 
     const e = next.currentEvent;
@@ -1158,8 +1183,8 @@ export async function createHexScene(
       unsubscribe();
       REDUCED_MOTION?.removeEventListener?.('change', requestFrame);
       observer.disconnect();
-      window.removeEventListener('pointerdown', skipOpening);
-      window.removeEventListener('keydown', skipOpening);
+      window.removeEventListener('pointerdown', skipOpening, true);
+      window.removeEventListener('keydown', skipOpening, true);
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();

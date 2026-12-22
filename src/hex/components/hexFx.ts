@@ -891,7 +891,7 @@ export class HexFx {
     // The winner, in light.
     this.speck({ shape: 'spark', at: [c.x, 0.45, c.z], life: 0.5, size: [0.6, 2.4], color: hue('#ffe9a0', 1.7), spin: 0.8, fade: [0, 0.7] });
     for (const [size, life, delay] of [[3.4, 2.4, 0], [2.4, FINALE_SECONDS - 0.6, 0.6]])
-      this.speck({ shape: 'glow', at: [c.x, 0.6, c.z - 0.4], life, delay, size: [size * 0.6, size], color: hue('#ffb848', 0.13), cover: 0, fade: [0.12, 0.6] });
+      this.speck({ shape: 'glow', at: [c.x, 0.6, c.z - 0.4], life, delay, size: [size * 0.6, size], color: hue('#ffb848', 0.07), cover: 0, fade: [0.12, 0.6] });
     this.petalRing(c, color, 0, 1.3);
     this.blossoms(c, 44, 0, 5.4, 3.6);
     this.streamers(c, this.high ? 8 : 4, colors, 0.03, 6.4, 2.8);
@@ -917,7 +917,8 @@ export class HexFx {
       const big = this.r(0.2, 0.34);
       this.speck({ shape: 'glow', at: [h.x + this.r(-0.4, 0.4), 0.05, h.z + this.r(-0.4, 0.4)], v: [0, this.r(0.35, 0.85), 0], life: this.r(2.2, 3.4), delay: this.r(0.2, 1.7), size: [big, big * 0.7], color: hue('#ffe07a', 2.8), cover: 0.2, drag: 0.2, sway: 0.3, fade: [0.2, 0.4] });
     }
-    this.light([c.x, 0.7, c.z + 0.7], 1.8, FINALE_SECONDS, '#ffbe62');
+    // Behind, as a rim: the sun is already full on that face.
+    this.light([c.x, 0.8, c.z - 0.8], 1.1, FINALE_SECONDS, '#ffbe62');
   }
 
   // --------------------------------------------------------------- the switch

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEX_BOARDS, hexKey } from '../engine';
+import { HEX_BOARDS, hexKey, parseKey } from '../engine';
 import { HEX_SIZE, boardBounds, edgeMidpoint, hexToWorld, nearestHex } from './hexLayout';
 import {
   CLEAR_RADIUS,
@@ -160,5 +160,15 @@ describe('a banner thins out only for a racer it hides', () => {
   it('follows the camera round', () => {
     const north = { ...eye, z: flag.z - (eye.z - flag.z) };
     expect(bannerHides(north, pole, Math.PI, hexToWorld({ q: 4, r: 3 }))).toBe(false);
+  });
+});
+
+describe('pits stay in plain sight (#8436)', () => {
+  it.each(HEX_BOARDS.map((b) => [b.name, b] as const))('nothing grows over a pit on %s', (_name, board) => {
+    const pits = Object.keys(board.cells).filter((k) => board.cells[k].kind === 'pit').map((k) => hexToWorld(parseKey(k)));
+    const { tufts, flowers } = meadowSpots(board);
+    for (const s of [...tufts, ...flowers, ...reedSpots(board)]) {
+      for (const p of pits) expect(Math.hypot(s.x - p.x, s.z - p.z)).toBeGreaterThan(0.75);
+    }
   });
 });
