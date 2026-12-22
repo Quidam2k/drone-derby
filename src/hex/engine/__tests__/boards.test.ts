@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Hex, HexBoardDef } from '../types';
-import { allHexes, flagAt, inBounds, lineOfFire, slabHex, spawnPos, tileAt } from '../board';
-import { ANT_TRAILS, FIRST_MEADOW, HEX_BOARDS, HEX_COURSE_INFO, MILLPOND } from '../boards';
+import { allHexes, flagAt, inBounds, lineOfFire, slabHex, spawnPos, tileAt, wallBlocked } from '../board';
+import { ANT_TRAILS, FIRST_MEADOW, HEDGE_GARDEN, HEX_BOARDS, HEX_COURSE_INFO, MILLPOND } from '../boards';
 import { handSize } from '../deck';
-import { hexKey, neighbors, parseKey, sameHex, step } from '../hex';
+import { hexKey, neighbors, opposite, parseKey, sameHex, step } from '../hex';
 import { createGame } from '../setup';
 import { validateBoard, walkable } from '../validate';
 
@@ -260,6 +260,42 @@ describe('MILLPOND', () => {
   });
 });
 
+describe('HEDGE_GARDEN', () => {
+  const centre = slabHex(6, 4);
+
+  it('puts the last flag in the middle of the garden', () => {
+    expect(flagAt(HEDGE_GARDEN, slabHex(1, 2))).toBe(1);
+    expect(flagAt(HEDGE_GARDEN, slabHex(11, 3))).toBe(2);
+    expect(flagAt(HEDGE_GARDEN, centre)).toBe(3);
+  });
+
+  it('the ant ring is one closed loop of twelve belts round the garden', () => {
+    const start = { q: centre.q, r: centre.r - 2 };
+    const seen = new Set<string>();
+    let pos: Hex = start;
+    do {
+      const t = tileAt(HEDGE_GARDEN, pos);
+      if (t?.kind !== 'conveyor') throw new Error(`no belt at ${hexKey(pos)}`);
+      seen.add(hexKey(pos));
+      pos = step(pos, t.dir);
+    } while (!sameHex(pos, start) && seen.size < 20);
+    expect(seen.size).toBe(12);
+  });
+
+  it('opens at three gates; the south stile lets you out but not in', () => {
+    const inner = neighbors(centre);
+    const entries = inner.flatMap((h, f) =>
+      ([0, 1, 2, 3, 4, 5] as const).flatMap((side) => {
+        const outside = step(h, side);
+        if (tileAt(HEDGE_GARDEN, outside)?.kind !== 'conveyor') return [];
+        return wallBlocked(HEDGE_GARDEN, outside, opposite(side)) ? [] : [f];
+      }),
+    );
+    expect(entries).toEqual([0, 2, 4]);
+    expect(wallBlocked(HEDGE_GARDEN, inner[3], 3)).toBe(false);
+  });
+});
+
 /** Hexes a racer can walk to from `from`: walls block, pits are never entered. */
 describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('starter course %s', (_name, board) => {
   it('validates clean', () => {
@@ -295,7 +331,7 @@ describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('starter course %s', 
 });
 
 describe('HEX_BOARDS', () => {
-  it('is First Meadow, Ant Trails, Millpond', () => {
-    expect(HEX_BOARDS.map((b) => b.name)).toEqual(['First Meadow', 'Ant Trails', 'Millpond']);
+  it('is First Meadow, Ant Trails, Millpond, Hedge Garden', () => {
+    expect(HEX_BOARDS.map((b) => b.name)).toEqual(['First Meadow', 'Ant Trails', 'Millpond', 'Hedge Garden']);
   });
 });

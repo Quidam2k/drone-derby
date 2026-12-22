@@ -1,4 +1,5 @@
-import type { Facing, HexBoardDef, HexTileDef } from './types';
+import type { Facing, Hex, HexBoardDef, HexTileDef } from './types';
+import { FACINGS, FACING_VECTORS, rotate, step } from './hex';
 import { emptySlab, setTile, slabHex } from './board';
 
 /**
@@ -146,12 +147,86 @@ function millpond(): HexBoardDef {
   return board;
 }
 
+/** Sides of the garden with an open gate: north, south-east, south-west. */
+const GARDEN_GATES: readonly Facing[] = [0, 2, 4];
+
+/**
+ * "Hedge Garden" — the showcase. The last flag stands in a walled garden at
+ * the middle of the course, and a ring of army ants marches round and round
+ * its hedge: ride the ring to a gate, or get carried past it. Two straight
+ * lanes lead in, a Trapdoor Spider sits on each, and the south gate is a
+ * stile you can only leave by. Flag 1 has a hedge at its back in the west; flag 2
+ * is across a stream in the east. Tall hedges split the start into lanes.
+ */
+function hedgeGarden(): HexBoardDef {
+  const board = emptySlab('Hedge Garden', 12, 10);
+  const put = (col: number, row: number, tile: HexTileDef) => setTile(board, slabHex(col, row), tile);
+  const wall = (col: number, row: number, side: Facing) =>
+    board.walls.push({ ...slabHex(col, row), side });
+
+  SPAWN_COLS.forEach((col, i) => put(col, 9, { kind: 'spawn', n: i + 1 }));
+
+  const centre = slabHex(6, 4);
+  const out = (f: Facing, steps: number): Hex => ({
+    q: centre.q + FACING_VECTORS[f].q * steps,
+    r: centre.r + FACING_VECTORS[f].r * steps,
+  });
+
+  put(1, 2, { kind: 'checkpoint', n: 1 });
+  put(11, 3, { kind: 'checkpoint', n: 2 });
+  setTile(board, centre, { kind: 'checkpoint', n: 3 });
+
+  // The ant ring, clockwise: from each corner two steps along, then turn.
+  let at = out(0, 2);
+  for (const dir of [2, 3, 4, 5, 0, 1] as const) {
+    for (let i = 0; i < 2; i++) {
+      setTile(board, at, { kind: 'conveyor', dir, express: false });
+      at = step(at, dir);
+    }
+  }
+
+  // The garden hedge: every outer edge of the six hexes round the flag, but
+  // for a gate at the end of each lane and the stile in the south.
+  for (const f of FACINGS) {
+    const hex = out(f, 1);
+    for (const side of [rotate(f, -1), f, rotate(f, 1)]) {
+      if (side === f && GARDEN_GATES.includes(f)) continue;
+      board.walls.push({ ...hex, side, ...(side === f && f === 3 ? { oneWay: 'in' as const } : {}) });
+    }
+  }
+  setTile(board, out(4, 3), { kind: 'trapdoor', registers: [2, 4] });
+  setTile(board, out(2, 3), { kind: 'trapdoor', registers: [1, 3, 5] });
+
+  // The stream in front of flag 2, running south into still water.
+  for (const row of [0, 1, 2, 3, 4]) put(10, row, { kind: 'water', current: 3 });
+  put(10, 5, { kind: 'water' });
+
+  // A hedge at flag 1's back, and the start lanes.
+  wall(1, 2, 3);
+  for (const row of [7, 8]) {
+    for (const side of [1, 2] as const) {
+      wall(3, row, side);
+      wall(7, row, side);
+    }
+  }
+
+  put(3, 0, { kind: 'pit' });
+  put(9, 7, { kind: 'pit' });
+
+  put(0, 6, { kind: 'wrench' });
+  put(11, 7, { kind: 'wrench' });
+
+  return board;
+}
+
 export const FIRST_MEADOW: HexBoardDef = firstMeadow();
 export const ANT_TRAILS: HexBoardDef = antTrails();
 export const MILLPOND: HexBoardDef = millpond();
 
+export const HEDGE_GARDEN: HexBoardDef = hedgeGarden();
+
 /** The first is the default course. */
-export const HEX_BOARDS: readonly HexBoardDef[] = [FIRST_MEADOW, ANT_TRAILS, MILLPOND];
+export const HEX_BOARDS: readonly HexBoardDef[] = [FIRST_MEADOW, ANT_TRAILS, MILLPOND, HEDGE_GARDEN];
 
 export type HexCourseLevel = 'easy' | 'medium' | 'hard';
 
@@ -160,4 +235,5 @@ export const HEX_COURSE_INFO: Readonly<Record<string, { level: HexCourseLevel; b
   'First Meadow': { level: 'easy', blurb: 'Open grass, a few pits and walls.' },
   'Ant Trails': { level: 'medium', blurb: 'Ant columns carry you off; gears turn you.' },
   Millpond: { level: 'hard', blurb: 'A stream, a whirlpool, pushers and Magic Missiles.' },
+  'Hedge Garden': { level: 'medium', blurb: 'A walled garden inside a ring of marching ants. Time the gates.' },
 };

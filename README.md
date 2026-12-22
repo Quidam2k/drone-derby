@@ -188,9 +188,9 @@ on its way to a woodland-race reskin with asymmetric racers. Two ways in:
   racer when the host starts is dealt a random free one**. The lobby's game
   list tags these games *Hedgerow Hustle*.
 
-What is there today — a first playable, not a finished game:
+What is there today:
 
-- 2–6 players, pass & play or online, on **three starter courses** — pick one
+- 2–6 players, pass & play or online, on **four starter courses** — pick one
   from the thumbnails at setup (pass & play) or on the *New online game* card:
 
   | Course | Level | What it teaches |
@@ -198,8 +198,9 @@ What is there today — a first playable, not a finished game:
   | First Meadow | easy | moving and turning: open grass, 4 pits, a few walls, two mending spots |
   | Ant Trails | medium | belts and gears: a long ant column running south-east between the start and flag 1, an express column south across the top, a short one north on the east side, and a gear where each long trail lets go |
   | Millpond | hard | everything that moves or hurts you: a stream whose current carries you south-east into a pond, a whirlpool (spins you, 1 damage a register), two pushers on the one-hex bank north of the pond, two Magic Missile emitters crossing on flag 3, and a purple portal pair that skips the first stream crossing |
+  | Hedge Garden | medium | the showcase: the last flag stands in a hedge-walled garden with an ant ring marching round it; three gates, a one-way stile, two Trapdoor Spiders on the lanes, a stream in front of flag 2 |
 
-  All three are 12 × 10 with the same six start hexes and three flags.
+  All four are 12 × 10 with the same six start hexes and three flags.
 - **Build your own course** at `#/hex/editor` (the *Build a course* link on
   the pass & play setup). Paint any of the 16 tile kinds, drag to paint,
   right-click to erase, `[` `]` turn the facing; walls go on whichever side
@@ -247,9 +248,9 @@ What is there today — a first playable, not a finished game:
   *reduce motion* on, the ants and ripples hold still.
 
 Not there yet: trinkets, taunts and the highlight reel online, card-face
-art and sound. The rules engine handles
-more board elements than the three courses show (crushers, flamers, oil,
-trapdoors, teleporters, repulsors — `src/hex/engine/`, own test suite).
+art. The rules engine handles
+more board elements than the four courses show (crushers, flamers, oil,
+teleporters, repulsors — `src/hex/engine/`, own test suite).
 
 How online works: the server (`convex/games.ts`) runs both games through one
 adapter per game (`src/online/gameKinds.ts`), so lobby, invites, the turn
@@ -303,10 +304,12 @@ Headless checks (no window), with `npx vite --port 5199 --strictPort` running:
 - [ ] Sound toggle (🔊/🔇 in lobby header + replay controls): OFF by
       default; turn it on, reload — it stays on; sounds play in replays
       (phase 25: gentler clip set, loudness-normalized — worth an unmute)
-- [ ] Hedgerow Hustle preview (`#/hex`): pick a course (First Meadow, Ant Trails, Millpond) → pick racers → program → replay → win, in 3D and 2D
+- [ ] Hedgerow Hustle (`#/hex`): pick a course (First Meadow, Ant Trails, Millpond, Hedge Garden) → pick racers → program → replay → win, in 3D and 2D
 - [ ] Hedgerow Hustle course editor (`#/hex/editor`): paint 2 spawns and a flag → panel goes green; wall a hex side (lands on the side you clicked nearest); drag a belt, Ctrl+Z takes back the whole drag; Remove hex leaves a dashed hole, paint on it to bring it back; reload — the draft is still there; Test play → *Editor draft* is selected → play a turn (`scripts/e2e/hex_editor_e2e.py`)
 - [ ] Saved hex course: Save online → URL becomes `#/hex/editor/<id>`; reload — the course comes back; rename + Save keeps the id; `#/editor/<id>` (classic) says not found; the course is a *mine* card in pass & play and on New online game → Hedgerow Hustle, and a game created on it uses it (`hex_editor_e2e.py --online`, dev Convex)
 - [ ] Ant Trails: end a register on an ant column and get carried along the arrows; a gear turns you 60°
+- [ ] Hedgerow Hustle look: walls are hedges, flags are numbered banners, the camera swoops in the first time a course opens, animals not racing watch from the far bank and hop when a flag is claimed, and a win ends on a 3D podium (a portrait in 2D)
+- [ ] Hedge Garden: the ants carry you round the garden hedge; the south stile lets you out but not in; a Trapdoor Spider takes you on its printed registers
 - [ ] Millpond: the stream carries you into the pond, the whirlpool spins and hurts, a pusher shoves you off the bank, the purple portals swap you, both Magic Missiles hit a racer standing on flag 3
 - [ ] Hedgerow Hustle online: New online game → Hedgerow Hustle → create;
       join from a second phone; each phone picks a racer (the other's is

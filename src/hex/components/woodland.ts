@@ -250,9 +250,12 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     group.add(mesh);
   };
 
+  /** Facets on each clump of leaves. */
+  const detail = opts.high ? 1 : 0;
+
   // ------------------------------------------------------------------ hedges
   const hedges = board.walls.filter((w) => !w.oneWay).map(hedgeFor);
-  scatter(part(lump(1, 1, 0.32, 60), LEAF, 0.5), leafMat, hedges.flatMap((h) => h.leaves), {
+  scatter(part(lump(1, detail, 0.32, 60), LEAF, 0.5), leafMat, hedges.flatMap((h) => h.leaves), {
     shadow: true,
     receive: true,
     hues: HEDGE_GREENS,
@@ -466,7 +469,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   floor.renderOrder = -2;
   group.add(floor);
 
-  const detail = opts.high ? 1 : 0;
   const kind = (k: number) => glade.trees.filter((s) => Math.floor(hash01(s.x, s.z, 90) * 3) === k);
   scatter(oakGeometry(detail), leafMat, kind(0), { shadow: opts.high, hues: TREE_GREENS });
   scatter(tallTreeGeometry(detail), leafMat, kind(1), { shadow: opts.high, hues: TREE_GREENS });

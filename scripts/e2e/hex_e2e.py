@@ -158,7 +158,8 @@ def rig_win(page) -> None:
     )
 
 
-COURSE_NAMES = {"first-meadow": "First Meadow", "ant-trails": "Ant Trails", "millpond": "Millpond"}
+COURSE_NAMES = {"first-meadow": "First Meadow", "ant-trails": "Ant Trails", "millpond": "Millpond",
+                "hedge-garden": "Hedge Garden"}
 
 
 def run(browser, base: str, renderer: str, players: int, turns: int, out: str, course: str,
@@ -170,7 +171,7 @@ def run(browser, base: str, renderer: str, players: int, turns: int, out: str, c
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.goto(f"{base}?render={renderer}#/hex")
-    # Course picker: all three starter courses are offered; the default is First Meadow.
+    # Course picker: every starter course is offered; the default is First Meadow.
     for key in COURSE_NAMES:
         page.get_by_test_id(f"hex-course-{key}").wait_for(timeout=30000)
     if page.get_by_test_id("hex-course-first-meadow").get_attribute("aria-checked") != "true":

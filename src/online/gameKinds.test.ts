@@ -145,8 +145,8 @@ describe('hex ops', () => {
     expect(hex.validateBoard(course).errors).toEqual([]);
   });
 
-  it('all three starter courses are creatable by key, each a valid six-seat board', () => {
-    expect(Object.keys(HEX_COURSES)).toEqual(['first-meadow', 'ant-trails', 'millpond']);
+  it('every starter course is creatable by key, each a valid six-seat board', () => {
+    expect(Object.keys(HEX_COURSES)).toEqual(['first-meadow', 'ant-trails', 'millpond', 'hedge-garden']);
     expect(HEX_COURSES['ant-trails']).toBe(hex.ANT_TRAILS);
     expect(HEX_COURSES['millpond']).toBe(hex.MILLPOND);
     for (const [key, board] of Object.entries(HEX_COURSES)) {
