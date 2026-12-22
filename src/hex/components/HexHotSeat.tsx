@@ -12,6 +12,7 @@ import { useHexGameStore } from '../store/hexGameStore';
 import { clearTestPlay, testPlayRequested, useHexEditorStore } from '../store/hexEditorStore';
 import { HexCoursePicker, type ExtraCourse } from './HexCoursePicker';
 import { savedCourseOptions } from './savedCourses';
+import { useHedgerowTheme } from './HedgerowHero';
 import { HexProgrammingView } from './HexProgrammingView';
 import { HexReplayPlayer } from './HexReplayPlayer';
 import { HexGameOver, HexSetup } from './HexScreens';
@@ -28,6 +29,7 @@ function MySavedCourses({ onChange }: { onChange: (courses: ExtraCourse[]) => vo
 }
 
 export function HexHotSeat() {
+  useHedgerowTheme();
   const store = useHexGameStore();
   const { screen, game, currentSeat, lastTurn, turnError } = store;
   useUpdateHold(screen !== 'setup'); // #8234: the hot-seat game lives only in memory

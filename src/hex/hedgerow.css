@@ -16,3 +16,162 @@
 .hex-podium .gameover-winner-portrait { position: absolute; inset: 0; margin: 0; align-items: center; }
 .hex-podium.flat { height: auto; padding: 1rem; background: none; box-shadow: none; }
 .hex-podium.flat .gameover-winner-portrait { position: static; }
+
+/* ---- the woodland palette ------------------------------------------------
+   Every shared control reads these variables, so changing them here dresses
+   the whole game. html.hedgerow is set only while a hex screen is mounted. */
+html.hedgerow {
+  --bg: #141d13;
+  --panel: #20301f;
+  --panel-2: #2c402a;
+  --line: #48623f;
+  --text: #f5f1e3;
+  --text-dim: #b9c4a4;
+  --muted: #a9b594;
+  --accent: #f2c14e;
+  --radius: 12px;
+}
+html.hedgerow body {
+  background:
+    radial-gradient(1100px 560px at 50% -8%, rgba(255, 221, 140, 0.16), transparent 70%),
+    radial-gradient(900px 700px at 100% 110%, rgba(98, 150, 72, 0.22), transparent 70%),
+    radial-gradient(900px 700px at 0% 110%, rgba(98, 150, 72, 0.18), transparent 70%),
+    var(--bg);
+}
+
+/* ---- the front door ------------------------------------------------------ */
+.hedgerow-title,
+html.hedgerow .title.brand {
+  font-family: Georgia, 'Iowan Old Style', 'Noto Serif', 'Times New Roman', serif;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+html.hedgerow .title.brand {
+  background: linear-gradient(180deg, #fff2c2, #f2c14e 60%, #d6923a);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.hedgerow-hero {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  padding: 1.6rem 1rem 0;
+  border-radius: 20px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #8ecbe6 0%, #cfe8e2 45%, #f3eec6 70%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4);
+}
+.hedgerow-hills { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.hedgerow-hero .hedgerow-title {
+  margin: 0;
+  font-size: clamp(2.4rem, 10vw, 4.6rem);
+  line-height: 1;
+  color: #2e4a1f;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.75), 0 5px 14px rgba(46, 74, 31, 0.3);
+}
+.hedgerow-hero p {
+  margin: 0.5rem auto 0;
+  max-width: 34rem;
+  color: #2b3f20;
+  font-weight: 600;
+}
+.hedgerow-cast { display: flex; justify-content: center; margin-top: 0.4rem; }
+.hedgerow-cast img {
+  width: clamp(4.4rem, 12.6%, 8rem);
+  margin: 0 -1.4% -0.6rem;
+  filter: drop-shadow(0 5px 4px rgba(20, 40, 10, 0.4));
+  animation: hedgerow-hop 1.6s ease-in-out infinite;
+}
+@keyframes hedgerow-hop {
+  0%, 70%, 100% { transform: translateY(0); }
+  82% { transform: translateY(-9px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hedgerow-cast img { animation: none; }
+}
+
+.hedgerow-heading { margin: 0.8rem 0 0; font: 700 1.35rem Georgia, 'Noto Serif', serif; }
+.hedgerow-heading small { font: 400 0.95rem 'Segoe UI', system-ui, sans-serif; color: var(--text-dim); }
+
+/* Course cards: the map, its name and level, and what it is like. */
+.hex-setup .hex-course-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); width: 100%; }
+.hex-setup .hex-course-option { padding: 0.8rem; justify-content: flex-start; }
+.hex-setup .hex-course-thumb { width: min(100%, 11rem); }
+.hex-course-blurb { font-size: 0.85rem; line-height: 1.3; color: var(--text-dim); }
+.hex-course-picker:not(.hex-setup *) .hex-course-blurb { display: none; }
+
+/* Racer cards: the animal first, then what it is good and bad at. */
+.hex-setup .racer-roster { grid-template-columns: repeat(5, 1fr); gap: 0.7rem; }
+.hex-setup .racer-card,
+.hex-setup .racer-card:has(> .racer-portrait) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0 0 0.7rem;
+  overflow: hidden;
+  font-size: 0.88rem;
+  line-height: 1.3;
+  background: var(--panel);
+}
+.hex-setup .racer-card > :not(.racer-portrait):not(.colour-chip-rank) { padding: 0 0.7rem; }
+.hex-setup .racer-card > .racer-portrait {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 7.6rem;
+  border: 0;
+  border-bottom: 5px solid #456e31;
+  border-radius: 0;
+  background: linear-gradient(180deg, #a9d6e6 0%, #dcebcf 58%, #7dab58 59%, #58873e 100%);
+  box-shadow: none;
+}
+.hex-setup .racer-card > .racer-portrait img {
+  position: absolute;
+  left: 50%;
+  bottom: -14%;
+  width: auto;
+  height: 122%;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 4px 3px rgba(20, 40, 10, 0.35));
+  transition: transform 0.18s ease;
+}
+.hex-setup .racer-card:not(.taken):hover > .racer-portrait img { transform: translateX(-50%) translateY(-4%) scale(1.07); }
+.hex-setup .racer-card-name { font: 700 1.15rem Georgia, 'Noto Serif', serif; }
+.hex-setup .racer-perk { color: #b4e39a; }
+.hex-setup .racer-flaw { color: #ffbe85; }
+.hex-setup .colour-chip-rank { top: 0.4rem; right: 0.4rem; z-index: 1; font-size: 0.9rem; }
+
+/* Whoever is playing: the chosen animal rides on the button that changes it. */
+.hex-setup .seat-racer { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 11rem; min-height: 2.9rem; }
+
+/* Start stays in reach however long the page is. */
+.hex-setup > .hex-setup-actions {
+  position: sticky;
+  bottom: calc(0.6rem + env(safe-area-inset-bottom));
+  z-index: 3;
+  max-width: 100%;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(24, 36, 23, 0.95);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+/* The corner links scroll away with the picture instead of riding over the cards. */
+.hex-setup-links .back-link { position: absolute; }
+
+@media (max-width: 900px) {
+  .hex-setup .racer-roster { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
+}
+@media (max-width: 480px) {
+  /* Room for the two corner links above the picture. */
+  .hex-setup-links ~ .hex-setup .hedgerow-hero { margin-top: 1.9rem; }
+  .hedgerow-hero { padding-top: 1.1rem; }
+  .hex-setup > .hex-setup-actions { gap: 0.4rem 0.8rem; }
+  .hedgerow-cast img:nth-child(n + 7) { display: none; }
+  .hedgerow-cast img { width: 22%; margin: 0 -2.2% -0.4rem; }
+  .hex-setup .hex-course-picker { grid-template-columns: 1fr 1fr; }
+  .hex-setup .racer-roster { grid-template-columns: 1fr 1fr; gap: 0.55rem; }
+  .hex-setup .seat-racer { min-width: 0; }
+  .hex-setup .setup-row input { min-width: 0; width: 8rem; }
+}

@@ -38,7 +38,6 @@ export function HexCoursePicker({
             role="radio"
             aria-checked={key === value}
             className="hex-course-option"
-            title={info?.blurb}
             onClick={() => onChange(key)}
             data-testid={`hex-course-${key}`}
           >
@@ -47,6 +46,7 @@ export function HexCoursePicker({
             </span>
             <span className="board-option-name">{board.name}</span>
             {info && <span className={`hex-course-level ${info.level}`}>{info.level}</span>}
+            {info && <span className="hex-course-blurb">{info.blurb}</span>}
           </button>
         );
       })}

@@ -43,6 +43,18 @@ def replay(page, base, course):
     page.wait_for_timeout(6000)
 
 
+def picked(page, base, course):
+    """Setup with four seats, three of them holding a racer."""
+    setup(page, base, course)
+    for _ in range(2):
+        page.get_by_test_id("add-player").click()
+    for seat, racer in enumerate(("hare", "fox", "badger")):
+        page.get_by_test_id(f"seat-racer-{seat}").click()
+        page.get_by_test_id(f"racer-pick-{racer}").click()
+    page.get_by_test_id("racer-roster").scroll_into_view_if_needed()
+    page.wait_for_timeout(500)
+
+
 def gameover(page, base, course):
     """Rewrite the hot-seat save so seat 0 has won with everyone placed, then reload."""
     setup(page, base, course)
@@ -90,7 +102,7 @@ def moments(page, base, course):
         page.get_by_test_id("hex-board-3d").screenshot(path=f"screengrab/hedgerow/{TAG}-{name}-{course}.png")
 
 
-SHOTS = {"setup": setup, "board": board, "replay": replay, "gameover": gameover, "moments": moments}
+SHOTS = {"setup": setup, "board": board, "replay": replay, "gameover": gameover, "picked": picked, "moments": moments}
 
 
 def main() -> int:

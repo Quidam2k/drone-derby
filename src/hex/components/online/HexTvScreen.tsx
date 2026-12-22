@@ -23,6 +23,7 @@ import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip } from '../HexScreens';
 import { TvPlayAgain } from '../../../components/online/PlayAgain';
 import { SoundButton } from '../../../components/replay/SoundButton';
+import { useHedgerowTheme } from '../HedgerowHero';
 import { HexBoardLegend } from '../HexBoardLegend';
 import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
@@ -45,6 +46,7 @@ export function HexTvScreen({
   /** Inside the seatless host's screen, which has its own Play again. */
   embedded: boolean;
 }) {
+  useHedgerowTheme();
   if (g.status === 'lobby') {
     const board = g.board as unknown as HexBoardDef | null;
     const openSeats = Array.from({ length: Math.max(0, g.seats - g.players.length) }, (_, i) =>

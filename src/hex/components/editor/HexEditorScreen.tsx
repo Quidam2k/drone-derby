@@ -4,6 +4,7 @@
 // "Save online" stores it in the `boards` table and #/hex/editor/<boardId>
 // reopens it (sign-in required, since boards are creator-only).
 
+import { useHedgerowTheme } from '../HedgerowHero';
 import { useEffect, useRef, useState } from 'react';
 import type { HexBoardDef } from '../../engine';
 import { validateBoard } from '../../engine';
@@ -232,6 +233,7 @@ function HexValidationPanel() {
 }
 
 export function HexEditorScreen({ boardId }: { boardId?: string }) {
+  useHedgerowTheme();
   useEffect(() => {
     if (boardId === undefined) forgetHexBoardHydrated();
   }, [boardId]);

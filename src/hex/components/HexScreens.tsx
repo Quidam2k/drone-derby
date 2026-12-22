@@ -13,7 +13,7 @@ import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../../components/ReasonButton';
 import { RacerPortrait } from './RacerPortrait';
 import { HexPodium } from './HexPodium';
-import '../hedgerow.css';
+import { HedgerowHero } from './HedgerowHero';
 import { ordinal } from '../../online/rankAssign';
 
 const MIN_PLAYERS = 2;
@@ -84,14 +84,17 @@ export function HexSetup({
 
   return (
     <div className="screen center-screen setup-screen hex-setup">
-      <h1 className="title brand">Hedgerow Hustle</h1>
-      <p className="subtitle">
-        A woodland race on a hex course — early preview. Six ways to face, soft and hard turns,
-        and ten racers with a perk and a flaw each. Pass &amp; play on{' '}
-        <strong>{board.name}</strong>.
-      </p>
+      <HedgerowHero>
+        <p>
+          A woodland race round the flags. Pick an animal, play your cards, and mind the brambles.
+        </p>
+      </HedgerowHero>
+      {coursePicker && <h2 className="hedgerow-heading">Choose a course</h2>}
       {coursePicker}
 
+      <h2 className="hedgerow-heading">
+        Who's racing? <small>Pass one device around.</small>
+      </h2>
       <div className="setup-players">
         {seats.map((seat, i) => {
           const def = racerDef(seat.racer ?? undefined);
@@ -111,6 +114,7 @@ export function HexSetup({
                 title="choose this player's racer"
                 data-testid={`seat-racer-${i}`}
               >
+                <RacerPortrait species={def?.id} seat={i} size="sm" />
                 {def ? def.name : 'Pick a racer…'}
               </button>
               {seats.length > MIN_PLAYERS && (
@@ -140,13 +144,11 @@ export function HexSetup({
         </button>
       )}
 
-      <p className="setup-hint">
-        Choosing for{' '}
-        <strong style={{ color: `var(--player-${active})` }}>
-          {trimmed[active] || `Player ${active + 1}`}
-        </strong>{' '}
-        — one of each racer per race.
-      </p>
+      <h2 className="hedgerow-heading">
+        Pick a racer for{' '}
+        <span style={{ color: `var(--player-${active})` }}>{trimmed[active]}</span>{' '}
+        <small>One of each per race.</small>
+      </h2>
       <RacerRoster
         ownerOf={(id) => seats.findIndex((s) => s.racer === id)}
         activeSeat={active}

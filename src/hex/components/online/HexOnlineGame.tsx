@@ -32,6 +32,7 @@ import type { Facing, GameState, HexBoardDef, HexEventLog, Program, RacerId } fr
 import { countCheckpoints, racerDef } from '../../engine';
 import { HexBoardSvg } from '../HexBoardSvg';
 import { HexBoardView } from '../HexBoardView';
+import { HedgerowHero, useHedgerowTheme } from '../HedgerowHero';
 import { HexProgrammingView } from '../HexProgrammingView';
 import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip, RacerRoster } from '../HexScreens';
@@ -49,6 +50,7 @@ function hexState(g: GameView): GameState {
 }
 
 export function HexOnlineGame({ g }: { g: GameView }) {
+  useHedgerowTheme();
   const submitProgram = useMutation(api.games.submitProgram);
   const pickRespawnFacing = useMutation(api.games.pickRespawnFacing);
   const [error, setError] = useState<string | null>(null);
@@ -227,8 +229,9 @@ function HexGameLobby({ g }: { g: GameView }) {
 
   return (
     <div className="screen center-screen game-lobby hex-setup">
-      <h1 className="title brand">Hedgerow Hustle</h1>
-      <p className="subtitle">{g.boardName} · first to every flag wins</p>
+      <HedgerowHero>
+        <p>{g.boardName} · first to every flag wins</p>
+      </HedgerowHero>
       {/* A course thumbnail: always the flat SVG board, never a WebGL scene. */}
       {board && (
         <div className="hex-lobby-board">
