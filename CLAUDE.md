@@ -79,6 +79,11 @@ Run `npm run typecheck` and `npm test` before committing.
   the rig). No `.glb`: they cost ~10 KB of code instead of 1.7 MB of models.
   Their DOM sprites (`public/robots/robot-N.png`) come from the same modules
   via `npm run art`. `scripts/blender/robots.py` is retired (history only).
+- **Hedgerow Hustle's scenery is three.js code, placed by pure functions**
+  (`src/hex/components/woodlandLayout.ts`, #8436): decoration goes only on
+  plain floor hexes and off the course, never on a hex that does something, and
+  always from a hash, never `Math.random()`. Its look lives in
+  `src/hex/hedgerow.css` under the `hedgerow` class, so classic never gets it.
 - **Rules source**: `docs/game_mechanics_md.md` (scope: moves, pushing,
   edge-based walls, pits, conveyors + express, gears, checkpoints, board +
   robot lasers, damage with locked registers, 3 lives, respawn, end-of-turn

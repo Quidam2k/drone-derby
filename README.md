@@ -172,21 +172,22 @@ own phone in the game lobby; anyone with no racer when the host starts is
 dealt a random free one). On a controller phone the racer cards are one per
 row, the same Program | Board switch applies and the cards come first.
 
-## Hedgerow Hustle preview (the hex game)
+## Hedgerow Hustle (the hex game)
 
 A second game living beside Drone Derby: the same rules moved to a hex grid,
-on its way to a woodland-race reskin with asymmetric racers. Two ways in:
+as a woodland race between ten animals that each play differently. The racers
+sitting a race out watch from the bank, and the podium is a tree stump. Two
+ways in:
 
 - **Pass & play**: `#/hex` (or the **Hedgerow Hustle** card in the
   lobby). Needs no backend and no sign-in.
 - **Online**: under **New online game**, switch from *Drone Derby* to
   *Hedgerow Hustle* and create. Same invite code and link, same turn timer,
   same async loop (watch the turns you missed → program → wait) as Drone
-  Derby. In the game lobby every player taps their own racer on their own
-  phone; a racer someone holds is greyed out for everyone else (and the
-  server refuses it), tapping yours again puts it back, and **anyone with no
-  racer when the host starts is dealt a random free one**. The lobby's game
-  list tags these games *Hedgerow Hustle*.
+  Derby. In the game lobby every player ranks their favourite racers on their
+  own phone; the start deals each player their best one still free, and the
+  lobby previews that deal. **Anyone who ranks nothing is dealt a random free
+  one**. The lobby's game list tags these games *Hedgerow Hustle*.
 
 What is there today:
 
