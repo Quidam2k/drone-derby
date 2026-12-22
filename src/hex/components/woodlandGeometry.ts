@@ -41,19 +41,27 @@ export interface Craft {
   shade?: number;
   /** Keep the rounded normals the shape came with. */
   round?: boolean;
+  /** Turned things: run the grain round them this many times, and up them this many. */
+  wrap?: [number, number];
 }
 
 /** Ready a part for the grain material: coloured like `part`, plus grain coordinates. */
 export function crafted(geom: Geo, color: string, o: Craft = {}): Geo {
-  const { grain = [1.4, 1.4, 1.4], shade = 0.35, round = false } = o;
+  const { grain = [1.4, 1.4, 1.4], shade = 0.35, round = false, wrap } = o;
   const src = geom.index ? geom.toNonIndexed() : geom;
   const was = round ? src.getAttribute('normal').clone() : null;
+  const own = wrap ? src.getAttribute('uv').clone() : null;
   const g = part(src, color, shade);
   if (src !== geom) geom.dispose();
   const pos = g.getAttribute('position');
   const flat = g.getAttribute('normal');
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
+    if (own && wrap) {
+      uv[i * 2] = own.getX(i) * wrap[0];
+      uv[i * 2 + 1] = own.getY(i) * wrap[1];
+      continue;
+    }
     // One projection per triangle, or the grain smears across a turn.
     const f = i - (i % 3);
     const n = [Math.abs(flat.getX(f)), Math.abs(flat.getY(f)), Math.abs(flat.getZ(f))];
@@ -301,7 +309,7 @@ export function poleGeometry(height: number, ties: number[]): Geo {
     crafted(turned(acorn, 10).translate(0, height, 0), '#f2bd3c', { round: true, shade: 0.35 }),
     crafted(block(0.17, 0.09, 0.17, 0.8, 7).translate(0, 0.02, 0), '#8d8a7c', { round: true }),
   ];
-  for (const y of ties) for (const dy of [-0.012, 0, 0.012]) parts.push(crafted(new THREE.TorusGeometry(0.029, 0.0065, 4, 9).rotateX(Math.PI / 2 + 0.12).translate(0, y + dy, 0), '#e8d8ae', { round: true, shade: 0.2 }));
+  for (const y of ties) for (const dy of [-0.012, 0, 0.012]) parts.push(crafted(new THREE.TorusGeometry(0.029, 0.0065, 3, 7).rotateX(Math.PI / 2 + 0.12).translate(0, y + dy, 0), '#e8d8ae', { round: true, shade: 0.2 }));
   return merged(parts);
 }
 
@@ -328,7 +336,7 @@ export function potParts(r: number, h: number, sides: number, soil = true): Geo[
     [[0, 0.01], [r * 0.6, 0], [r * 0.64, 0.02], [r * 0.87, h - lip], [r * 0.97, h - lip], [r, h - lip * 0.8], [r, h - 0.03], [r * 0.96, h], [r * 0.87, h], [r * 0.84, h - 0.04], [r * 0.58, h * 0.08], [0, h * 0.09]],
     sides,
   );
-  const parts = [crafted(clay, '#cb7449', { round: true, shade: 0.3, grain: [0.9, 0.5, 0.9] })];
+  const parts = [crafted(clay, '#cb7449', { round: true, shade: 0.3, wrap: [3, 1.5] })];
   if (soil) parts.push(crafted(new THREE.CylinderGeometry(r * 0.85, r * 0.8, 0.05, sides).translate(0, h * 0.84, 0), '#2c2016', { shade: 0 }));
   return parts;
 }
@@ -339,8 +347,8 @@ export function wateringCanParts(sides: number): Geo[] {
   const pipe = (pts: [number, number, number][], r: number, n = 14, s = 6) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n, r, s);
   const rose = new THREE.CylinderGeometry(0.2, 0.09, 0.2, sides).rotateZ(Math.PI / 2 - 0.5).translate(-1.36, 1.2, 0);
   return [
-    crafted(turned([[0, 0], [0.5, 0], [0.52, 0.03], [0.5, 0.07], [0.49, 0.45], [0.52, 0.48], [0.49, 0.51], [0.47, 0.86], [0.5, 0.9], [0.45, 0.92], [0.42, 0.9], [0.4, 0.6]], sides), zinc, { round: true, shade: 0.4, grain: [0.8, 0.5, 0.8] }),
-    crafted(pipe([[-0.42, 0.22, 0], [-0.75, 0.42, 0], [-1.02, 0.85, 0], [-1.28, 1.16, 0]], 0.075), zinc, { round: true, shade: 0.3 }),
+    crafted(turned([[0, 0], [0.5, 0], [0.52, 0.03], [0.5, 0.07], [0.49, 0.45], [0.52, 0.48], [0.49, 0.51], [0.47, 0.86], [0.5, 0.9], [0.45, 0.92], [0.42, 0.9], [0.4, 0.6]], sides), zinc, { round: true, shade: 0.4, wrap: [2, 1] }),
+    crafted(pipe([[-0.42, 0.22, 0], [-0.75, 0.42, 0], [-1.02, 0.85, 0], [-1.28, 1.16, 0]], 0.075), zinc, { round: true, shade: 0.3, wrap: [1.5, 1] }),
     crafted(rose, '#c9963e', { shade: 0.35 }),
     crafted(pipe([[-0.36, 0.86, 0], [-0.3, 1.24, 0], [0.12, 1.34, 0], [0.42, 1.08, 0], [0.6, 0.7, 0], [0.47, 0.32, 0]], 0.042, 20), '#76867f', { round: true, shade: 0.2 }),
     crafted(pipe([[-0.98, 0.8, 0], [-0.7, 0.92, 0], [-0.42, 0.82, 0]], 0.024, 8, 4), '#76867f', { round: true, shade: 0.1 }),

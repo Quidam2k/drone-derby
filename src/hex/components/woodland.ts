@@ -282,7 +282,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const leaf = keep(leafMaterial({ wind, atlas }));
   const grain = keep(grainTexture(opts.high ? 256 : 128));
   const craft = keep(craftMaterial(grain, 0, 0.4));
-  const mossy = keep(craftMaterial(grain, 0.85, 0.9));
+  const mossy = keep(craftMaterial(grain, 0.85, 0.7));
 
   interface Drop {
     name: string;
@@ -503,16 +503,16 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const pale = (s: Spot) => hi && s.tint >= 0.72;
   const byBed = (s: Spot) => rimDistance(centres, s.x, s.z) < 2;
   const lawn = tuftGeometry(hi ? 4 : 3, 0.26, 5);
-  const bramble = brambleGeometry(hi ? 44 : 18, hi ? 3 : 2);
+  const bramble = brambleGeometry(hi ? 36 : 18, hi ? 3 : 2);
   const broad = broadGeometry(hi ? 7 : 5, hi ? 3 : 2);
   const border: [Geo, Spot[], string[]?][] = [
     [daisyGeometry(0.3, 0.2, hi ? 2 : 0), glade.daisies],
-    [fernGeometry(hi ? 7 : 6, 2), hi ? glade.ferns.filter((s) => !byBed(s)) : glade.ferns, FRESH],
-    [foxgloveGeometry(hi ? 13 : 6, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
-    [foxgloveGeometry(13, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
-    [lavenderGeometry(hi ? 24 : 10), glade.lavender, ['#ffffff', '#f0e4ff', '#dfe6ff']],
+    [fernGeometry(6, 2), hi ? glade.ferns.filter((s) => !byBed(s)) : glade.ferns, FRESH],
+    [foxgloveGeometry(hi ? 12 : 6, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
+    [foxgloveGeometry(12, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
+    [lavenderGeometry(hi ? 20 : 10), glade.lavender, ['#ffffff', '#f0e4ff', '#dfe6ff']],
     [poppyGeometry(hi ? 2 : 1), glade.poppies],
-    [shrubGeometry(hi ? 42 : 16, '#ffc4d2'), glade.shrubs, FRESH],
+    [shrubGeometry(hi ? 34 : 16, '#ffc4d2'), glade.shrubs, FRESH],
     [bramble, glade.brambles, FRESH],
   ];
   if (hi) {

@@ -65,7 +65,7 @@ export function grainTexture(size: number): THREE.DataTexture {
   return dataTexture(size, (u, v) => {
     const soft = tiledNoise(u * 4, v * 4, 4, 1) * 0.5 + tiledNoise(u * 9, v * 9, 9, 2) * 0.3 + tiledNoise(u * 21, v * 21, 21, 3) * 0.2;
     const fine = tiledNoise(u * 58, v * 58, 58, 4);
-    const pit = Math.max(0, tiledNoise(u * 30, v * 30, 30, 5) - 0.74) * 2.4;
+    const pit = Math.max(0, tiledNoise(u * 30, v * 30, 30, 5) - 0.78) * 0.9;
     const l = 0.62 + soft * 0.4 + (fine - 0.5) * 0.16 - pit;
     return [l, l * (0.985 + soft * 0.02), l * 0.965];
   });

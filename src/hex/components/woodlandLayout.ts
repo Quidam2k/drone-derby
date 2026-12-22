@@ -49,7 +49,7 @@ export function seeded(seed: number): () => number {
 export const HEDGE_HEIGHT = 0.38;
 /** Half the thickness of a hedge, leaf tips and all. */
 export const HEDGE_HALF = 0.19;
-const HEDGE_LEAVES = 250;
+const HEDGE_LEAVES = 262;
 /** Sets of leaves to choose from, so two hedges in a row are not twins. */
 export const HEDGE_VARIANTS = 3;
 
@@ -77,7 +77,7 @@ export function hedgeLeaves(variant: number, density = 1): HedgeLeaf[] {
     const size = (0.082 + rnd() * 0.036) * grow;
     const reach = leafReach(size);
     // Round the section from one foot over the top to the other.
-    const a = -0.42 + ((i + rnd()) / count) * (Math.PI + 0.84);
+    const a = -0.95 + ((i + rnd()) / count) * (Math.PI + 1.9);
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     const squared = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 0.6);
@@ -85,11 +85,11 @@ export function hedgeLeaves(variant: number, density = 1): HedgeLeaf[] {
     const cap = i % 5 === 0;
     const along = cap ? (i % 2 ? 1 : -1) * (HEX_SIZE / 2 - 0.03 + rnd() * 0.03) : (rnd() * 2 - 1) * (HEX_SIZE / 2 - 0.02);
     const end = Math.pow(Math.abs(along) / (HEX_SIZE / 2), 6);
-    const up = 0.2 + squared(sin) * (HEDGE_HEIGHT - reach - 0.2) * (0.94 + rnd() * 0.06);
+    const up = 0.2 + squared(sin) * (sin > 0 ? HEDGE_HEIGHT - reach - 0.2 : 0.17) * (0.94 + rnd() * 0.06);
     const across = squared(cos) * (HEDGE_HALF - reach) * (cap ? rnd() : 0.82 + rnd() * 0.18) * (1 - end * 0.25);
     const x = Math.sign(along) * end * (cap ? 1.6 : 0.8);
     const len = Math.hypot(x, sin, cos);
-    return { along, across, up: Math.max(0.045, up), size, tint: rnd(), out: { x: x / len, y: sin / len, z: cos / len } };
+    return { along, across, up, size, tint: rnd(), out: { x: x / len, y: sin / len, z: cos / len } };
   });
 }
 
@@ -366,7 +366,7 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
   // The lawn.
   scatter('daisies', 40, 0.55, (h) => (h.d > 1.3 && verge(h) && h.d < 5.5 ? 0.24 * Math.max(0, drift(h, 4) - 0.1) : 0), (r) => 0.55 + r * 0.5, 6);
   scatter('stones', 41, 0.7, (h) => (h.d < 0.3 ? 0 : h.path < PATH.half + 0.3 && h.path > PATH.half - 0.1 ? 0.35 : h.d < 1 ? 0.3 : 0.04), (r) => 0.07 + r * r * 0.2, 6, 0.03);
-  scatter('grass', 42, 0.39, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
+  scatter('grass', 42, 0.41, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
   // An orchard over the wall, thicker and dimmer into the distance.
   scatter('trees', 31, 3.9, (h) => (h.d < TREE_CLEAR || h.path < 1.4 || h.z > b.centre.z + 2 ? 0 : 0.85), (r) => 0.85 + r * 0.45, GLADE_REACH);
   return glade;

@@ -720,7 +720,7 @@ export function hedgeHeartGeometry(): THREE.BufferGeometry {
   const plant = new Plant();
   const rnd = seeded(500);
   for (let i = 0; i < 4; i++) {
-    plant.ball(V((i / 3 - 0.5) * 0.36, 0.19, (rnd() - 0.5) * 0.02), V(0.11, 0.155, 0.12), '#1c3b18', 0, 0.35);
+    plant.ball(V((i / 3 - 0.5) * 0.36, 0.17, (rnd() - 0.5) * 0.02), V(0.11, 0.17, 0.12), '#1c3b18', 0, 0.35);
     const x = (i / 3 - 0.5) * 0.4 + (rnd() - 0.5) * 0.05;
     plant.tube([V(x, -0.01, 0.02), V(x - 0.01, 0.16, 0)], 0.018, 0.011, '#5a4230', [0, 0], 4);
   }
