@@ -80,6 +80,7 @@ def main() -> int:
     ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open: 540p, 720p, 900p, 1080p, 4k")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
     ap.add_argument("--stop-in-replay", action="store_true", help="stop after the first replay screenshot (#8388 TV layout shots; skips waiting out the slow headless replay)")
+    ap.add_argument("--tv-rejoin", action="store_true", help="in turn 1's replay, reload the first TV and open one more: both must play the turn, and the phones keep holding")
     ap.add_argument("--seatless-host", action="store_true", help="host runs the game without a seat (#8387)")
     args = ap.parse_args()
     hex_game = args.game == "hex"
@@ -228,6 +229,23 @@ def main() -> int:
                 tv.locator(".replay-screen").wait_for(timeout=240000)
                 tv.wait_for_timeout(6000)
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-replay-{k}.png")
+            if args.tv_rejoin and turn == 1:
+                # Neither may count the turn as played, which would release the phones early.
+                first = next(iter(tvs.values()))
+                if not first.locator(".replay-screen").count():
+                    errors.append("--tv-rejoin: the replay was over before the TV could reload; run it again")
+                first.reload()
+                late = new_page(TV_SIZES["720p"], "tv-late")
+                late.goto(base + f"#/tv/{code}")
+                for label, tv in (("reloaded", first), ("late", late)):
+                    try:
+                        tv.locator(".replay-screen").wait_for(timeout=30000)
+                    except Exception:
+                        errors.append(f"the {label} TV skipped the replay of turn 1")
+                    tv.screenshot(path=f"{args.out}/tv-rejoin-{label}.png")
+                if not phones[0].get_by_test_id("result-hold").count():
+                    errors.append("a TV reload or a second TV released the phones mid-replay")
+                tvs["late"] = late
             if args.stop_in_replay and turn == 1:
                 log("stopping in the replay (--stop-in-replay)")
                 break
