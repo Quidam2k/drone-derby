@@ -608,7 +608,7 @@ export async function createHexScene(
   let cameraPlaced = false;
   /** Seconds into the opening, or null when it is not playing. */
   let openT: number | null = null;
-  /** When its first frame was drawn: it runs on the wall clock, so slow frames never make it longer. */
+  /** When its clock started: it runs on real time, so slow frames never make it longer. */
   let openFrom: number | null = null;
   /** The win: how long ago, and where. */
   let win: { t: number; x: number; z: number } | null = null;
@@ -672,7 +672,8 @@ export async function createHexScene(
   /** Open low in the grass at the start of a game, and at no other time. */
   function flyIfNew(): void {
     openT = opensNow(current) && !still() ? 0 : null;
-    openFrom = null;
+    // On the phone setting a slow first frame comes out of the opening, never on top of it.
+    openFrom = quality === 'high' ? null : performance.now();
   }
 
   // ---------------------------------------------------------------- camera
