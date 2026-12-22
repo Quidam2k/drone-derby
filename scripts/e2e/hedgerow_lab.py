@@ -43,7 +43,7 @@ MOMENTS = {
     "flag": ("millpond", "e.type === 'checkpoint-claimed'", 1500, 2600, 420),
     "win": ("hedge-garden", "e.type === 'game-won'", 1500, 5000, 900),
     "miss": ("ant-trails", "e.type === 'laser-fired' && !e.hit && e.path.length > 2", 300, 1600, 130),
-    "missile": ("millpond", "e.type === 'laser-fired' && e.source === 'board' && e.hit", 300, 1600, 130),
+    "missile": ("millpond", "e.type === 'laser-fired' && e.source === 'board' && e.path.length > 2", 300, 1600, 130),
     "blocked": ("hedge-garden", "e.type === 'racer-blocked'", 500, 1500, 130),
     "bumped": ("ant-trails", "e.type === 'conveyor-bumped'", 500, 1500, 260),
     "pusher": ("millpond", "e.type === 'pusher-fired'", 500, 1500, 130),
