@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { bumpRingRiders } from '../../components/replay/eventPresentation';
 import { SEAT_COLORS } from '../../components/board3d/robots';
-import { flagAt, parseKey, sameHex, tileAt, wallBlocked } from '../engine';
+import { flagAt, hexKey, parseKey, sameHex, tileAt, wallBlocked } from '../engine';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
 import { tileLook } from './hexBoardShared';
 import type { RacerVisual } from './hexVisualState';
@@ -137,11 +137,11 @@ export class HexFx {
   private speck(s: Speck): void {
     this.specks.add(this.now, s);
   }
-  private light(at: V3, peak: number, life: number, color: THREE.ColorRepresentation = '#ffb45a'): void {
+  private light(at: V3, peak: number, life: number, color: THREE.ColorRepresentation = '#ffb45a', delay = 0): void {
     if (!this.lamp) return;
     this.lamp.position.set(...at);
     this.lamp.color.set(color);
-    [this.lampPeak, this.lampLife, this.lampAge] = [peak, life, 0];
+    [this.lampPeak, this.lampLife, this.lampAge] = [peak, life, -delay];
   }
 
   // ----------------------------------------------------- things often thrown
@@ -308,11 +308,11 @@ export class HexFx {
       life: still ? STILL_SECONDS : DART.streak,
       frozen: still ? 0.3 : undefined,
       color,
-      core: hue('#fff6dc', 1.25),
+      core: hue('#fffbe8', 2.6),
       shape: (t, s, out) => {
         const k = shotStreak(t, DART.leave, DART.land, DART.streak);
         [out.x, out.y, out.z] = along(k.tail + (k.head - k.tail) * s);
-        out.w = 0.018 + 0.078 * smooth(0, 0.6, s);
+        out.w = 0.03 + 0.11 * smooth(0, 0.6, s);
         out.a = k.alpha * smooth(0, 0.1, s);
         out.lit = 1;
       },
@@ -349,8 +349,12 @@ export class HexFx {
         fade: [0.05, 0.4],
       });
     }
-    if (e.hit) this.wounded(b, v, e.hit, color, DART.land);
-    else this.missed(b, v, hedge, DART.land);
+    // A glint rides at its head and lights the lawn it passes over.
+    this.speck({ shape: 'glow', at: a, v: [(b[0] - a[0]) / flight, (b[1] - a[1]) / flight, (b[2] - a[2]) / flight], life: flight, delay: DART.leave, size: [0.5, 0.75], color: hue('#fff0c0', 2.2), cover: 0.1, fade: [0, 0.2] });
+    if (e.hit) {
+      this.wounded(b, v, e.hit, color, DART.land);
+      this.light([b[0], 0.55, b[2]], 3.4, 0.45, this.seatColor(e.shooter), DART.land);
+    } else this.missed(b, v, hedge, DART.land);
   }
 
   /** Two motes weaving round each other out of the crystal, red and amber. */
@@ -397,7 +401,7 @@ export class HexFx {
     if (e.hit) {
       this.wounded(b, v, e.hit, hue('#ff5a30', 1.6), MISSILE.land);
       this.motes(b, 14, { color: EMBER, out: 1.7, up: 1.8, g: 4, size: 0.22, life: 0.8, delay: MISSILE.land, spread: 0.05, stagger: 0.02 });
-      this.light([b[0], 0.5, b[2]], 5, 0.4, '#ff7a3a');
+      this.light([b[0], 0.5, b[2]], 5, 0.4, '#ff7a3a', MISSILE.land);
     } else {
       this.missed(b, v, hedge, MISSILE.land);
       this.stain([b[0] - v.x * 0.15, 0.022, b[2] - v.z * 0.15], 0.4, DUG, 3, MISSILE.land);
@@ -406,7 +410,9 @@ export class HexFx {
 
   /** A blow that landed on fur. */
   private wounded(at: V3, v: Ground, player: PlayerId, color: THREE.Color, delay: number): void {
-    this.smack(at, 0.78, FLASH, delay);
+    this.smack(at, 1.05, FLASH, delay);
+    this.ring([at[0], 0.05, at[2]], [0.3, 1.5], color, 0.4, delay);
+    this.seeStars([at[0], 0.85, at[2]], 3, 0.9, delay + 0.08);
     // Quick strokes flung out all round, in the shooter's colour.
     for (let i = 0, n = this.n(9); i < n; i++) {
       const a = (i / n) * Math.PI * 2 + 0.3;
@@ -817,13 +823,13 @@ export class HexFx {
     }
   }
 
-  /** A crown of whole blossoms thrown up from the flag's circle of flowers. */
-  private blossoms(c: Ground, count: number, delay: number, power: number, life: number): void {
+  /** A fountain of flowers. `behind`: none on the camera's side, where they would cross a face. */
+  private blossoms(c: Ground, count: number, delay: number, power: number, life: number, { out = power * 0.42, behind = false } = {}): void {
     for (let i = 0, n = this.n(count); i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
+      const a = behind ? Math.PI * (1.02 + 0.96 * (i / n)) : (i / n) * Math.PI * 2;
       const wide = i % 2 ? 1 : 0.62;
       const big = this.r(0.23, 0.33);
-      this.speck({ shape: i % 4 === 3 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + Math.cos(a) * 0.42, 0.08, c.z + Math.sin(a) * 0.42], v: [Math.cos(a) * power * 0.42 * wide, power * this.r(0.88, 1.08) * (i % 2 ? 0.86 : 1.1), Math.sin(a) * power * 0.42 * wide], life: life * this.r(0.8, 1.05), delay: delay + (i % 2) * 0.05, size: [big * 0.6, big], color: BLOSSOM[i % BLOSSOM.length], g: 3.3, drag: 1.7, sway: 0.14, turn: this.r(0, 6), spin: this.r(2.5, 5) * (i % 2 ? 1 : -1), floor: 0.025 + i * 0.0007, fade: [0.01, 0.2] });
+      this.speck({ shape: i % 4 === 3 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + Math.cos(a) * 0.42, 0.08, c.z + Math.sin(a) * 0.42], v: [Math.cos(a) * out * wide, power * this.r(0.88, 1.08) * (i % 2 ? 0.86 : 1.1), Math.sin(a) * out * wide], life: life * this.r(0.8, 1.05), delay: delay + (i % 2) * 0.05, size: [big * 0.6, big], color: BLOSSOM[i % BLOSSOM.length], g: 3.3, drag: 1.7, sway: 0.14, turn: this.r(0, 6), spin: this.r(2.5, 5) * (i % 2 ? 1 : -1), floor: 0.025 + i * 0.0007, fade: [0.01, 0.2] });
     }
   }
 
@@ -847,8 +853,8 @@ export class HexFx {
       return this.speck({ shape: 'blossom', at: [c.x, 1, c.z], life: STILL_SECONDS, size: [0.6, 0.6], color: BLOSSOM[0], frozen: 0.25 });
     }
     this.speck({ shape: 'spark', at: [c.x, 0.4, c.z], life: 0.36, size: [0.4, 1.3], color: hue('#ffe9a0', 1.35), spin: 1.2, fade: [0, 0.7] });
-    this.blossoms(c, 46, 0, 4.4, 2.9);
-    this.streamers(c, this.high ? 7 : 4, [color, color, hue('#fff4e2', 1.4)], 0.02, 5.4, 2.1);
+    // Out wide and low: the number on the banner is what everyone looks for.
+    this.blossoms(c, 50, 0, 2.7, 2.6, { out: 2.3 });
     this.petalRing(c, color);
     this.pollen(c, 46, 0.15, 2.4);
     this.light([c.x, 0.6, c.z + 0.5], 1.6, 0.9);
@@ -866,7 +872,7 @@ export class HexFx {
     const { c, color } = rain;
     for (let i = 0, n = this.n(80); i < n; i++) {
       const big = this.r(0.08, 0.15);
-      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-3, 3), this.r(1.1, 2.4), c.z + this.r(-3.4, 0.8)], v: [0.2, -0.25, 0.05], life: this.r(2.6, 3.8), delay: i / n, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.2, drag: 1.7, sway: 0.3, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
+      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-3, 3), this.r(1.1, 2.4), c.z + this.r(-3.6, -0.5)], v: [0.2, -0.25, 0.05], life: this.r(2.6, 3.8), delay: i / n, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.2, drag: 1.7, sway: 0.3, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
     }
     this.motes([c.x, 0.2, c.z - 0.6], 8, { out: 0.9, up: 0.6, life: 2.6, spread: 1.6, stagger: 1, size: 0.13 });
     rain.next = this.now + 1;
@@ -886,30 +892,30 @@ export class HexFx {
     }
     this.finaleOn = true;
     const board = this.world.board();
-    const hexes = Object.keys(board.cells).map(parseKey);
-    const colors = [color, hue('#fff4e2', 1.4), color, hue('#ffc848', 1.5)];
+    // Not out of a pit, where a glow would look like a prize, nor in the winner's face.
+    const hexes = Object.keys(board.cells).map(parseKey).filter((h) => board.cells[hexKey(h)].kind !== 'pit' && !sameHex(h, who.pos));
+    const colors = [hue('#ff7fae', 1.4), hue('#ffc848', 1.5)];
     // The winner, in light.
     this.speck({ shape: 'spark', at: [c.x, 0.45, c.z], life: 0.5, size: [0.6, 2.4], color: hue('#ffe9a0', 1.7), spin: 0.8, fade: [0, 0.7] });
     for (const [size, life, delay] of [[3.4, 2.4, 0], [2.4, FINALE_SECONDS - 0.6, 0.6]])
       this.speck({ shape: 'glow', at: [c.x, 0.6, c.z - 0.4], life, delay, size: [size * 0.6, size], color: hue('#ffb848', 0.07), cover: 0, fade: [0.12, 0.6] });
     this.petalRing(c, color, 0, 1.3);
-    this.blossoms(c, 44, 0, 5.4, 3.6);
-    this.streamers(c, this.high ? 8 : 4, colors, 0.03, 6.4, 2.8);
+    this.blossoms(c, 44, 0, 5.4, 3.6, { behind: true });
     this.pollen(c, 40, 0.2, 3.4);
     // The camera comes down to look the winner in the eye, so the thick of it is around and behind:
     // two fountains at the winner's shoulders, and petals raining from overhead until the end.
     for (const [x, t] of [[-1.15, 1.1], [1.15, 1.45], [0, 2.6]]) {
-      const at = { x: c.x + x, z: c.z - 1 };
-      this.blossoms(at, 24, t, 5, 2.8);
+      const at = { x: c.x + x, z: c.z - 1.3 };
+      this.blossoms(at, 24, t, 5, 2.8, { behind: true });
       this.streamers(at, this.high ? 3 : 1, colors, t, 5.6, 2.3);
     }
     this.rain = { c, color, next: this.now + 0.4, until: this.now + RAIN_SECONDS };
-    const others = hexes.filter((h) => flagAt(board, h) !== null && !sameHex(h, who.pos)).sort((p, q) => (flagAt(board, p) ?? 0) - (flagAt(board, q) ?? 0));
+    const others = hexes.filter((h) => flagAt(board, h) !== null).sort((p, q) => (flagAt(board, p) ?? 0) - (flagAt(board, q) ?? 0));
     finaleBursts(others.length + 1).forEach((t, i) => {
       // The last word is the winner's.
       const at = i < others.length ? hexToWorld(others[i]) : c;
-      this.blossoms(at, 26, t, 4.8, 2.8);
-      this.streamers(at, this.high ? 4 : 2, colors, t, 5.8, 2.3);
+      this.blossoms(at, 26, t, 4.8, 2.8, { behind: at === c });
+      if (at !== c) this.streamers(at, this.high ? 4 : 2, colors, t, 5.8, 2.3);
       this.motes([at.x, 0.4, at.z], 18, { out: 1.6, up: 2.8, life: 2.2, delay: t, size: 0.2 });
     });
     for (let i = 0, n = this.n(80); i < n; i++) {

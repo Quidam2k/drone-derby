@@ -21,7 +21,8 @@ SCREENS = {
     "phone": {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "has_touch": True, "is_mobile": True},
     "tv": {"viewport": {"width": 1920, "height": 1080}},
 }
-LONGEST = 5.0
+# A phone's is quicker: its cards are already up.
+LONGEST = {"phone": 3.0, "tv": 5.0}
 
 # Every animation frame: when it came, and how long the page's own work in it took.
 WATCH = """(() => {
@@ -121,7 +122,7 @@ def main() -> int:
             page = fresh(screen)
             start(page, a, quality)
             if not a.frames_only:
-                check(f"{screen}: opening left alone", page.evaluate("window.__still()"), LONGEST, 2.5)
+                check(f"{screen}: opening left alone", page.evaluate("window.__still()"), LONGEST[screen], 1.5)
                 page.reload()
                 to_board(page)
                 check(f"{screen}: after a reload", page.evaluate("window.__still()"), 1.5)

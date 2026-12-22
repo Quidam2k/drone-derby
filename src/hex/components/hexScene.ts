@@ -90,10 +90,16 @@ import { HexFx } from './hexFx';
 import { buildTurf } from './turf';
 import { buildWater, type Water } from './water';
 
+/** On the phone setting the cards are already up, and choosing them needs the whole course: a quicker opening. */
+const PHONE_HURRY = 1.9;
+
 /** Six ways to face, not four: a slimmer head than the derby's, so its tip is never taken for a tail. */
-const ARROW = { from: 0.46, to: 1.1, halfWidth: 0.19, edge: 0.035, y: 0.13 };
-/** What the camera does not see until the opening is over. */
-const ARROW_LAYER = 1;
+const ARROW = { from: 0.6, to: 1.2, halfWidth: 0.18, edge: 0.03, y: 0.11 };
+/** How much of an arrow shows through the racer standing in front of it: its own back comes first. */
+const ARROW_THROUGH = 0.6;
+/** The arrows bow out while a shot flies, and take this long to fade either way. */
+const ARROW_FADE = 0.16;
+const ARROW_HUSH = 0.75;
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
@@ -151,10 +157,15 @@ function markTexture(cache: Map<string, THREE.CanvasTexture>, text: string, colo
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      // Pale marks on sunny grass need an edge to be seen from the sofa.
+      ctx.strokeStyle = 'rgba(38, 26, 12, 0.85)';
+      ctx.lineWidth = 9;
+      ctx.lineJoin = 'round';
       ctx.fillStyle = color;
       ctx.font = `700 ${text.length > 2 ? 44 : 68}px 'Segoe UI Symbol', 'Segoe UI', system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.strokeText(text, size / 2, size / 2 + 4);
       ctx.fillText(text, size / 2, size / 2 + 4);
     }
     texture = new THREE.CanvasTexture(canvas);
@@ -605,6 +616,10 @@ export async function createHexScene(
   let lastMode: FollowMode | null = null;
 
   const rigs = new Map<PlayerId, RobotRig>();
+  const arrows: { plain: THREE.Material; through: THREE.Material }[] = [];
+  /** How much of the arrows shows, 0 to 1, and how much longer a shot keeps them down. */
+  let arrowShow = 0;
+  let arrowHush = 0;
   /** The animal inside a rig, to tell it what just happened. */
   const lifeOf = (player: PlayerId) => {
     const rig = rigs.get(player);
@@ -745,19 +760,29 @@ export async function createHexScene(
     } else if (openT !== null) {
       // The first frame stands still: it is a slow one, with everything to compile.
       openFrom ??= openT > 0 ? now : null;
-      openT = openFrom === null ? 1e-3 : Math.max(1e-3, (now - openFrom) / 1000);
+      openT = openFrom === null ? 1e-3 : Math.max(1e-3, ((now - openFrom) / 1000) * (quality === 'high' ? 1 : PHONE_HURRY));
       if (still() || openT >= OPENING_SECONDS) openT = null;
       else pose = blend(pose, openingPose(current.visual.racers.map((r) => hexToWorld(r.pos)), lens()), openingLeft(openT));
     }
-    // From down in the grass the arrows are slivers hanging in the air: they lie down with the map.
-    if (openT === null) camera.layers.enable(ARROW_LAYER);
-    else camera.layers.disable(ARROW_LAYER);
     subject.set(pose.x, pose.y, pose.z);
     distance = pose.distance;
     const off = cameraOffset(pose.yaw, Math.min(TILT_MAX, pose.tilt), distance);
     camera.position.set(subject.x + off.x, subject.y + off.y, subject.z + off.z);
     camera.lookAt(subject);
     return openT !== null || (win !== null && win.t < WIN_SECONDS) || turning || gliding || Math.abs(want.zoom - view.zoom) > 0.002;
+  }
+
+  /** Fade the arrows toward where they should be. Returns true while they change. */
+  function stepArrows(dt: number): boolean {
+    arrowHush = Math.max(0, arrowHush - dt);
+    // Seen from down in the grass they are slivers hanging in the air, so the opening has none.
+    const want = openT !== null || arrowHush > 0 ? 0 : 1;
+    if (arrowShow !== want) arrowShow += THREE.MathUtils.clamp(want - arrowShow, -dt / ARROW_FADE, dt / ARROW_FADE);
+    for (const { plain, through } of arrows) {
+      plain.opacity = arrowShow;
+      through.opacity = arrowShow * ARROW_THROUGH;
+    }
+    return arrowShow !== want || arrowHush > 0;
   }
 
   // ---------------------------------------------------------------- racers
@@ -773,10 +798,11 @@ export async function createHexScene(
       rigs.set(player, rig);
       const arrow = facingArrow(SEAT_COLORS[seat % SEAT_COLORS.length], ARROW);
       // The player's colour as it is on the cards, not as the evening sun would tone it.
-      for (const part of arrow.children) {
-        ((part as THREE.Mesh).material as THREE.Material).toneMapped = false;
-        part.layers.set(ARROW_LAYER);
-      }
+      const [plain, through] = (arrow.children as THREE.Mesh[]).map((part) => part.material as THREE.Material);
+      plain.toneMapped = through.toneMapped = false;
+      // The shared one shows through strongly; these animals are worth seeing whole.
+      (arrow.children[1] as THREE.Mesh).onBeforeRender = () => {};
+      arrows.push({ plain, through });
       rig.object.add(arrow);
       scene.add(rig.object);
       place(rig, pos, facing);
@@ -811,6 +837,7 @@ export async function createHexScene(
   function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
     if (!e) return;
     fx.play(e, isStill);
+    if (e.type === 'laser-fired' && !isStill) arrowHush = ARROW_HUSH;
     if (e.type === 'racer-fell' || e.type === 'racer-destroyed') {
       const arrow = rigs.get(e.player)?.object.getObjectByName('facing-arrow');
       if (arrow) arrow.visible = false;
@@ -992,6 +1019,7 @@ export async function createHexScene(
     const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
     last = now;
     let moving = stepCamera(dt, now);
+    moving = stepArrows(dt) || moving;
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     moving = fx.step(dt) || moving;

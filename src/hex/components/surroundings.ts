@@ -399,14 +399,14 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     things.push(...stand([crafted(block(size * 1.4, size, size * 1.3, 0.9, i, 1), '#3a2a1c', { round: true })], west - 1.6 + Math.cos(a) * r, b.maxZ - 1.95 + Math.sin(a) * r * 0.8, a));
   }
   // East: the watering can, its spout over the edging.
-  things.push(...stand(wateringCanParts(sides), east + 2.15, b.maxZ - 2.6, 0.35, 1.05));
+  things.push(...stand(wateringCanParts(sides), east + 3.1, b.maxZ - 2.6, 0.35, 1.05));
   // North-east: windfall apples in a basket.
-  things.push(...stand(wickerParts(0.72, 0.72, high ? 14 : 10, high ? 9 : 5), east + 3.0, b.minZ + 0.5, 0.3));
+  things.push(...stand(wickerParts(0.72, 0.72, high ? 14 : 10, high ? 9 : 5), east + 3.9, b.minZ + 0.5, 0.3));
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4;
     const r = 0.17 * Math.sqrt(i);
     const apple = crafted(new THREE.IcosahedronGeometry(0.17, 1).scale(1, 0.92, 1), ['#b5342a', '#c9552e', '#a8a23a'][i % 3], { round: true, shade: 0.45 });
-    things.push(...stand([apple], east + 3.0 + Math.cos(a) * r, b.minZ + 0.5 + Math.sin(a) * r, a, 1, 0.76 - r * 0.24));
+    things.push(...stand([apple], east + 3.9 + Math.cos(a) * r, b.minZ + 0.5 + Math.sin(a) * r, a, 1, 0.76 - r * 0.24));
   }
   // The gardener's fork, stood in the border by the gate.
   const fork: Geo[] = [
