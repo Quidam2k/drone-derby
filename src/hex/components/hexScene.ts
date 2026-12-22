@@ -80,7 +80,7 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
-import { loadRacerModels, tintScarf } from './racerModels';
+import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
 import { buildSpectators } from './spectators';
 import { buildWoodland, type Woodland } from './woodland';
 import { createDaylight } from './daylight';
@@ -521,7 +521,7 @@ export async function createHexScene(
 
   const [chassis, racerModels, grass, pieces, postModule] = await Promise.all([
     loadChassis(),
-    loadRacerModels(RACER_IDS),
+    loadRacerModels(RACER_IDS, quality !== 'high'),
     loadGrass(renderer),
     loadHexPieces(),
     // The finishing pass (bloom, grade) is for the TV and desktop only.
@@ -532,9 +532,10 @@ export async function createHexScene(
   function makeRig(seat: number, ghost = false): RobotRig {
     const species = current.visual.racers[seat]?.species;
     const model = species ? racerModels.get(species) : undefined;
-    const rig = new RobotRig(model ?? chassis[seat % chassis.length] ?? null, seat, ghost);
-    if (model) tintScarf(rig.object, seat);
-    return rig;
+    if (model) return new RacerRig(model, { seat, fur: quality === 'high' && governor.step.post, camera }, ghost);
+    const robot = new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
+    lightLantern(robot, quality === 'high');
+    return robot;
   }
 
   let board = first.board;
@@ -595,6 +596,11 @@ export async function createHexScene(
   let lastMode: FollowMode | null = null;
 
   const rigs = new Map<PlayerId, RobotRig>();
+  /** The animal inside a rig, to tell it what just happened. */
+  const lifeOf = (player: PlayerId) => {
+    const rig = rigs.get(player);
+    return rig instanceof RacerRig ? rig.life : undefined;
+  };
   let ghostSlots: GhostSlot[] = [];
   let ghostSeat = -1;
   let ghostTrail: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial> | null = null;
@@ -796,6 +802,7 @@ export async function createHexScene(
         if (!isStill) woodland.ram(e.at);
         break;
       case 'conveyor-moved':
+        lifeOf(e.player)?.react('carried');
         // Currents carry racers through this event too; only a belt has ants.
         if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
         else if (!isStill) {
@@ -804,6 +811,7 @@ export async function createHexScene(
         }
         break;
       case 'racer-moved':
+        if (e.pushed) lifeOf(e.player)?.react('carried');
         if (!isStill && inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), inWater(e.from) ? 0.6 : 1, 0.16);
         break;
       case 'conveyor-bumped': {
@@ -842,6 +850,7 @@ export async function createHexScene(
         if (at && !isStill) {
           woodland.celebrate(at.pos, false);
           crowd.cheer(1.6);
+          lifeOf(e.player)?.react('claim');
         }
         break;
       }
@@ -852,6 +861,7 @@ export async function createHexScene(
           win = { t: 0, x: at.x, z: at.z };
           woodland.celebrate(winner.pos, true);
           crowd.cheer(4);
+          lifeOf(e.player)?.react('cheer', 9);
         }
         break;
       }
@@ -967,7 +977,7 @@ export async function createHexScene(
     const standing = [...rigs.values()].map((r) => r.object).filter((o) => o.visible).map((o) => o.position);
     moving = woodland.unveil(dt, camera.position, standing) || moving;
     meshes.water?.wade(standing);
-    moving = crowd.step(dt) || moving;
+    moving = crowd.step(still() ? 0 : dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
     if (alive) {
@@ -994,6 +1004,7 @@ export async function createHexScene(
     if (!governor.step.post) {
       post?.dispose();
       post = null;
+      for (const rig of rigs.values()) if (rig instanceof RacerRig) rig.critter.shave();
     }
     logFlowEvent('render-step-down', { level: governor.level, quality, board: 'hex' });
     resize();
