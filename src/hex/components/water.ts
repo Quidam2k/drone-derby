@@ -49,7 +49,7 @@ const PIT_FLOOR = -0.8;
 const RIPPLES = 8;
 const WADERS = 6;
 const RIPPLE_LIFE = 1.5;
-const DROPS = 48;
+const DROPS = 72;
 const GRAVITY = 5.2;
 
 export interface WaterOptions {
@@ -414,26 +414,26 @@ const SURFACE_COLOUR = /* glsl */ `
     if (ring.w <= 0.0) continue;
     vec2 to = wAt - ring.xy;
     float d = max(length(to), 0.001);
-    float off = d - 0.05 - ring.z * 0.62;
+    float off = d - 0.14 - ring.z * 0.55;
     float fade = ring.w * (1.0 - ring.z / ${RIPPLE_LIFE.toFixed(1)});
     float band = exp(-off * off * 190.0) * fade;
     wSlope += to / d * cos(off * 46.0) * band * 0.75;
-    wFoam = max(wFoam, smoothstep(0.35, 0.95, exp(-off * off * 1500.0) * fade * 1.25) * 0.8);
+    wFoam = max(wFoam, smoothstep(0.35, 0.95, exp(-off * off * 1500.0) * fade * 1.7) * 0.85);
   }
   for (int i = 0; i < ${WADERS}; i++) {
     vec3 who = uWader[i];
     if (who.z <= 0.0) continue;
     vec2 to = wAt - who.xy;
     float d = max(length(to), 0.001);
-    if (d > 0.62) continue;
-    float body = 0.185 + (wGrain.x - 0.5) * 0.05;
+    if (d > 0.7) continue;
+    float body = 0.25 + (wGrain.x - 0.5) * 0.05;
     wFoam = max(wFoam, smoothstep(0.03, 0.0, abs(d - body)) * 0.7 * who.z);
-    wSlope += to / d * cos((d - uTime * 0.16) * 62.0) * smoothstep(0.6, 0.2, d) * 0.22 * who.z;
+    wSlope += to / d * cos((d - uTime * 0.16) * 62.0) * smoothstep(0.7, 0.25, d) * 0.26 * who.z;
     if (wSpeed > 0.5) {
       vec2 along = wFlow / max(wSpeed, 1e-3);
       float down = dot(to, along);
       float side = abs(dot(to, vec2(-along.y, along.x)));
-      float wake = smoothstep(0.045, 0.0, abs(side - 0.15 - down * 0.32)) * smoothstep(0.0, 0.1, down) * smoothstep(0.6, 0.25, down);
+      float wake = smoothstep(0.045, 0.0, abs(side - 0.2 - down * 0.3)) * smoothstep(0.0, 0.12, down) * smoothstep(0.66, 0.3, down);
       wFoam = max(wFoam, wake * (0.35 + wGrain.x * 0.6) * who.z);
     }
   }
@@ -832,19 +832,19 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       splashes++;
       ring(at, strength, delay);
       ring(at, strength * 0.6, delay + 0.16);
-      const n = Math.round(6 + 14 * strength);
+      const n = Math.round(8 + 18 * strength);
       for (let i = 0; i < n; i++) {
         const d = drops[nextDrop];
         nextDrop = (nextDrop + 1) % DROPS;
         const a = ((i + hash01(splashes, i, 61)) / n) * Math.PI * 2;
-        const out = 0.35 + hash01(splashes, i, 62) * 0.55;
-        d.x = at.x + Math.cos(a) * 0.15;
-        d.z = at.z + Math.sin(a) * 0.15;
+        const out = 0.4 + hash01(splashes, i, 62) * 0.6;
+        d.x = at.x + Math.cos(a) * 0.22;
+        d.z = at.z + Math.sin(a) * 0.22;
         d.y = WATER_Y;
         d.vx = Math.cos(a) * out * strength;
         d.vz = Math.sin(a) * out * strength;
-        d.vy = (1.1 + hash01(splashes, i, 63) * 1.15) * Math.sqrt(Math.max(0, strength));
-        d.size = 0.010 + hash01(splashes, i, 64) * 0.016;
+        d.vy = (1.35 + hash01(splashes, i, 63) * 1.3) * Math.sqrt(Math.max(0, strength));
+        d.size = 0.013 + hash01(splashes, i, 64) ** 2 * 0.026;
         d.wait = delay + hash01(splashes, i, 65) * 0.06;
       }
     },
