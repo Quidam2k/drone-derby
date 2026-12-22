@@ -160,12 +160,12 @@ export function createDaylight(renderer: THREE.WebGLRenderer, scene: THREE.Scene
         .replace(
           '#include <opaque_fragment>',
           `float dayOut = dayOutside(dayWorld);
-          float dayFar = smoothstep(0.0, 15.0, uDayBox.y - uDayBox.w - dayWorld.z);
+          float dayFar = smoothstep(2.0, 24.0, uDayBox.y - uDayBox.w - dayWorld.z);
           // The surround sits back: darker, cooler and greyer than the course.
           float dayBack = smoothstep(0.3, 2.6, dayOut) * (1.0 - dayFar);
           vec3 dayDim = mix(vec3(dot(outgoingLight, vec3(0.3, 0.6, 0.1))), outgoingLight, 0.72) * vec3(0.46, 0.5, 0.55);
           outgoingLight = mix(outgoingLight, dayDim, dayBack);
-          outgoingLight = mix(outgoingLight, uDayHaze * 0.75, dayFar * 0.72);
+          outgoingLight = mix(outgoingLight, uDayHaze * 0.7, dayFar * 0.52);
           #include <opaque_fragment>`,
         );
     };

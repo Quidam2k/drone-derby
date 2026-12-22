@@ -89,7 +89,8 @@ function tileGeometry(): THREE.BufferGeometry {
     [0.99, -0.034],
     [1.002, -0.2],
   ];
-  const seg = 18;
+  // The sides are straight, so one piece to a side is enough.
+  const seg = 6;
   const pos: number[] = [0, 0, 0];
   const index: number[] = [];
   rings.slice(1).forEach(([r, y], k) => {
@@ -452,14 +453,14 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
   if (cliff) {
     const soil = new THREE.Mesh(keep(cliff), keep(soilMaterial()));
     soil.receiveShadow = true;
-    soil.castShadow = true;
+    soil.castShadow = opts.high;
     group.add(soil);
 
     const stones: THREE.Matrix4[] = [];
     const roots: THREE.Matrix4[] = [];
     faces.forEach((s, f) => {
       const along = Math.atan2(s.out.x, s.out.z);
-      for (let i = 0; i < (s.pit ? 3 : 6); i++) {
+      for (let i = 0; i < (s.pit ? 3 : opts.high ? 6 : 4); i++) {
         const u = hash01(f, i, 301);
         const v = 0.12 + hash01(f, i, 302) * 0.8;
         const r = 0.025 + hash01(f, i, 303) ** 2 * 0.075;
@@ -478,7 +479,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
     });
     const matte = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
     for (const [geom, list, hues] of [
-      [part(lump(1, 1, 0.45, 77), '#ffffff', 0.3), stones, ['#8d8372', '#a39681', '#6f675c', '#9a7f63']],
+      [part(lump(1, opts.high ? 1 : 0, 0.45, 77), '#ffffff', 0.3), stones, ['#8d8372', '#a39681', '#6f675c', '#9a7f63']],
       [rootGeometry(), roots, ['#ffffff', '#d9c7a8', '#b79c78']],
     ] as const) {
       keep(geom);
@@ -489,7 +490,8 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
         mesh.setColorAt(i, color.set(hues[Math.floor(hash01(i, 321) * hues.length)]));
       });
       mesh.receiveShadow = true;
-      mesh.castShadow = opts.high;
+      // Too small for contact shade to show on.
+      mesh.userData.noAO = true;
       group.add(mesh);
     }
   }
@@ -506,6 +508,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
       const c = hexToWorld(parseKey(key));
       floor.setMatrixAt(i, m.makeTranslation(c.x, -PIT_DEPTH + 0.02, c.z));
     });
+    floor.userData.noAO = true;
     group.add(floor);
   }
 

@@ -34,13 +34,11 @@ import {
 } from '../../services/viewSettings';
 import {
   blend,
-  flagPoints,
   frameFor,
-  nextFlags,
   openingLeft,
   openingPose,
   OPENING_SECONDS,
-  planFrame,
+  playFrame,
   registerPoints,
   spring,
   WIN_SECONDS,
@@ -82,7 +80,7 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
-import { loadRacerModels, tintScarf } from './racerModels';
+import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
 import { buildSpectators } from './spectators';
 import { buildWoodland, type Woodland } from './woodland';
 import { createDaylight } from './daylight';
@@ -119,7 +117,8 @@ const AMBIENT_FRAME_MS = 30;
 const DAYLIGHT_GRADE = {
   bloom: { strength: 0.28 },
   grade: { saturation: 0.98, contrast: 0.35, vignette: 0.4 },
-  ao: { radius: 0.4, intensity: 0.9 },
+  // Reads the main picture's own depth, so the scene is not drawn again for it.
+  ao: { radius: 0.4, intensity: 0.8, sharedDepth: true },
 };
 const VIEW_TAU = 0.12;
 /** How quickly the play camera settles: about a second and a half, whatever the distance. */
@@ -356,6 +355,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
   if (ants) {
     // Instances wander over the whole board; the template's bounds don't.
     ants.frustumCulled = false;
+    ants.userData.noAO = true;
     group.add(ants);
     instanced.push(ants);
   }
@@ -364,6 +364,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
   const cargo = ants ? new THREE.InstancedMesh(keep(cargoGeometry()), keep(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide })), antCount) : null;
   if (cargo) {
     cargo.frustumCulled = false;
+    cargo.userData.noAO = true;
     for (let i = 0; i < antCount; i++) cargo.setColorAt(i, color.set(CARGO[(i * 7) % CARGO.length]));
     group.add(cargo);
     instanced.push(cargo);
@@ -520,7 +521,7 @@ export async function createHexScene(
 
   const [chassis, racerModels, grass, pieces, postModule] = await Promise.all([
     loadChassis(),
-    loadRacerModels(RACER_IDS),
+    loadRacerModels(RACER_IDS, quality !== 'high'),
     loadGrass(renderer),
     loadHexPieces(),
     // The finishing pass (bloom, grade) is for the TV and desktop only.
@@ -531,9 +532,10 @@ export async function createHexScene(
   function makeRig(seat: number, ghost = false): RobotRig {
     const species = current.visual.racers[seat]?.species;
     const model = species ? racerModels.get(species) : undefined;
-    const rig = new RobotRig(model ?? chassis[seat % chassis.length] ?? null, seat, ghost);
-    if (model) tintScarf(rig.object, seat);
-    return rig;
+    if (model) return new RacerRig(model, { seat, fur: quality === 'high' && governor.step.post, camera }, ghost);
+    const robot = new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
+    lightLantern(robot, quality === 'high');
+    return robot;
   }
 
   let board = first.board;
@@ -594,6 +596,11 @@ export async function createHexScene(
   let lastMode: FollowMode | null = null;
 
   const rigs = new Map<PlayerId, RobotRig>();
+  /** The animal inside a rig, to tell it what just happened. */
+  const lifeOf = (player: PlayerId) => {
+    const rig = rigs.get(player);
+    return rig instanceof RacerRig ? rig.life : undefined;
+  };
   let ghostSlots: GhostSlot[] = [];
   let ghostSeat = -1;
   let ghostTrail: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial> | null = null;
@@ -667,6 +674,8 @@ export async function createHexScene(
     lastMode = mode;
     if (mode === 'free' && !changed) return;
     const whole = wholeFrame();
+    // Every plan starts from the whole course, never from wherever the lens happened to be.
+    if (changed && mode !== 'free') Object.assign(wanted, whole);
     if (mode === 'free') {
       if (!cameraPlaced) Object.assign(wanted, whole);
       return;
@@ -691,9 +700,9 @@ export async function createHexScene(
     }
     const on = current.visual.racers.filter((r) => r.visible);
     // Flags and numbered pads are shown whole or not at all, wherever there is room to choose.
-    const things = [...flagPoints(board).values(), ...hexPhasePieces(board).map((p) => hexToWorld(p.at))];
+    const pads = hexPhasePieces(board).map((p) => hexToWorld(p.at));
     const path = registerPoints(board, on.map((r) => r.pos), current.events, current.cursor ?? 0);
-    Object.assign(wanted, planFrame(path, nextFlags(board, on), wanted, whole, lens(), { things }));
+    Object.assign(wanted, playFrame(board, on, path, pads, wanted, whole, lens()));
   }
 
   /** Ease the camera. Returns true while moving. */
@@ -793,6 +802,7 @@ export async function createHexScene(
         if (!isStill) woodland.ram(e.at);
         break;
       case 'conveyor-moved':
+        lifeOf(e.player)?.react('carried');
         // Currents carry racers through this event too; only a belt has ants.
         if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
         else if (!isStill) {
@@ -801,6 +811,7 @@ export async function createHexScene(
         }
         break;
       case 'racer-moved':
+        if (e.pushed) lifeOf(e.player)?.react('carried');
         if (!isStill && inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), inWater(e.from) ? 0.6 : 1, 0.16);
         break;
       case 'conveyor-bumped': {
@@ -839,6 +850,7 @@ export async function createHexScene(
         if (at && !isStill) {
           woodland.celebrate(at.pos, false);
           crowd.cheer(1.6);
+          lifeOf(e.player)?.react('claim');
         }
         break;
       }
@@ -849,6 +861,7 @@ export async function createHexScene(
           win = { t: 0, x: at.x, z: at.z };
           woodland.celebrate(winner.pos, true);
           crowd.cheer(4);
+          lifeOf(e.player)?.react('cheer', 9);
         }
         break;
       }
@@ -964,7 +977,7 @@ export async function createHexScene(
     const standing = [...rigs.values()].map((r) => r.object).filter((o) => o.visible).map((o) => o.position);
     moving = woodland.unveil(dt, camera.position, standing) || moving;
     meshes.water?.wade(standing);
-    moving = crowd.step(dt) || moving;
+    moving = crowd.step(still() ? 0 : dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
     if (alive) {
@@ -991,6 +1004,7 @@ export async function createHexScene(
     if (!governor.step.post) {
       post?.dispose();
       post = null;
+      for (const rig of rigs.values()) if (rig instanceof RacerRig) rig.critter.shave();
     }
     logFlowEvent('render-step-down', { level: governor.level, quality, board: 'hex' });
     resize();
