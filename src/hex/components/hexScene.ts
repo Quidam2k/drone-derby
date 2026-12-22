@@ -122,6 +122,12 @@ const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 /** Shortest gap between frames while nothing but the ambience moves. */
 const AMBIENT_FRAME_MS = 30;
+/** The shared finishing pass, turned down for daylight: shade keeps its detail, greens stay calm. */
+const DAYLIGHT_GRADE = {
+  bloom: { strength: 0.28 },
+  grade: { saturation: 0.98, contrast: 0.35, vignette: 0.4 },
+  ao: { radius: 0.4, intensity: 0.9 },
+};
 const VIEW_TAU = 0.12;
 /** How quickly the play camera settles: about a second and a half, whatever the distance. */
 const CAMERA_RATE = 3.2;
@@ -710,7 +716,7 @@ export async function createHexScene(
   scene.add(marks.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
-  let post = postModule?.createPost(renderer, scene, camera) ?? null;
+  let post = postModule?.createPost(renderer, scene, camera, DAYLIGHT_GRADE) ?? null;
   /** The player's eased viewpoint (yaw, tilt, zoom). */
   const view: View = { ...getView() };
   /** The frame the camera is easing toward (or a pan put it on), and where it is now. */

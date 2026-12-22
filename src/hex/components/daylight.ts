@@ -12,15 +12,15 @@ import type { BoardBounds } from './hexLayout';
 
 /** Toward the sun. Low enough for long shadows, high enough that pits stay readable. */
 export const SUN_DIR = new THREE.Vector3(-0.78, 0.6, -0.36).normalize();
-export const SUN_COLOR = new THREE.Color('#ffcf94');
+export const SUN_COLOR = new THREE.Color('#ffc181');
 /** Linear, HDR: what the air glows with behind the course. */
 export const HAZE_COLOR = new THREE.Color('#e8b06a');
 export const SKY_TOP = new THREE.Color('#4f7fb0');
 export const SKY_LOW = new THREE.Color('#ffd9a0');
 
-const SUN_INTENSITY = 7.5;
+const SUN_INTENSITY = 7.8;
 /** The shade: a cool sky above, green bounce below. */
-const FILL = { sky: 0x86aee0, ground: 0x4a5424, intensity: 1.15 } as const;
+const FILL = { sky: 0x9db4ea, ground: 0x5f5a3a, intensity: 1.75 } as const;
 const ENV_INTENSITY = 0.7;
 
 export interface Daylight {
@@ -161,7 +161,10 @@ export function createDaylight(renderer: THREE.WebGLRenderer, scene: THREE.Scene
           '#include <opaque_fragment>',
           `float dayOut = dayOutside(dayWorld);
           float dayFar = smoothstep(0.0, 15.0, uDayBox.y - uDayBox.w - dayWorld.z);
-          outgoingLight *= mix(1.0, 0.6, smoothstep(0.4, 4.0, dayOut) * (1.0 - dayFar));
+          // The surround sits back: darker, cooler and greyer than the course.
+          float dayBack = smoothstep(0.3, 2.6, dayOut) * (1.0 - dayFar);
+          vec3 dayDim = mix(vec3(dot(outgoingLight, vec3(0.3, 0.6, 0.1))), outgoingLight, 0.72) * vec3(0.46, 0.5, 0.55);
+          outgoingLight = mix(outgoingLight, dayDim, dayBack);
           outgoingLight = mix(outgoingLight, uDayHaze * 0.75, dayFar * 0.72);
           #include <opaque_fragment>`,
         );
