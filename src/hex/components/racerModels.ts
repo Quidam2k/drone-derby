@@ -128,10 +128,19 @@ export class Critter {
     this.life = new CritterLife(body, { seat: o.seat, coat: this.uniforms, camera: o.camera });
   }
 
-  /** Shave it: one of the first things to go when the device cannot keep up. */
+  /** Fur on or off: off while see-through, when its layers would show through each other. */
+  setFurry(on: boolean): void {
+    if (!this.fur) return;
+    this.fur.visible = on;
+    this.uniforms.uFurred.value = on ? 1 : 0;
+  }
+
+  /** For good: one of the first things to go when the device cannot keep up. */
   shave(): void {
-    if (this.fur) this.fur.visible = false;
-    this.uniforms.uFurred.value = 0;
+    this.setFurry(false);
+    this.fur?.removeFromParent();
+    (this.fur?.material as THREE.Material | undefined)?.dispose();
+    this.fur = null;
   }
 
   /** The materials are the caller's (RobotRig disposes its own); the bones are ours. */
@@ -229,6 +238,11 @@ export class RacerRig extends RobotRig {
   override setPoweredDown(down: boolean): void {
     super.setPoweredDown(down);
     this.life.setAsleep(down);
+  }
+
+  override setVirtual(virtual: boolean): void {
+    super.setVirtual(virtual);
+    this.critter.setFurry(!virtual);
   }
 
   override recoilWorld(dir: { x: number; z: number }, still = false): void {

@@ -154,6 +154,19 @@ describe('critter life', () => {
     expect(settle(rig, 4)).toBe(true);
   });
 
+  it('drops its fur while see-through, and for good once shaved', async () => {
+    const rig = new RacerRig(racerTemplate(await parse('fox')), { seat: 1, fur: true });
+    const fur = () => rig.object.getObjectByName('fur')?.visible ?? false;
+    expect(fur()).toBe(true);
+    rig.setVirtual(true);
+    expect(fur()).toBe(false);
+    rig.setVirtual(false);
+    expect(fur()).toBe(true);
+    rig.critter.shave();
+    rig.setVirtual(false);
+    expect(fur()).toBe(false);
+  });
+
   it('does the same thing twice', async () => {
     const [a, b] = [await rigOf('stoat', 3), await rigOf('stoat', 3)];
     settle(a, 7);
