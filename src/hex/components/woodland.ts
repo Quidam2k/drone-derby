@@ -533,7 +533,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const here: Spot = { x: 0, y: 0, z: 0, scale: 1, yaw: 0, tint: 0 };
   for (const side of sides) {
     const trees = glade.trees.filter((s) => overWall(s) === side.x);
-    bed('greenery', [[appleTreeGeometry(hi ? 40 : 14, hi), trees, TREES], ...side.climbers.map((c): [Geo, Spot[]] => [c, [here]])], side.group);
+    bed('greenery', [[appleTreeGeometry(hi ? 34 : 14, hi), trees, TREES], ...side.climbers.map((c): [Geo, Spot[]] => [c, [here]])], side.group);
   }
 
   // The contact-shade pass draws leaf cards as solid squares, and never reaches the walls.
@@ -640,7 +640,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       for (const side of [0, 1]) {
         // The left wing is the right one turned over: the pattern is the same both sides.
         quat.setFromEuler(roll.set(0, heading, side ? Math.PI - flap : flap));
-        wings.setMatrixAt(i * 2 + side, m.compose(at.set(x, y, z), quat, size.setScalar(1)));
+        wings.setMatrixAt(i * 2 + side, m.compose(at.set(x, y, z), quat, size.setScalar(0.85)));
       }
     }
     wings.instanceMatrix.needsUpdate = true;

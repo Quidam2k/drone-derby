@@ -368,9 +368,24 @@ export function stumpGeometry(r: number, h: number): Geo {
 /** Petal colours: strong enough to show against grass. */
 export const PETAL_HUES = ['#ff8fb8', '#ffffff', '#ffc93c', '#b99bff'];
 
-/** One petal, for the showers a flag or a win sets off. */
+/** One petal, for the showers a flag or a win sets off: cupped, narrow at the foot, paler at the rim. */
 export function petalGeometry(): Geo {
-  return part(new THREE.OctahedronGeometry(0.075).scale(1, 0.16, 0.6), '#ffffff', 0);
+  const src = new THREE.IcosahedronGeometry(1, 1);
+  src.deleteAttribute('uv');
+  src.deleteAttribute('normal');
+  const g = mergeVertices(src);
+  src.dispose();
+  const pos = g.getAttribute('position');
+  const color = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const across = pos.getZ(i) * (0.34 + 0.3 * Math.sin(((x + 1) / 2) * Math.PI * 0.8));
+    pos.setXYZ(i, x * 0.075, (pos.getY(i) * 0.07 + (x * x + across * across * 4) * 0.22) * 0.075, across * 0.12);
+    color.fill(0.78 + 0.22 * ((x + 1) / 2), i * 3, i * 3 + 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** A whole model as one vertex-coloured geometry: one draw call, no moving parts. */

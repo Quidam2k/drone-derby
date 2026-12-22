@@ -751,7 +751,8 @@ export function roseGeometry(petals: boolean): THREE.BufferGeometry {
       softness: 0.3,
     });
   }
-  plant.ball(V(0, 0, 0.022), V(0.013, 0.013, 0.01), '#f2b32a', 0, 0.8);
+  // Its gold eye.
+  plant.leaf({ at: V(0, -0.014, 0.024), dir: V(0.5, 1, 0), face: V(0, 0, 1), len: 0.026, wid: 0.026, cell: CELL.plain, color: '#f2b32a' });
   return plant.build();
 }
 
