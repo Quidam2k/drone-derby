@@ -5,9 +5,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { BoardDef } from '../../engine';
+import { BUILTIN_BOARDS, type BoardDef } from '../../engine';
+import { screenCorners } from './arena';
 import { CameraDirector } from './camera';
 import { FLYOVER_SECONDS, flyoverOffset, flyoverWeight, SWAY_DEG, tvSway } from './flourishMath';
+import { framed } from './playCamera';
 
 const FRAME = 1 / 60;
 
@@ -33,7 +35,23 @@ describe('flyover maths', () => {
       expect(w).toBeGreaterThanOrEqual(0);
       prev = w;
     }
-    expect(flyoverOffset(FLYOVER_SECONDS)).toEqual({ yaw: -0, tilt: 0, pull: 0 });
+    expect(flyoverOffset(FLYOVER_SECONDS)).toEqual({ tilt: 0, pull: 0 });
+  });
+
+  it('comes in with the whole deck in the picture and the big screen out of it, on every board', () => {
+    for (const { factory } of Object.values(BUILTIN_BOARDS)) {
+      const b = factory();
+      const d = new CameraDirector(b, 16 / 9);
+      const [whole, lens] = [d.wholeFrame(), d.lens()];
+      const deck = [[0, 0], [b.width, 0], [b.width, b.height], [0, b.height]].map(([x, z]) => ({ x, y: 0, z }));
+      for (let t = 0; t <= FLYOVER_SECONDS; t += 0.1) {
+        const { tilt, pull } = flyoverOffset(t);
+        const at = { ...whole, distance: whole.distance * (1 + pull) };
+        const from = { ...lens, tilt: lens.tilt + tilt };
+        expect(framed(screenCorners(b.width, b.height), at, from), b.name).toBe('out');
+        expect(framed(deck, at, from), b.name).toBe('whole');
+      }
+    }
   });
 
   it('the TV sway stays inside SWAY_DEG and starts from zero', () => {

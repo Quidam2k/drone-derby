@@ -81,17 +81,17 @@ export function fovWiden(travel: number): number {
 }
 
 // --------------------------------------------------- opening flyover (#7970)
-// Glow-up 2 R4b: the first time a board appears on this page the camera swoops
-// in from high, wide and round to one side, and settles on the player's own
-// view. Additive, like the win sweep: it never touches the persisted view.
+// The first time a board appears on this page the camera comes down from high
+// above and settles on the player's own view. Straight on, never round the
+// side: Todd asked for no needless turning (msg 80404). Additive, like the win
+// sweep: it never touches the persisted view.
 
 /** Seconds the opening flyover takes. */
-export const FLYOVER_SECONDS = 2.6;
+export const FLYOVER_SECONDS = 1.6;
 /** Where it starts, as offsets from the player's view. */
-const FLY_YAW_DEG = -64;
-const FLY_TILT_DEG = 24;
+const FLY_TILT_DEG = 16;
 /** Extra pull-back at the start, as a fraction of the settled distance. */
-const FLY_PULL = 0.7;
+const FLY_PULL = 0.3;
 
 /**
  * How much of the flyover is left: 1 at the start, exactly 0 from
@@ -105,10 +105,10 @@ export function flyoverWeight(t: number): number {
   return 1 - e;
 }
 
-/** The flyover's offsets at `t`: yaw and tilt in DEGREES, pull as a distance fraction. */
-export function flyoverOffset(t: number): { yaw: number; tilt: number; pull: number } {
+/** The flyover's offsets at `t`: tilt in DEGREES, pull as a distance fraction. */
+export function flyoverOffset(t: number): { tilt: number; pull: number } {
   const w = flyoverWeight(t);
-  return { yaw: FLY_YAW_DEG * w, tilt: FLY_TILT_DEG * w, pull: FLY_PULL * w };
+  return { tilt: FLY_TILT_DEG * w, pull: FLY_PULL * w };
 }
 
 // ------------------------------------------------------ TV attract sway (#7970)

@@ -206,7 +206,7 @@ export class CameraDirector {
   private flourishYaw = 0;
   /** Seconds into the opening flyover (#7970 R4b), or null. Additive, like the sweep. */
   private flyT: number | null = null;
-  private readonly fly = { yaw: 0, tilt: 0, pull: 0 };
+  private readonly fly = { tilt: 0, pull: 0 };
   /** The couch TV's attract drift: on/off, its clock, and the degrees it adds. */
   private swayOn = false;
   private swayT = 0;
@@ -367,11 +367,11 @@ export class CameraDirector {
     this.orbitT = null;
     this.flourishYaw = 0;
     this.flyT = null;
-    this.fly.yaw = this.fly.tilt = this.fly.pull = 0;
+    this.fly.tilt = this.fly.pull = 0;
   }
 
   /**
-   * The opening flyover: swoop in from high, wide and round to one side, and
+   * The opening flyover: come down from high above, straight on, and
    * land on the player's view. Like the win sweep it is a layer on top — the
    * player's yaw/tilt/zoom never move — and reduced motion skips it.
    */
@@ -567,7 +567,7 @@ export class CameraDirector {
     const scale = 2 * this.distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
     // Plus the flourish, for the same reason: during a win sweep the board is
     // rotated on screen, and a drag has to follow the finger through it.
-    const d = panOffset(this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw, dxFrac, dyFrac, scale);
+    const d = panOffset(this.view.yaw + this.flourishYaw + this.swayYaw, dxFrac, dyFrac, scale);
     // A tile of slack past the rim, so the board can be pushed to an edge but
     // not flung into empty space.
     this.wanted.x = THREE.MathUtils.clamp(this.wanted.x + d.x, -1, this.board.width + 1);
@@ -584,7 +584,7 @@ export class CameraDirector {
     // nothing is performing.
     // R4b (#7970): the opening flyover and the TV sway layer on the same way;
     // all three are zero at rest.
-    const yaw = this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw;
+    const yaw = this.view.yaw + this.flourishYaw + this.swayYaw;
     const off = cameraOffset(
       yaw,
       THREE.MathUtils.clamp(this.view.tilt + this.fly.tilt + this.hero, TILT_MIN, TILT_MAX),

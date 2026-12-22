@@ -115,7 +115,8 @@ export class ParticleField {
             corner = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * corner;
           }
           vec4 view = viewMatrix * vec4(aPlace.xyz, 1.0);
-          view.xy += corner * abs(aPlace.w);
+          // Gone before it reaches the lens, where one scrap would fill the picture.
+          view.xy += corner * abs(aPlace.w) * smoothstep(2.5, 5.0, -view.z);
           gl_Position = projectionMatrix * view;
         }`,
       fragmentShader: `

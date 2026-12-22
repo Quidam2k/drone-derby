@@ -15,7 +15,8 @@ export class Beacon {
     const material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      // The far wall only: the near one would lie over the robot and wash out its colour.
+      side: THREE.BackSide,
       blending: THREE.AdditiveBlending,
       uniforms: { uColor: { value: new THREE.Color() }, uK: { value: 0 }, uT: { value: 0 } },
       vertexShader: `
