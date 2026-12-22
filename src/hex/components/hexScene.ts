@@ -92,6 +92,8 @@ import { buildWater, type Water } from './water';
 
 /** Six ways to face, not four: a slimmer head than the derby's, so its tip is never taken for a tail. */
 const ARROW = { from: 0.46, to: 1.1, halfWidth: 0.19, edge: 0.035, y: 0.13 };
+/** What the camera does not see until the opening is over. */
+const ARROW_LAYER = 1;
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
@@ -747,6 +749,9 @@ export async function createHexScene(
       if (still() || openT >= OPENING_SECONDS) openT = null;
       else pose = blend(pose, openingPose(current.visual.racers.map((r) => hexToWorld(r.pos)), lens()), openingLeft(openT));
     }
+    // From down in the grass the arrows are slivers hanging in the air: they lie down with the map.
+    if (openT === null) camera.layers.enable(ARROW_LAYER);
+    else camera.layers.disable(ARROW_LAYER);
     subject.set(pose.x, pose.y, pose.z);
     distance = pose.distance;
     const off = cameraOffset(pose.yaw, Math.min(TILT_MAX, pose.tilt), distance);
@@ -768,7 +773,10 @@ export async function createHexScene(
       rigs.set(player, rig);
       const arrow = facingArrow(SEAT_COLORS[seat % SEAT_COLORS.length], ARROW);
       // The player's colour as it is on the cards, not as the evening sun would tone it.
-      for (const part of arrow.children) ((part as THREE.Mesh).material as THREE.Material).toneMapped = false;
+      for (const part of arrow.children) {
+        ((part as THREE.Mesh).material as THREE.Material).toneMapped = false;
+        part.layers.set(ARROW_LAYER);
+      }
       rig.object.add(arrow);
       scene.add(rig.object);
       place(rig, pos, facing);
