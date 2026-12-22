@@ -3,6 +3,7 @@ import { HEX_BOARDS } from '../engine';
 import { simulateRace } from '../engine/__tests__/courseSim';
 import {
   OPENING_SECONDS,
+  flagPoints,
   frameFor,
   holds,
   nextFlags,
@@ -54,7 +55,7 @@ describe('the play camera (#8436)', () => {
             for (let cursor = 0; cursor <= events.length; cursor++) {
               const on = visualAt(initial, events, cursor).racers.filter((r) => r.visible);
               const path = registerPoints(board, on.map((r) => r.pos), events, cursor);
-              const next = planFrame(path, nextFlags(board, on), now, whole, lens);
+              const next = planFrame(path, nextFlags(board, on), now, whole, lens, { things: [...flagPoints(board).values()] });
               if (next.x !== now.x || next.z !== now.z || next.distance !== now.distance) moves++;
               now = next;
               expect(holds(roomy(on.map((r) => hexToWorld(r.pos))), now, lens)).toBe(true);
@@ -66,6 +67,13 @@ describe('the play camera (#8436)', () => {
     },
     60000,
   );
+
+  it('never tightens on a phone held upright', () => {
+    const lens = LENSES[1];
+    const board = HEX_BOARDS[0];
+    const whole = frameFor(roomy(Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)))), lens)!;
+    expect(planFrame([{ x: 1, z: 1 }], [], whole, whole, lens)).toEqual(whole);
+  });
 
   it('eases without overshooting, and stops', () => {
     let s = { value: 0, speed: 0 };

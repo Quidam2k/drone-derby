@@ -11,6 +11,8 @@
 export interface Ground {
   x: number;
   z: number;
+  /** How tall the thing standing here is; a racer's height when left out. */
+  h?: number;
 }
 
 export interface Frame {
@@ -59,7 +61,7 @@ function extent(points: readonly Ground[], f: Frame, lens: Lens) {
   let bottom = Infinity;
   for (const p of points) {
     const foot = project(p, 0, f, lens);
-    const head = project(p, HEAD, f, lens);
+    const head = project(p, p.h ?? HEAD, f, lens);
     left = Math.min(left, foot.x, head.x);
     right = Math.max(right, foot.x, head.x);
     top = Math.max(top, head.y);
@@ -97,17 +99,47 @@ export function holds(points: readonly Ground[], f: Frame, lens: Lens): boolean 
 
 /** A point with its clear margin round it. */
 export const roomy = (points: readonly Ground[], by = MARGIN): Ground[] =>
-  points.flatMap(({ x, z }) => [{ x: x - by, z }, { x: x + by, z }, { x, z: z - by }, { x, z: z + by }]);
+  points.flatMap(({ x, z, h }) => [{ x: x - by, z, h }, { x: x + by, z, h }, { x, z: z - by, h }, { x, z: z + by, h }]);
 
 /** Come in only for a clearly closer picture; a small difference is not worth moving for. */
 const WORTH_CLOSING = 0.75;
 /** Flags are kept in while the picture stays at least this much closer than the whole course. */
 const FLAG_LIMIT = 0.9;
 
+/** Is this thing partly in the picture and partly out of it? */
+function cutOff(thing: Ground, f: Frame, lens: Lens): boolean {
+  const e = extent(roomy([thing], 0.5), f, lens);
+  const whole = e.left >= -1 && e.right <= 1 && e.top <= 1 && e.bottom >= -1;
+  const gone = e.right <= -1 || e.left >= 1 || e.top <= -1 || e.bottom >= 1;
+  return !whole && !gone;
+}
+
+/** Slide a frame, into whatever room `must` leaves, so that fewer things are cut off by its edge. */
+function tidy(f: Frame, must: readonly Ground[], things: readonly Ground[], lens: Lens): Frame {
+  const count = (at: Frame) => things.filter((t) => cutOff(t, at, lens)).length;
+  let best = f;
+  let fewest = count(f);
+  const slides = [];
+  for (let x = -2; x <= 2; x += 0.25) for (let z = -2; z <= 2; z += 0.25) slides.push({ x, z });
+  // Shortest slide first, so a tie never moves the picture further than it has to.
+  slides.sort((a, b) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z);
+  for (const { x, z } of slides) {
+    if (!fewest) break;
+    const at = { ...f, x: f.x + x, z: f.z + z };
+    const cut = count(at);
+    if (cut < fewest && holds(must, at, lens)) {
+      best = at;
+      fewest = cut;
+    }
+  }
+  return best;
+}
+
 /**
  * The frame to hold for this register. Keeps `now` when it already shows every
  * racer with room to spare and a new one would not be clearly closer; never
- * wider than `whole`.
+ * wider than `whole`. A screen taller than it is wide always gets the whole
+ * board. `things` (flags, pads) are kept whole or right out where there is room.
  */
 export function planFrame(
   points: readonly Ground[],
@@ -115,8 +147,9 @@ export function planFrame(
   now: Frame,
   whole: Frame,
   lens: Lens,
-  { nearest = NEAREST, fill = FILL, margin = MARGIN }: { nearest?: number; fill?: number; margin?: number } = {},
+  { nearest = NEAREST, fill = FILL, margin = MARGIN, things = [] }: { nearest?: number; fill?: number; margin?: number; things?: readonly Ground[] } = {},
 ): Frame {
+  if (lens.aspect < 1) return whole;
   const must = roomy(points, margin);
   let next = frameFor(must, lens, nearest, fill);
   if (!next || next.distance >= whole.distance * 0.96) return whole;
@@ -128,7 +161,7 @@ export function planFrame(
     next = wider;
   }
   if (holds(must, now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
-  return next;
+  return tidy(next, kept, things, lens);
 }
 
 /** One step of a critically damped spring: leaves gently, lands gently, never overshoots. */
