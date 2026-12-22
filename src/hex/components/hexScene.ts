@@ -356,6 +356,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
   if (ants) {
     // Instances wander over the whole board; the template's bounds don't.
     ants.frustumCulled = false;
+    ants.userData.noAO = true;
     group.add(ants);
     instanced.push(ants);
   }
@@ -364,6 +365,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
   const cargo = ants ? new THREE.InstancedMesh(keep(cargoGeometry()), keep(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide })), antCount) : null;
   if (cargo) {
     cargo.frustumCulled = false;
+    cargo.userData.noAO = true;
     for (let i = 0; i < antCount; i++) cargo.setColorAt(i, color.set(CARGO[(i * 7) % CARGO.length]));
     group.add(cargo);
     instanced.push(cargo);
