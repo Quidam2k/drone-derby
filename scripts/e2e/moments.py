@@ -43,7 +43,7 @@ MOMENTS = {
     "win": ("Hot Zone", "e.type === 'game-won'", 1500, 5500, 1400),
 }
 
-SETUP = """async ({ boardName, test, tv, before, live }) => {
+SETUP = """async ({ boardName, test, tv, before, live, first }) => {
   document.body.innerHTML = '<canvas id="c" style="position:fixed;inset:0;width:100vw;height:100vh;display:block"></canvas>';
   document.body.style.background = '#12151f';
   if (tv) document.documentElement.classList.add('tv-mode');
@@ -60,7 +60,7 @@ SETUP = """async ({ boardName, test, tv, before, live }) => {
   for (let y = 0; y < board.height; y++) for (let x = 0; x < board.width; x++) if (E.flagAt(board, { x, y }) === flags) goal.push({ x, y });
   // A mid-game turn: robots spread over the board (a few near the last flag), some hurt, random hands.
   let found = null, lastError = '';
-  for (let seed = 1; seed <= 3000 && !found; seed++) {
+  for (let seed = first; seed <= first + 3000 && !found; seed++) {
     const rng = E.createRng(seed);
     const pick = (k) => Math.floor(rng() * k);
     const s = E.createGame(board, seats, seed, [0, 1, 2, 3, 4, 5].slice(0, seats.length));
@@ -136,6 +136,7 @@ SETUP = """async ({ boardName, test, tv, before, live }) => {
       return grab ? canvas.toDataURL('image/jpeg', 0.93) : null;
     },
     info: () => ({ seed: found.seed, event: events[at]?.type, stats: scene.stats(),
+      began: s.robots.map((r) => r.player + ' ' + r.facing + ' at ' + r.pos.x + ',' + r.pos.y),
       lost: scene.probe().filter((p) => p.visible && !p.screen.onScreen).map((p) => p.player) }),
   };
   return window.__lab.info();
@@ -146,7 +147,7 @@ def film(page, name, a) -> None:
     board, test, before, after, still_at = MOMENTS[name]
     began = time.time()
     page.goto(f"{a.base}?quality={a.quality}{a.query}#/lab", wait_until="domcontentloaded")
-    page.evaluate(SETUP, {"boardName": a.board or board, "test": test, "tv": not a.no_tv, "before": before, "live": False})
+    page.evaluate(SETUP, {"boardName": a.board or board, "test": test, "tv": not a.no_tv, "before": before, "live": False, "first": a.seed})
     path = f"{a.out}/{a.tag}-{name}"
     ms = 1000 / FPS
     w, h = (int(v) // 2 * 2 for v in a.size.split("x"))
@@ -194,6 +195,8 @@ def main() -> int:
     ap.add_argument("--size", default="1516x916", help="the board's window on a 1080p TV")
     ap.add_argument("--quality", default="high")
     ap.add_argument("--query", default="", help="more URL switches, e.g. &tone=agx")
+    ap.add_argument("--seed", type=int, default=1, help="first turn to try: another one deals other places and facings")
+    ap.add_argument("--dpr", type=float, default=1, help="screen pixels to a CSS pixel (phones: 2 or 3)")
     ap.add_argument("--no-tv", action="store_true")
     ap.add_argument("--clips", action="store_true")
     ap.add_argument("--strip", action="store_true", help="eight frames through each moment on one sheet")
@@ -205,7 +208,7 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = launch(pw)
         for name in ["play"] if a.time else a.moments.split(","):
-            page = browser.new_context(viewport={"width": w, "height": h}).new_page()
+            page = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=a.dpr).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: print("CONSOLE", m.text) if m.type in ("error", "warning") else None)
             page.add_init_script(CLOCK + CHANCE)
@@ -214,7 +217,7 @@ def main() -> int:
                     page.goto(f"{a.base}?quality={a.quality}{a.query}#/lab", wait_until="domcontentloaded")
                     board, test, *_ = MOMENTS[name]
                     print(a.quality, a.size, json.dumps(page.evaluate(SETUP, {
-                        "boardName": a.board or board, "test": test, "tv": not a.no_tv, "before": 0, "live": True})))
+                        "boardName": a.board or board, "test": test, "tv": not a.no_tv, "before": 0, "live": True, "first": a.seed})))
                 else:
                     film(page, name, a)
             except Exception as e:  # one bad moment must not cost the others

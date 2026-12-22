@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { facingArrow } from './facingArrow';
 import { SEAT_COLORS } from './robots';
 
 /** Fills the tile: the widest bot (Tack) and the longest (Zephyr) just reach its edges. */
@@ -173,7 +174,10 @@ export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
   if (headlight) headlight.material = headlightMaterial();
   halo.position.y = 0.066;
   halo.renderOrder = 1;
-  robot.add(halo);
+  // Not part of the glow: a sleeping or virtual robot still faces somewhere.
+  const arrow = facingArrow(SEAT_COLORS[look % SEAT_COLORS.length]);
+  arrow.scale.setScalar(1 / ROBOT_SCALE); // its size is in tiles
+  robot.add(halo, arrow);
   robot.scale.setScalar(ROBOT_SCALE);
 
   let worn = 0;
