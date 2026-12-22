@@ -1,0 +1,18 @@
+/* Hedgerow Hustle's own look (#8436). Imported by the hex screens only, so
+   classic Drone Derby never loads it. */
+
+/* ---- the winners' podium ------------------------------------------------ */
+.hex-podium {
+  position: relative;
+  width: min(94vw, 46rem);
+  height: min(46dvh, 25rem, 66vw);
+  border-radius: 18px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #8fcbe8 0%, #cfe9ea 48%, #e9efc8 72%, #86ab5a 100%);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+.hex-podium canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.4s; }
+.hex-podium.ready canvas { opacity: 1; }
+.hex-podium .gameover-winner-portrait { position: absolute; inset: 0; margin: 0; align-items: center; }
+.hex-podium.flat { height: auto; padding: 1rem; background: none; box-shadow: none; }
+.hex-podium.flat .gameover-winner-portrait { position: static; }

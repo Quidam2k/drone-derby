@@ -31,7 +31,8 @@ const WEBGL2 = ((): boolean => {
   }
 })();
 
-function resolve(): Renderer {
+/** Which renderer the hex screens should use right now. */
+export function resolveHexRenderer(): Renderer {
   return chooseRenderer({
     override: OVERRIDE,
     preference: getView().renderer,
@@ -46,10 +47,10 @@ const CHOICES: { renderer: Renderer; label: string; title: string }[] = [
 ];
 
 export function HexBoardView(props: HexBoardProps) {
-  const [renderer, setRenderer] = useState<Renderer>(resolve);
+  const [renderer, setRenderer] = useState<Renderer>(resolveHexRenderer);
 
   useEffect(() => {
-    const sync = () => setRenderer(resolve());
+    const sync = () => setRenderer(resolveHexRenderer());
     sync();
     return subscribe(sync);
   }, []);

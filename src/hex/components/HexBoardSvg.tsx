@@ -191,7 +191,7 @@ export function HexBoardSvg({
             x2={(mid.x + dx) * PX}
             y2={(mid.z + dz) * PX}
             stroke={WALL_COLOR}
-            strokeWidth={w.oneWay ? 3 : 5}
+            strokeWidth={w.oneWay ? 3.5 : 6}
             strokeDasharray={w.oneWay ? '5 3' : undefined}
             strokeLinecap="round"
           />

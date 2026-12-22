@@ -76,5 +76,5 @@ const CARDS = (Object.keys(CARD_LABEL) as (keyof typeof CARD_LABEL)[]).map((t) =
 
 export function HexBoardLegend({ board, open }: { board: HexBoardDef; open?: boolean }) {
   const pieces = useMemo(() => piecesOn({ ...board, tiles: Object.values(board.cells) }), [board]);
-  return <BoardLegend open={open} pieces={pieces} cards={CARDS} order={HEX_PRIORITY_ORDER} icon={(key) => <HexIcon piece={key} />} />;
+  return <BoardLegend open={open} pieces={pieces} cards={CARDS} order={HEX_PRIORITY_ORDER} edge="a cliff over the brambles, not a wall. Go over it and your racer is out of the turn and loses a life." icon={(key) => <HexIcon piece={key} />} />;
 }

@@ -13,16 +13,16 @@
 
 import * as THREE from 'three';
 import { detectQuality, QUALITY } from '../../components/board3d/quality';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
-import { loadChassis, mergeByMaterial, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
+import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
   boardHalfExtents,
   cameraOffset,
   composeDistance,
   panOffset,
+  TILT_MAX,
   type View,
 } from '../../components/board3d/viewMath';
 import { logFlowEvent } from '../../services/telemetry';
@@ -39,13 +39,12 @@ import { ROBOT_RADIUS, TV_FRAME_LIFT } from '../../components/board3d/camera';
 import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, sameHex, step } from '../engine';
 import { stackIndex } from '../../components/replay/stacking';
-import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor, RacerId } from '../engine';
+import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor } from '../engine';
 import {
   DANGER_COLOR,
   EARTH_TEXTURE,
   HEX_SURFACES,
   hexTextureUrl,
-  racerModelUrl,
   tileLook,
   tileSurface,
   type HexBoardProps,
@@ -74,8 +73,14 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
+import { loadRacerModels, tintScarf } from './racerModels';
+import { buildSpectators } from './spectators';
+import { flyoverOffset, FLYOVER_SECONDS } from '../../components/board3d/flourishMath';
 import { buildWoodland, CLIFF_DEPTH, type Woodland } from './woodland';
 import { bumpRingRiders } from '../../components/replay/eventPresentation';
+
+/** Courses that have already had their opening flyover on this page. */
+const flownCourses = new Set<string>();
 
 export type HexSceneInput = HexBoardProps;
 
@@ -112,8 +117,6 @@ const GHOST_BADGE_SIZE = 0.34;
 /** The soil slab under the hexes. Deep enough to show as the board's edge. */
 const EARTH_DEPTH = CLIFF_DEPTH - 0.14 + 0.1;
 const EARTH_COLOR = '#5a4330';
-/** critters.py models at portrait proportions; the board wants them bigger. */
-const RACER_SCALE = 1.45;
 const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
 /** The Trapdoor Spider's burrow: rim top (the lid's hinge height), lid radius. */
 const LID_HINGE_Y = 0.042;
@@ -220,35 +223,6 @@ async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
     if (t) surfaces[s] = t;
   });
   return { surfaces, earth };
-}
-
-/** The ten woodland racers. A model that fails to load is absent: that racer gets a robot. */
-async function loadRacerModels(): Promise<Map<RacerId, THREE.Group>> {
-  const loader = new GLTFLoader();
-  const models = new Map<RacerId, THREE.Group>();
-  await Promise.all(
-    RACER_IDS.map((id) =>
-      loader
-        .loadAsync(racerModelUrl(id))
-        .then((gltf) => {
-          const body = mergeByMaterial(gltf.scene);
-          body.scale.setScalar(RACER_SCALE);
-          models.set(id, body);
-        })
-        .catch((err) => console.warn(`[hex3d] racer ${id} failed to load`, err)),
-    ),
-  );
-  return models;
-}
-
-/** Tint the racer's scarf (Blender material `scarf`) to its seat colour. */
-function tintScarf(rig: RobotRig, seat: number): void {
-  rig.object.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const m = mesh.material as THREE.MeshStandardMaterial;
-    if (m.name === 'scarf') m.color.set(SEAT_COLORS[seat % SEAT_COLORS.length]);
-  });
 }
 
 /**
@@ -664,7 +638,7 @@ export async function createHexScene(
 
   const [chassis, racerModels, art, pieces] = await Promise.all([
     loadChassis(),
-    loadRacerModels(),
+    loadRacerModels(RACER_IDS),
     loadBoardArt(renderer),
     loadHexPieces(),
   ]);
@@ -674,7 +648,7 @@ export async function createHexScene(
     const species = current.visual.racers[seat]?.species;
     const model = species ? racerModels.get(species) : undefined;
     const rig = new RobotRig(model ?? chassis[seat % chassis.length] ?? null, seat, ghost);
-    if (model) tintScarf(rig, seat);
+    if (model) tintScarf(rig.object, seat);
     return rig;
   }
 
@@ -690,6 +664,15 @@ export async function createHexScene(
     });
   let woodland = woodlandFor(board);
   scene.add(woodland.group);
+  // The racers sitting this one out watch from the far bank.
+  const racing = new Set(first.visual.racers.map((r) => r.species));
+  const crowdFor = (b: HexBoardDef) =>
+    buildSpectators(
+      [...racerModels].filter(([id]) => !racing.has(id)).map(([, model]) => model).slice(0, quality === 'high' ? 10 : 4),
+      b,
+    );
+  let crowd = crowdFor(board);
+  scene.add(crowd.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
   const marksFor = (b: HexBoardDef) =>
     createPhaseMarks(
@@ -712,6 +695,8 @@ export async function createHexScene(
   let base = 12;
   let distance = 12;
   let cameraPlaced = false;
+  /** Seconds into the opening flyover, or null when it is not playing. */
+  let flyT: number | null = null;
   /** The shot being held (null = whole board), and when it was taken. */
   let shot: HexShot | null = null;
   let shotAt = 0;
@@ -767,6 +752,10 @@ export async function createHexScene(
     woodland.dispose();
     woodland = woodlandFor(board);
     scene.add(woodland.group);
+    scene.remove(crowd.group);
+    crowd.dispose();
+    crowd = crowdFor(board);
+    scene.add(crowd.group);
     scene.remove(marks.group);
     marks.dispose();
     marks = marksFor(board);
@@ -774,6 +763,14 @@ export async function createHexScene(
     focus(null, true);
     cameraPlaced = false;
     aimLights();
+    flyIfNew();
+  }
+
+  /** Swoop in the first time a course appears on this page. */
+  function flyIfNew(): void {
+    if (still() || flownCourses.has(board.name)) return;
+    flownCourses.add(board.name);
+    flyT = 0;
   }
 
   // ---------------------------------------------------------------- camera
@@ -909,10 +906,17 @@ export async function createHexScene(
     distance = composeDistance(base, view.zoom);
     cameraPlaced = true;
 
-    const off = cameraOffset(view.yaw, view.tilt, distance);
+    // The opening flyover is a layer on top: the player's own view never moves.
+    if (flyT !== null) {
+      flyT += dt;
+      if (still() || flyT >= FLYOVER_SECONDS) flyT = null;
+    }
+    const fly = flyoverOffset(flyT ?? FLYOVER_SECONDS);
+    const off = cameraOffset(view.yaw + fly.yaw, Math.min(TILT_MAX, view.tilt + fly.tilt), distance * (1 + fly.pull));
     camera.position.set(subject.x + off.x, off.y, subject.z + off.z);
     camera.lookAt(subject);
     return (
+      flyT !== null ||
       Math.abs(dYaw) > 0.02 ||
       Math.abs(want.tilt - view.tilt) > 0.02 ||
       Math.abs(want.zoom - view.zoom) > 0.002 ||
@@ -1071,12 +1075,24 @@ export async function createHexScene(
       }
       case 'checkpoint-claimed': {
         const at = racerOf(e.player);
-        if (at) effects.checkpointPop(ground(at.pos), null);
+        if (at) {
+          effects.checkpointPop(ground(at.pos), null);
+          if (!isStill) {
+            woodland.celebrate(at.pos, false);
+            crowd.cheer(1.6);
+          }
+        }
         break;
       }
       case 'game-won': {
         const winner = racerOf(e.player);
-        if (winner) effects.winBurst(ground(winner.pos));
+        if (winner) {
+          effects.winBurst(ground(winner.pos));
+          if (!isStill) {
+            woodland.celebrate(winner.pos, true);
+            crowd.cheer(4);
+          }
+        }
         break;
       }
       default:
@@ -1184,6 +1200,7 @@ export async function createHexScene(
     moving = effects.step(dt, camera.quaternion) || moving;
     moving = meshes.step(dt) || moving;
     moving = woodland.step(dt) || moving;
+    moving = crowd.step(dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
     if (alive) {
@@ -1286,6 +1303,7 @@ export async function createHexScene(
   }
 
   resize();
+  flyIfNew();
   update(first);
 
   // Tooltip picking (#16450): a ray from the camera onto the deck plane.
@@ -1332,6 +1350,7 @@ export async function createHexScene(
       effects.dispose();
       meshes.dispose();
       woodland.dispose();
+      crowd.dispose();
       marks.dispose();
       pieces?.dispose();
       for (const t of Object.values(art.surfaces)) t.dispose();

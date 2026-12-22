@@ -185,5 +185,6 @@ export function tileLook(tile: HexTileDef, pos: Hex): TileLook {
   }
 }
 
-export const WALL_COLOR = '#d8c9a3';
+/** Walls are hedges: a deep green that stands off the meadow on the flat board and in the key. */
+export const WALL_COLOR = '#16401f';
 export const DANGER_COLOR = '#f25c54';

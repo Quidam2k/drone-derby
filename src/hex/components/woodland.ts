@@ -7,10 +7,9 @@
 // per frame, and under reduced motion `tick` is simply never called.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hexKey, parseKey } from '../engine';
 import type { Hex, HexBoardDef } from '../engine';
-import { HEX_SIZE, boardBounds, edgeMidpoint, facingVector, facingYaw, hexToWorld } from './hexLayout';
+import { boardBounds, edgeMidpoint, facingVector, facingYaw, hexToWorld } from './hexLayout';
 import {
   DITCH_Y,
   GLADE_REACH,
@@ -23,6 +22,27 @@ import {
   rimDistance,
   type Spot,
 } from './woodlandLayout';
+import {
+  basketGeometry,
+  brambleGeometry,
+  bushGeometry,
+  firGeometry,
+  flowerGeometry,
+  LEAF,
+  lump,
+  merged,
+  mushroomGeometry,
+  oakGeometry,
+  part,
+  petalGeometry,
+  PETAL_HUES,
+  ramGeometry,
+  reedGeometry,
+  stileGeometry,
+  tallTreeGeometry,
+  tuftGeometry,
+  type Geo,
+} from './woodlandGeometry';
 
 export interface WoodlandOptions {
   /** The grass texture, if it loaded. */
@@ -36,6 +56,8 @@ export interface Woodland {
   group: THREE.Group;
   /** Wind, swirling portals, fireflies, butterflies. */
   tick(dt: number): void;
+  /** A shower of petals, and the banner there leaps; `big` is the winner's. */
+  celebrate(pos: Hex, big: boolean): void;
   /** Drive the pusher's log at `pos`, if there is one. */
   ram(pos: Hex): void;
   /** Run the logs; true while one is still moving. */
@@ -43,219 +65,6 @@ export interface Woodland {
   /** Turn the banners to a camera sitting at this yaw (radians). Cheap; every frame. */
   face(yaw: number): void;
   dispose(): void;
-}
-
-type Geo = THREE.BufferGeometry;
-
-// ---------------------------------------------------------------- geometry
-/** Ready a part for merging: flat-shaded, coloured top-light to bottom-dark. */
-function part(geom: Geo, color: string, shade = 0.35): Geo {
-  const g = geom.index ? geom.toNonIndexed() : geom;
-  if (g !== geom) geom.dispose();
-  g.deleteAttribute('uv');
-  g.computeVertexNormals();
-  g.computeBoundingBox();
-  const { min, max } = g.boundingBox!;
-  const pos = g.getAttribute('position');
-  const base = new THREE.Color(color);
-  const c = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const t = max.y > min.y ? (pos.getY(i) - min.y) / (max.y - min.y) : 1;
-    const k = 1 - shade + shade * t;
-    c[i * 3] = base.r * k;
-    c[i * 3 + 1] = base.g * k;
-    c[i * 3 + 2] = base.b * k;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  return g;
-}
-
-/** A lumpy ball: leaves, a rock, a berry. */
-function lump(radius: number, detail: number, rough: number, seed: number): Geo {
-  const g = new THREE.IcosahedronGeometry(radius, detail);
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    // Same corner, same push: shared corners stay shared, so no cracks open.
-    const k = 1 + (hash01(x / radius, y / radius, z / radius, seed) - 0.5) * rough;
-    pos.setXYZ(i, x * k, y * k, z * k);
-  }
-  return g;
-}
-
-function merged(parts: Geo[]): Geo {
-  const g = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return g;
-}
-
-/** Leaves are near-white-green so the instance tint decides the hue. */
-const LEAF = '#e4f2cf';
-
-function oakGeometry(detail: number): Geo {
-  const crown: [number, number, number, number][] = [
-    [0, 1.25, 0, 0.55],
-    [0.38, 1.02, 0.1, 0.4],
-    [-0.34, 1.05, 0.18, 0.42],
-    [0.02, 1.0, -0.36, 0.4],
-    [0.05, 1.62, 0.02, 0.36],
-  ];
-  return merged([
-    part(new THREE.CylinderGeometry(0.09, 0.16, 0.95, 7).translate(0, 0.45, 0), '#8a6a4c'),
-    ...crown.map(([x, y, z, r], i) => part(lump(r, i === 0 || i === 4 ? detail : 0, 0.3, i + 1).translate(x, y, z), LEAF, 0.45)),
-  ]);
-}
-
-function tallTreeGeometry(detail: number): Geo {
-  const crown: [number, number, number][] = [
-    [0.95, 0.42, 0],
-    [1.4, 0.38, 0.08],
-    [1.82, 0.26, -0.04],
-  ];
-  return merged([
-    part(new THREE.CylinderGeometry(0.05, 0.09, 1.1, 6).translate(0, 0.5, 0), '#d8cdb8'),
-    ...crown.map(([y, r, x], i) => part(lump(r, detail, 0.28, i + 9).scale(1, 1.15, 1).translate(x, y, 0), LEAF, 0.45)),
-  ]);
-}
-
-function firGeometry(): Geo {
-  const tiers: [number, number, number][] = [
-    [0.55, 0.55, 0.8],
-    [1.0, 0.43, 0.72],
-    [1.42, 0.29, 0.62],
-  ];
-  return merged([
-    part(new THREE.CylinderGeometry(0.07, 0.1, 0.4, 6).translate(0, 0.18, 0), '#74553c'),
-    ...tiers.map(([y, r, h]) => part(new THREE.ConeGeometry(r, h, 8).translate(0, y, 0), '#b9d3a6', 0.5)),
-  ]);
-}
-
-function tuftGeometry(): Geo {
-  const blades: Geo[] = [];
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    blades.push(
-      part(
-        new THREE.ConeGeometry(0.016, 0.13 + (i % 2) * 0.05, 3, 1, true)
-          .translate(0, 0.07, 0)
-          .rotateX(0.35)
-          .rotateY(a)
-          .translate(Math.sin(a) * 0.03, 0, Math.cos(a) * 0.03),
-        LEAF,
-        0.5,
-      ),
-    );
-  }
-  return merged(blades);
-}
-
-/** Stem, five petals, a yellow eye. Petals are white so the instance tint colours them. */
-function flowerGeometry(stem: boolean): Geo {
-  const y = stem ? 0.12 : 0;
-  const parts: Geo[] = [part(new THREE.OctahedronGeometry(0.016).translate(0, y + 0.008, 0), '#f6c945', 0)];
-  if (stem) parts.push(part(new THREE.CylinderGeometry(0.006, 0.006, 0.12, 4).translate(0, 0.06, 0), '#7da65c', 0));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    parts.push(
-      part(
-        new THREE.OctahedronGeometry(0.024).scale(1, 0.35, 1).translate(Math.cos(a) * 0.03, y, Math.sin(a) * 0.03),
-        '#ffffff',
-        0.1,
-      ),
-    );
-  }
-  return merged(parts);
-}
-
-function reedGeometry(): Geo {
-  const parts: Geo[] = [];
-  for (let i = 0; i < 3; i++) {
-    const h = 0.26 + i * 0.05;
-    const x = (i - 1) * 0.035;
-    const z = (i % 2) * 0.03;
-    parts.push(part(new THREE.CylinderGeometry(0.005, 0.008, h, 4).translate(x, h / 2, z), '#a9c26a'));
-    parts.push(part(new THREE.CylinderGeometry(0.015, 0.015, 0.07, 6).translate(x, h, z), '#7a4a2a', 0.2));
-  }
-  return merged(parts);
-}
-
-function mushroomGeometry(cap: string): Geo {
-  const parts = [
-    part(new THREE.CylinderGeometry(0.018, 0.026, 0.08, 6).translate(0, 0.04, 0), '#f3e9d2'),
-    part(new THREE.SphereGeometry(0.062, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.85, 1).translate(0, 0.07, 0), cap, 0.3),
-  ];
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1;
-    parts.push(part(new THREE.OctahedronGeometry(0.011).translate(Math.cos(a) * 0.035, 0.112, Math.sin(a) * 0.035), '#ffffff', 0));
-  }
-  return merged(parts);
-}
-
-/** A bush: a few overlapping lumps, so it reads as leaves and not as a boulder. */
-function bushGeometry(detail: number): Geo {
-  const lumps: [number, number, number, number][] = [
-    [0, 0.45, 0, 0.72],
-    [0.62, 0.3, 0.15, 0.5],
-    [-0.55, 0.32, 0.25, 0.52],
-    [0.08, 0.28, -0.58, 0.5],
-    [0.1, 0.3, 0.6, 0.46],
-  ];
-  return merged(lumps.map(([x, y, z, r], i) => part(lump(r, i === 0 ? detail : 0, 0.22, 50 + i).translate(x, y, z), LEAF, 0.5)));
-}
-
-/** A bramble: a dark thicket, canes arching out of it, blackberries. */
-function brambleGeometry(): Geo {
-  const parts = [
-    part(lump(0.75, 1, 0.3, 40).translate(0, 0.25, 0), '#41552c', 0.55),
-    part(lump(0.6, 0, 0.3, 41).translate(0.6, 0.12, 0.3), '#4b6033', 0.55),
-    part(lump(0.55, 0, 0.3, 42).translate(-0.55, 0.12, -0.25), '#394b28', 0.55),
-  ];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 + 0.4;
-    parts.push(
-      part(new THREE.TorusGeometry(0.8, 0.028, 3, 5, Math.PI).translate(0.8, 0.1, 0).rotateY(a), '#6b4436', 0.2),
-      part(new THREE.OctahedronGeometry(0.075).translate(Math.cos(a) * 0.62, 0.72, Math.sin(a) * 0.62), '#5a1f52', 0.2),
-      part(new THREE.OctahedronGeometry(0.06).translate(Math.cos(a + 0.6) * 0.8, 0.45, Math.sin(a + 0.6) * 0.8), '#8d2449', 0.2),
-    );
-  }
-  return merged(parts);
-}
-
-/** A woven basket under a white first-aid cloth. */
-function basketGeometry(): Geo {
-  const parts = [
-    part(new THREE.CylinderGeometry(0.1, 0.075, 0.09, 10).translate(0, 0.045, 0), '#c08a4a', 0.4),
-    part(new THREE.TorusGeometry(0.1, 0.012, 5, 12).rotateX(Math.PI / 2).translate(0, 0.09, 0), '#a8743a', 0),
-  ];
-  // A white cloth with a red cross: it is the ✚ hex, and reads as one from above.
-  parts.push(
-    part(new THREE.SphereGeometry(0.092, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1).translate(0, 0.088, 0), '#ffffff', 0.12),
-    part(new THREE.BoxGeometry(0.1, 0.012, 0.032).translate(0, 0.13, 0), '#d8323c', 0),
-    part(new THREE.BoxGeometry(0.032, 0.012, 0.1).translate(0, 0.13, 0), '#d8323c', 0),
-  );
-  return merged(parts);
-}
-
-/** A pusher's battering log: two posts and a bound log, driving along -z. */
-function ramGeometry(): Geo {
-  const bark = new THREE.CylinderGeometry(0.075, 0.075, 0.3, 9).rotateX(Math.PI / 2).translate(0, 0.12, 0);
-  const cap = new THREE.CylinderGeometry(0.085, 0.085, 0.035, 9).rotateX(Math.PI / 2).translate(0, 0.12, -0.15);
-  return merged([
-    part(bark, '#8b5e3a', 0.35),
-    part(cap, '#d9a441', 0.2),
-    part(new THREE.BoxGeometry(0.03, 0.2, 0.03).translate(0.1, 0.1, 0.06), '#5d4229', 0.2),
-    part(new THREE.BoxGeometry(0.03, 0.2, 0.03).translate(-0.1, 0.1, 0.06), '#5d4229', 0.2),
-  ]);
-}
-
-/** One-way wall: a low stile with a gap you can see through. */
-function stileGeometry(): Geo {
-  const w = HEX_SIZE * 0.94;
-  const parts = [-1, 0, 1].map((s) =>
-    part(new THREE.CylinderGeometry(0.024, 0.03, 0.34, 6).translate((s * w) / 2, 0.17, 0), '#9a7348'),
-  );
-  for (const y of [0.13, 0.26]) parts.push(part(new THREE.BoxGeometry(w, 0.035, 0.028).translate(0, y, 0), '#b88c5a', 0.2));
-  return merged(parts);
 }
 
 // --------------------------------------------------------------- materials
@@ -393,6 +202,10 @@ const PETALS = ['#ffffff', '#ffd1e3', '#fff0a8', '#d9c6ff'];
 const pick = (list: string[], t: number) => list[Math.min(list.length - 1, Math.floor(t * list.length))];
 
 const RAM_SECONDS = 0.6;
+const PETALS_FLAG = 26;
+const PETALS_WIN = 90;
+const PETAL_SECONDS = 2.4;
+const BANNER_LEAP = 0.9;
 const BANNER_W = 0.84;
 const BANNER_H = 0.55;
 const POLE_H = 1.3;
@@ -495,7 +308,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   for (const f of board.flags ?? []) flags.push({ pos: f.pos, n: f.n });
   const lastFlag = Math.max(0, ...flags.map((f) => f.n));
 
-  const banners: THREE.Group[] = [];
+  const banners: { flag: THREE.Group; cloth: THREE.Mesh; key: string; t: number }[] = [];
   if (flags.length) {
     const poleGeom = keep(
       merged([
@@ -529,7 +342,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       cloth.castShadow = true;
       flag.add(pole, cloth);
       group.add(flag);
-      banners.push(flag);
+      banners.push({ flag, cloth, key: hexKey(f.pos), t: -1 });
     }
     // A ring of flowers marks the flag's own hex from any angle.
     const ring: Spot[] = [];
@@ -699,6 +512,32 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     butterflies.push({ body, wings: [left, right], seed: i * 11.7 });
   });
 
+  // ------------------------------------------------------------------ petals
+  // One pool for the biggest shower; idle petals are scaled to nothing.
+  const petals = keep(new THREE.InstancedMesh(keep(petalGeometry()), matte, PETALS_WIN));
+  petals.frustumCulled = false;
+  petals.visible = false;
+  for (let i = 0; i < PETALS_WIN; i++) petals.setColorAt(i, color.set(PETAL_HUES[i % PETAL_HUES.length]));
+  group.add(petals);
+  const shower = { t: -1, count: 0, x: 0, z: 0, spread: 1 };
+  const tumble = new THREE.Euler();
+  /** Up and out from the flag, then a slow flutter down. */
+  const posePetals = () => {
+    const u = shower.t / PETAL_SECONDS;
+    for (let i = 0; i < PETALS_WIN; i++) {
+      const a = hash01(i, 120) * Math.PI * 2;
+      const reach = (0.25 + hash01(i, 121)) * shower.spread * (1 - (1 - u) ** 3);
+      const top = 0.9 + hash01(i, 122) * 0.9;
+      const y = 0.5 + top * 4 * u * (1 - u) * (1 - u * 0.4) - u * 0.5;
+      const flutter = Math.sin(shower.t * 6 + i) * 0.06;
+      tumble.set(shower.t * (2 + (i % 5)), a, shower.t * (3 - (i % 4)));
+      const k = i < shower.count && y > 0 ? 1 - u ** 4 : 0;
+      m.compose(at.set(shower.x + Math.cos(a) * reach + flutter, Math.max(0, y), shower.z + Math.sin(a) * reach), quat.setFromEuler(tumble), size.setScalar(k));
+      petals.setMatrixAt(i, m);
+    }
+    petals.instanceMatrix.needsUpdate = true;
+  };
+
   let time = 0;
   const pose = () => {
     wind.time.value = time;
@@ -732,12 +571,37 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       time += dt;
       pose();
     },
+    celebrate(pos, big) {
+      const c = hexToWorld(pos);
+      Object.assign(shower, { t: 0, count: big ? PETALS_WIN : PETALS_FLAG, x: c.x, z: c.z, spread: big ? 2.6 : 1.1 });
+      petals.visible = true;
+      for (const b of banners) if (big || b.key === hexKey(pos)) b.t = 0;
+    },
     ram(pos) {
       const r = rams.get(hexKey(pos));
       if (r) r.t = 0;
     },
     step(dt) {
       let moving = false;
+      if (shower.t >= 0) {
+        shower.t += dt;
+        if (shower.t >= PETAL_SECONDS) {
+          shower.t = -1;
+          petals.visible = false;
+        } else {
+          moving = true;
+          posePetals();
+        }
+      }
+      for (const b of banners) {
+        if (b.t < 0) continue;
+        b.t += dt;
+        if (b.t >= BANNER_LEAP) b.t = -1;
+        else moving = true;
+        // A leap and a settle, exactly 1 at both ends.
+        const u = b.t < 0 ? 1 : b.t / BANNER_LEAP;
+        b.cloth.scale.setScalar(1 + 0.45 * Math.sin(Math.PI * u) * Math.abs(Math.cos(Math.PI * 1.5 * u)));
+      }
       for (const r of rams.values()) {
         if (r.t < 0) continue;
         r.t += dt;
@@ -751,7 +615,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       return moving;
     },
     face(yaw) {
-      for (const b of banners) b.rotation.y = yaw;
+      for (const b of banners) b.flag.rotation.y = yaw;
     },
     dispose() {
       for (const o of owned) o.dispose();

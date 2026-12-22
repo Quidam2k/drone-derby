@@ -12,6 +12,8 @@ import type { SeatStatus } from '../../components/board/PlayerStrip';
 import { defaultPlayerName } from '../../online/playerNames';
 import { ReasonButton } from '../../components/ReasonButton';
 import { RacerPortrait } from './RacerPortrait';
+import { HexPodium } from './HexPodium';
+import '../hedgerow.css';
 import { ordinal } from '../../online/rankAssign';
 
 const MIN_PLAYERS = 2;
@@ -325,15 +327,7 @@ export function HexGameOver({
   return (
     <div className="screen center-screen gameover-screen">
       {game.winner && <Confetti />}
-      {winner?.species && (
-        <div className="gameover-winner-portrait">
-          <RacerPortrait
-            species={winner.species}
-            seat={game.racers.indexOf(winner)}
-            size="lg"
-          />
-        </div>
-      )}
+      {game.winner && <HexPodium game={game} />}
       <h1 data-testid="hex-winner">
         {game.winner
           ? `🏆 ${game.winner}${winnerDef ? ` the ${winnerDef.name}` : ''} wins!`

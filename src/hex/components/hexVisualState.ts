@@ -4,6 +4,7 @@
 
 import type { Facing, GameState, Hex, HexEvent, HexEventLog, PlayerId, RacerId } from '../engine';
 import { RESPAWN_DAMAGE } from '../engine';
+import { noteUnknownEvent } from '../../services/telemetry';
 
 export interface RacerVisual {
   player: PlayerId;
@@ -111,7 +112,8 @@ export function applyEvent(v: HexVisual, e: HexEvent): HexVisual {
     case 'register-unlocked':
       return v;
     default:
-      // An event this build doesn't know (a newer server): leave the board be.
+      // An event this build doesn't know (a newer server): leave the board be, and say so once.
+      noteUnknownEvent('hex', e);
       return v;
   }
 }

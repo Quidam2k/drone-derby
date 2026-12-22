@@ -22,6 +22,7 @@ import { HexBoardView } from '../HexBoardView';
 import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip } from '../HexScreens';
 import { TvPlayAgain } from '../../../components/online/PlayAgain';
+import { SoundButton } from '../../../components/replay/SoundButton';
 import { HexBoardLegend } from '../HexBoardLegend';
 import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
@@ -96,6 +97,7 @@ export function HexTvScreen({
         </div>
 
         <p className="setup-hint">The host starts the race from their phone.</p>
+        <SoundButton />
       </div>
     );
   }
@@ -131,6 +133,7 @@ export function HexTvScreen({
         <span className="tv-code-small">
           Join: <strong>{g.inviteCode}</strong>
         </span>
+        <SoundButton />
       </header>
 
       {/* #8388: same layout as the classic TV: board fills the screen, the

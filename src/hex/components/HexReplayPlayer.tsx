@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { GameState, HexEventLog } from '../engine';
 import { countCheckpoints, statsOf } from '../engine';
-import { isMuted, play, setMuted } from '../../services/audio';
+import { play } from '../../services/audio';
+import { SoundButton } from '../../components/replay/SoundButton';
 import { HexBoardView } from './HexBoardView';
 import { HexPlayerStrip } from './HexScreens';
 import { caption, eventDuration, eventSound } from './hexEventPresentation';
@@ -40,7 +41,6 @@ export function HexReplayPlayer({
   const [playing, setPlaying] = useState(true);
   useUpdateHold(playing); // #8234: never reload mid-replay
   const [speed, setSpeed] = useState<number>(1);
-  const [muted, setMutedLocal] = useState(() => isMuted());
 
   const atEnd = cursor >= events.length;
   const visual = useMemo(() => visualAt(initial, events, cursor), [initial, events, cursor]);
@@ -152,16 +152,7 @@ export function HexReplayPlayer({
             </button>
           ))}
         </span>
-        <button
-          className="mute-btn"
-          onClick={() => {
-            setMuted(!muted);
-            setMutedLocal(!muted);
-          }}
-          title={muted ? 'unmute' : 'mute'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
+        <SoundButton />
         <ReasonButton
           className={`primary continue-btn${atEnd ? ' continue-ready' : ''}`}
           disabledReason={atEnd ? null : REPLAY_STILL_PLAYING}
