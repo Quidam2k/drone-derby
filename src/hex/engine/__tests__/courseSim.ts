@@ -50,41 +50,56 @@ export interface CourseReport {
   events: Record<string, number>;
 }
 
-export function simulateCourse(board: HexBoardDef, players: number, games: number, maxTurns = 30): CourseReport {
+/** One turn of a simulated race: the state it started from, and what happened. */
+export interface SimTurn {
+  prevState: GameState;
+  events: HexEvent[];
+}
+
+/** Bot race number `g` on a course, turn by turn. The same arguments always give the same race. */
+export function simulateRace(board: HexBoardDef, players: number, g: number, maxTurns = 30): { turns: SimTurn[]; state: GameState } {
   const flags = allHexes(board).filter((h) => flagAt(board, h) !== null).length;
   const dist = Array.from({ length: flags }, (_, i) => distancesTo(board, i + 1));
+  const rng = createRng(7000 + g);
+  const ids = Array.from({ length: players }, (_, i) => `p${i}`);
+  const roster = RACERS.map((r) => ({ r, k: rng() })).sort((a, b) => a.k - b.k);
+  let state = createGame(board, ids, 100 + g, ids.map((_, i) => roster[i].r.id));
+  const turns: SimTurn[] = [];
+  while (!isGameOver(state) && turns.length < maxTurns) {
+    const programs: Record<PlayerId, Program> = {};
+    for (const r of state.racers) if (!r.eliminated) programs[r.player] = choose(state, r.player, dist, flags, rng);
+    const result = executeTurn(state, programs, 9000 + g * 100 + turns.length);
+    turns.push({ prevState: state, events: result.events as HexEvent[] });
+    state = result.state;
+  }
+  return { turns, state };
+}
+
+export function simulateCourse(board: HexBoardDef, players: number, games: number, maxTurns = 30): CourseReport {
   const total = { byFlags: 0, deaths: 0, leadChanges: 0, shoves: 0, scored: 0 };
   const events: Record<string, number> = {};
   const lengths: number[] = [];
 
   for (let g = 0; g < games; g++) {
-    const rng = createRng(7000 + g);
-    const ids = Array.from({ length: players }, (_, i) => `p${i}`);
-    const roster = RACERS.map((r) => ({ r, k: rng() })).sort((a, b) => a.k - b.k);
-    let state = createGame(board, ids, 100 + g, ids.map((_, i) => roster[i].r.id));
+    const { turns, state } = simulateRace(board, players, g, maxTurns);
     let leader = '';
-    let turns = 0;
-    while (!isGameOver(state) && turns < maxTurns) {
-      const programs: Record<PlayerId, Program> = {};
-      for (const r of state.racers) if (!r.eliminated) programs[r.player] = choose(state, r.player, dist, flags, rng);
-      const result = executeTurn(state, programs, 9000 + g * 100 + turns);
-      state = result.state;
-      turns++;
-      for (const e of result.events as HexEvent[]) {
+    turns.forEach((turn, i) => {
+      for (const e of turn.events) {
         events[e.type] = (events[e.type] ?? 0) + 1 / games;
         if (e.type === 'life-lost') total.deaths++;
         if (e.type === 'racer-moved' && e.pushed) total.shoves++;
         if (e.type === 'game-won' && e.reason === 'checkpoints') total.byFlags++;
       }
-      const best = Math.max(...state.racers.map((r) => r.checkpoints));
-      const front = state.racers.filter((r) => r.checkpoints === best);
+      const after = turns[i + 1]?.prevState ?? state;
+      const best = Math.max(...after.racers.map((r) => r.checkpoints));
+      const front = after.racers.filter((r) => r.checkpoints === best);
       if (best > 0 && front.length === 1 && front[0].player !== leader) {
         if (leader) total.leadChanges++;
         leader = front[0].player;
       }
-    }
+    });
     total.scored += state.racers.filter((r) => r.checkpoints > 0).length / players;
-    lengths.push(turns);
+    lengths.push(turns.length);
   }
   lengths.sort((a, b) => a - b);
   return {
