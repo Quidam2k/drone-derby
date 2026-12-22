@@ -16,7 +16,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-JS = """async ({ board, tv, robots, view, settle, time, wrecks }) => {
+JS = """async ({ board, tv, robots, view, settle, time, wrecks, event, after }) => {
   document.body.innerHTML = '<canvas id="c" style="position:fixed;inset:0;width:100vw;height:100vh;display:block"></canvas>';
   document.body.style.background = '#12151f';
   if (tv) document.documentElement.classList.add('tv-mode');
@@ -38,6 +38,10 @@ JS = """async ({ board, tv, robots, view, settle, time, wrecks }) => {
   const scene = await createBoardScene(canvas, { board: def, visual });
   scene.update({ board: def, visual });
   await new Promise((r) => setTimeout(r, settle));
+  if (event) {
+    scene.update({ board: def, visual, currentEvent: event });
+    await new Promise((r) => setTimeout(r, after));
+  }
   let ms = null;
   if (time) {
     const t0 = performance.now();
@@ -47,6 +51,15 @@ JS = """async ({ board, tv, robots, view, settle, time, wrecks }) => {
   }
   return { board: def.name, stats: scene.stats(), view: scene.view(), ms };
 }"""
+
+
+EVENTS = {
+    "blast": {"type": "robot-destroyed", "player": "p1", "at": {"x": 5, "y": 5}},
+    "laser": {"type": "laser-fired", "source": "robot", "shooter": "p0", "hit": "p2", "strength": 1,
+              "path": [{"x": 3, "y": 3}, {"x": 4, "y": 3}, {"x": 5, "y": 3}, {"x": 6, "y": 3}, {"x": 7, "y": 3}]},
+    "flag": {"type": "checkpoint-claimed", "player": "p1", "checkpoint": 1},
+    "win": {"type": "game-won", "player": "p1"},
+}
 
 
 def main() -> int:
@@ -62,6 +75,8 @@ def main() -> int:
     ap.add_argument("--robots", type=int, default=6)
     ap.add_argument("--query", default="")
     ap.add_argument("--view", default="", help='JSON for setView, e.g. {"tilt":30,"yaw":35,"zoom":0.5}')
+    ap.add_argument("--event", choices=sorted(EVENTS), help="play one moment, then shoot --after ms into it")
+    ap.add_argument("--after", type=int, default=120)
     ap.add_argument("--settle", type=int, default=4500, help="ms, past the opening flyover")
     a = ap.parse_args()
     args = ["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
@@ -80,7 +95,8 @@ def main() -> int:
         page.on("console", lambda m: print("CONSOLE", m.text) if m.type == "error" else None)
         page.goto(a.base + ("?" + a.query if a.query else "") + "#/lab", wait_until="domcontentloaded")
         info = page.evaluate(JS, {"board": a.board, "tv": a.tv, "robots": a.robots, "time": a.time, "wrecks": a.wrecks,
-                                  "view": json.loads(a.view) if a.view else None, "settle": a.settle})
+                                  "view": json.loads(a.view) if a.view else None, "settle": a.settle,
+                                  "event": EVENTS.get(a.event), "after": a.after})
         page.screenshot(path=a.out)
         browser.close()
     print(json.dumps({k: info[k] for k in ("board", "stats", "ms")}), a.out)

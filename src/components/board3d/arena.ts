@@ -433,7 +433,7 @@ export function createArena(quality: Quality): Arena {
   function poseCrowd(): void {
     if (!crowd || !eyes) return;
     seats.forEach((seat, i) => {
-      const hop = energy > 0 ? Math.abs(Math.sin(cheerT * 9 + seat.phase)) * 0.2 * Math.min(1, energy) : 0;
+      const hop = energy > 0 ? Math.abs(Math.sin(cheerT * 9 + seat.phase)) * 0.42 * Math.min(1, energy) : 0;
       q.setFromAxisAngle(up, seat.yaw);
       m4.compose(v.copy(seat.p).setY(seat.p.y + hop), q, s.setScalar(seat.size));
       crowd!.setMatrixAt(i, m4);

@@ -68,6 +68,8 @@ import { colourOf } from '../../online/robotColours';
 import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
 import { createLaserLines } from './laserLines';
+import { ParticleField } from './particles';
+import { dressRobot, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
 import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
@@ -407,6 +409,11 @@ export async function createBoardScene(
   const fxGroup = new THREE.Group();
   scene.add(fxGroup);
   const effects = new EffectField(fxGroup);
+  const particles = new ParticleField();
+  scene.add(particles.group);
+  /** One lamp, thrown at whatever just went off. A light per pixel, so not on phones. */
+  const flare = quality === 'high' ? new THREE.PointLight(0xffa860, 0, 9, 1.5) : null;
+  if (flare) scene.add(flare);
 
   // Both fetches are in flight together: the kit is one file, and the board
   // can't be built until it has resolved either way.
@@ -435,6 +442,7 @@ export async function createBoardScene(
   let post = postModule?.createPost(renderer, scene, director.camera) ?? null;
   const pinned = qualityPinned();
   const rigs = new Map<PlayerId, RobotRig>();
+  const dresses = new Map<PlayerId, RobotDress>();
   /** Preview ghosts, pooled by index; all rebuilt when the seat changes. */
   let ghostSlots: GhostSlot[] = [];
   let ghostSeat = -1;
@@ -546,6 +554,7 @@ export async function createBoardScene(
       const look = colourOf(r, seat);
       rig = new RobotRig(chassis[look % chassis.length] ?? null, look);
       rigs.set(r.player, rig);
+      dresses.set(r.player, dressRobot(rig.object, look));
       scene.add(rig.object);
       rig.setTarget(r.pos, r.facing);
       rig.snap();
@@ -627,10 +636,24 @@ export async function createBoardScene(
     beam.position.set(s.mid.x, s.mid.y, s.mid.z);
     beam.scale.set(Math.max(s.length, 0.01), 1, 1);
     beam.quaternion.setFromUnitVectors(BEAM_AXIS, tmpDir.set(s.dir.x, s.dir.y, s.dir.z));
-    beamMat.color.setHex(color);
+    // Hotter than white where ./post is there to make it glow.
+    beamMat.color.setHex(color).multiplyScalar(post ? 4 : 1);
     beam.visible = true;
     beamAge = 0;
-    if (e.hit) effects.impact(to);
+    flash(from, color, 5);
+    if (e.hit) {
+      effects.impact(to);
+      particles.strike(to, { x: -s.dir.x, z: -s.dir.z });
+      flash(to, color, 9);
+    }
+  }
+
+  /** Light the deck round `at` for a moment (see stepFlare). */
+  function flash(at: THREE.Vector3, color: number, intensity: number): void {
+    if (!flare || prefersReducedMotion()) return;
+    flare.position.set(at.x, 0.9, at.z);
+    flare.color.setHex(color);
+    flare.intensity = intensity;
   }
 
   /** The cell carrying checkpoint `n`, so a claim can flare the right ring. */
@@ -777,11 +800,14 @@ export async function createBoardScene(
               )
             : null;
         rig.fall(e.cause, dir, still);
+        if (e.cause === 'pit') particles.embers(cellCentre(e.at, tmpPos));
         break;
       }
       case 'robot-destroyed':
         rigs.get(e.player)?.explode();
         effects.blast(cellCentre(e.at, tmpPos));
+        particles.explode(tmpPos, SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
+        flash(tmpPos, 0xffa860, 40);
         if (!still) nudge = startNudge('destroyed');
         if (!still) arena.cheer(0.9);
         break;
@@ -794,6 +820,7 @@ export async function createBoardScene(
         if (cell) {
           effects.checkpointPop(cellCentre(cell, tmpPos), meshes.checkpointRing(cell.x, cell.y));
         }
+        if (cell) particles.confetti(cellCentre(cell, tmpPos), SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
         if (!still) arena.cheer(1.4);
         break;
       }
@@ -802,6 +829,7 @@ export async function createBoardScene(
         if (winner) effects.winBurst(cellCentre(winner.pos, tmpPos));
         if (!still) nudge = startNudge('win');
         if (!still) arena.cheer(4);
+        particles.celebrate(board.width, board.height);
         // The one moment the camera gets to perform. Additive and short; see
         // ./flourishMath. `director` refuses it under reduced motion anyway,
         // but the guard keeps the three win reactions reading as one rule.
@@ -838,6 +866,31 @@ export async function createBoardScene(
     if (u < 1) return true;
     beamAge = -1;
     return false;
+  }
+
+  /** The thrown light dies away fast, to exactly 0 so the loop can sleep. */
+  function stepFlare(dt: number): boolean {
+    if (!flare?.intensity) return false;
+    flare.intensity *= Math.exp(-dt * 7);
+    if (flare.intensity < 0.05) flare.intensity = 0;
+    return flare.intensity > 0;
+  }
+
+  /** Seconds since hurt robots last puffed. */
+  let puffAge = 0;
+  /**
+   * Hurt robots trail smoke, thicker the worse they are. Only while the loop is
+   * awake for something else: smoke must never be what keeps a phone rendering.
+   */
+  function smokeFromTheHurt(dt: number): void {
+    puffAge += dt;
+    if (puffAge < 0.16) return;
+    puffAge = 0;
+    for (const r of current.visual.robots) {
+      const rig = rigs.get(r.player);
+      if (!rig || !r.visible || r.virtual || r.damage < SMOKES_AT) continue;
+      particles.wound(tmpPos.copy(rig.object.position).setY(0.5), r.damage >= SPARKS_AT);
+    }
   }
 
   /**
@@ -976,6 +1029,9 @@ export async function createBoardScene(
     moving = effects.step(dt, director.camera.quaternion) || moving;
     moving = stepBeam(dt) || moving;
     moving = stepKey(dt) || moving;
+    moving = stepFlare(dt) || moving;
+    if (idleLife()) smokeFromTheHurt(dt);
+    moving = particles.step(dt) || moving;
     moving = stepFlame(dt, prefersReducedMotion()) || moving;
     moving = stepElements(dt) || moving;
     moving = phaseMarks.step(dt) || moving;
@@ -1193,6 +1249,7 @@ export async function createBoardScene(
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true); // #8405
+      dresses.get(r.player)?.update({ damage: r.damage, lit: !r.poweredDown && !r.virtual });
       rig.setStack(stackIndex(next.visual.robots, seat, (a, b) => samePos(a.pos, b.pos))); // #8405
       rig.setBeamCovered(ghostCoversRobot(next.ghosts, seat, r.pos));
       // Treads, gait, wheels and the hover bob, or their rest poses.
@@ -1218,6 +1275,7 @@ export async function createBoardScene(
       let g = ghostSlots[i];
       if (!g) {
         const rig = new RobotRig(chassis[look % chassis.length] ?? null, look, true);
+        rig.object.scale.setScalar(ROBOT_SCALE);
         rig.setTarget(m.pos, m.facing);
         rig.snap();
         const badge = new THREE.Sprite(
@@ -1269,7 +1327,7 @@ export async function createBoardScene(
     const e = next.currentEvent;
     if (e !== lastEvent) {
       lastEvent = e;
-      effects.still = still;
+      effects.still = particles.still = still;
       // Force-finish every rig animation before starting a new one. That is both
       // how the fixed durations stay inside the replay clock's budget (the DOM
       // board's CSS animations end the same way when the cursor advances
@@ -1357,6 +1415,7 @@ export async function createBoardScene(
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       effects.dispose();
+      particles.dispose();
       meshes.dispose();
       phaseMarks.dispose();
       laserLines.dispose();
