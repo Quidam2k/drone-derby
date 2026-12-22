@@ -89,6 +89,8 @@ const FUR: Record<RacerId, string> = {
 
 /** The height a shot flies at: chest high on a mouse. */
 const SHOT_Y = 0.4;
+/** The winner's petals keep falling until the next screen takes over, or this long. */
+const RAIN_SECONDS = 25;
 /** How long a reduced-motion mark stays. */
 const STILL_SECONDS = 0.7;
 
@@ -96,7 +98,7 @@ export class HexFx {
   readonly group = new THREE.Group();
   private readonly specks: Specks;
   private readonly ribbons: Ribbons;
-  private readonly clods: Clods;
+  private readonly clods: Clods | null;
   /** One warm lamp for the biggest moments, on the TV only. Always in the scene: adding a light rebuilds every shader. */
   private readonly lamp: THREE.PointLight | null;
   private lampLife = 0;
@@ -105,6 +107,8 @@ export class HexFx {
   private now = 0;
   private d = dice(0);
   private finaleOn = false;
+  /** Petals still to rain on the winner: when the next shower is due, and when to stop. */
+  private rain: { c: Ground; color: THREE.Color; next: number; until: number } | null = null;
 
   constructor(
     private readonly world: FxWorld,
@@ -112,8 +116,9 @@ export class HexFx {
   ) {
     this.specks = new Specks(high ? 1300 : 520);
     this.ribbons = new Ribbons(high ? 30 : 14);
-    this.clods = new Clods(high ? 40 : 18, high);
-    this.group.add(this.ribbons.mesh, this.specks.mesh, this.clods.mesh);
+    this.clods = high ? new Clods(40, true) : null;
+    this.group.add(this.ribbons.mesh, this.specks.mesh);
+    if (this.clods) this.group.add(this.clods.mesh);
     this.lamp = high ? new THREE.PointLight('#ffb45a', 0, 4.5, 1.6) : null;
     if (this.lamp) this.group.add(this.lamp);
   }
@@ -209,16 +214,19 @@ export class HexFx {
     for (let i = 0, n = this.n(count); i < n; i++) {
       const a = (i / n) * Math.PI * 2 + this.r(0, 0.9);
       const s = out * this.r(0.4, 1);
-      this.clods.add(this.now, {
-        at: [at[0] + Math.cos(a) * spread, at[1], at[2] + Math.sin(a) * spread],
-        v: [Math.cos(a) * s + (dir?.x ?? 0) * lean, up * this.r(0.5, 1.1), Math.sin(a) * s + (dir?.z ?? 0) * lean],
-        size: size * this.r(0.6, 1.3),
+      const c = {
+        at: [at[0] + Math.cos(a) * spread, at[1], at[2] + Math.sin(a) * spread] as V3,
+        v: [Math.cos(a) * s + (dir?.x ?? 0) * lean, up * this.r(0.5, 1.1), Math.sin(a) * s + (dir?.z ?? 0) * lean] as V3,
         color: this.pick([SOIL, SOIL_DARK, TURF]),
         life: life * this.r(0.7, 1.1),
         delay: delay + this.r(0, 0.05),
         spin: this.r(-14, 14),
         floor,
-      });
+      };
+      const big = size * this.r(0.6, 1.3);
+      // Real solids on the TV; on a phone they ride along with the specks, for no draw call of their own.
+      if (this.clods) this.clods.add(this.now, { ...c, size: big });
+      else this.speck({ ...c, shape: 'puffC', size: [big * 2.2, big * 2], g: 9, spin: c.spin * 0.3, fade: [0, 0.12] });
     }
   }
 
@@ -652,7 +660,7 @@ export class HexFx {
       this.speck({ shape: 'star', at: [c.x, 0.45, c.z], v: [Math.cos(a) * 2.1, this.r(1.8, 3), Math.sin(a) * 2.1], life: this.r(0.8, 1.2), delay: 0.04 + this.r(0, 0.3), size: [0.2, 0.32], color: i % 3 ? GOLD : hue('#ffffff', 1.3), g: 4.5, drag: 1.6, spin: this.r(-6, 6), fade: [0.02, 0.25] });
     }
     this.seeStars([c.x, 0.55, c.z], 5, 1.1, 0.75);
-    this.light([c.x, 0.7, c.z], 5, 0.35);
+    if (!this.wet(at)) this.light([c.x, 0.7, c.z], 3, 0.35);
   }
 
   /** Back in the race: a shoot unfolds, and the racer drops into it. */
@@ -678,7 +686,6 @@ export class HexFx {
       });
     this.earth([c.x, 0.03, c.z], 7, { out: 0.9, up: 2.2, size: 0.05, spread: 0.2 });
     this.motes([c.x, 0.1, c.z], 22, { out: 0.35, up: 1.5, size: 0.2, life: 1.5, spread: 0.4, stagger: 0.4 });
-    this.petalRing(c, color, 0.36, 0.55);
     // Four paws land.
     this.dust([c.x, 0.05, c.z], 9, { out: 1.2, up: 0.3, size: 0.36, life: 0.55, delay: 0.38 });
     this.flutter(['petal'], [color, BLOSSOM[0]], [c.x, 0.2, c.z], 10, { out: 1.1, up: 2.2, size: 0.16, delay: 0.36, g: 3, life: 1.7 });
@@ -824,9 +831,10 @@ export class HexFx {
   /** The shout itself, in the racer's colour: petals racing outward over the grass. */
   private petalRing(c: Ground, color: THREE.Color, delay = 0, reach = 1): void {
     for (let i = 0, n = this.n(26); i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const s = reach * (i % 2 ? 4.4 : 3.6);
-      this.speck({ shape: 'petal', pose: 'fly', at: [c.x + Math.cos(a) * 0.4, 0.09, c.z + Math.sin(a) * 0.4], v: [Math.cos(a) * s, 0.35, Math.sin(a) * s], life: 0.85, delay, size: [0.2, 0.32], color, g: 0.6, drag: 3.4, floor: 0.04, fade: [0, 0.4] });
+      const a = (i / n) * Math.PI * 2 + this.r(-0.2, 0.2);
+      const s = reach * this.r(2.2, 5);
+      const big = this.r(0.14, 0.24);
+      this.speck({ shape: 'petal', pose: i % 3 ? 'tumble' : 'fly', at: [c.x + Math.cos(a) * 0.4, 0.09, c.z + Math.sin(a) * 0.4], v: [Math.cos(a) * s, this.r(0.4, 1.5), Math.sin(a) * s], life: this.r(0.8, 1.7), delay: delay + this.r(0, 0.06), size: [big * 0.8, big], color, g: 2, drag: 3.2, spin: this.r(4, 9), turn: this.r(0, 6), sway: 0.06, floor: 0.03 + i * 0.0006, fade: [0, 0.3] });
     }
   }
 
@@ -852,6 +860,20 @@ export class HexFx {
     this.motes([c.x, 0.3, c.z], count, { out: 2.1, up: 3.2, size: 0.19, life, delay, spread: 0.5, stagger: 0.7, g: 0.35 });
   }
 
+  /** One second of petals coming down round and behind the winner, and the next one booked. */
+  private shower(): void {
+    const { rain } = this;
+    if (!rain) return;
+    const { c, color } = rain;
+    for (let i = 0, n = this.n(44); i < n; i++) {
+      const big = this.r(0.07, 0.13);
+      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-3, 3), this.r(1.7, 3), c.z + this.r(-3.6, 1)], v: [0.2, -0.25, 0.05], life: this.r(2.6, 3.8), delay: i / n, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.2, drag: 1.7, sway: 0.3, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
+    }
+    this.motes([c.x, 0.2, c.z - 0.6], 8, { out: 0.9, up: 0.6, life: 2.6, spread: 1.6, stagger: 1, size: 0.13 });
+    rain.next = this.now + 1;
+    if (rain.next > rain.until) this.rain = null;
+  }
+
   /** Every flag goes up in turn, the winner's first and last, while petals rain and fireflies rise. */
   private finale(player: PlayerId, still: boolean): void {
     const who = this.racer(player);
@@ -875,9 +897,6 @@ export class HexFx {
     this.blossoms(c, 44, 0, 5.4, 3.6);
     this.streamers(c, this.high ? 8 : 4, colors, 0.03, 6.4, 2.8);
     this.pollen(c, 50, 0.1, 3.4);
-    // Laurels keep turning about the winner to the end.
-    for (let i = 0, n = this.n(22); i < n; i++)
-      this.speck({ shape: 'leaf', pose: 'fly', orbit: true, at: [c.x, i % 2 ? 0.12 : 0.62, c.z], v: [0.35, i % 2 ? 0.72 : 0.58, i % 2 ? 0.2 : -0.2], turn: (i / n) * Math.PI * 2, life: FINALE_SECONDS - 0.5, delay: 0.4, size: [0.14, 0.27], color: i % 3 ? hue('#d8b83a', 1.7) : hue('#a8cc40', 1.4), fade: [0.05, 0.14] });
     // The camera comes down to look the winner in the eye, so the thick of it is around and behind:
     // two fountains at the winner's shoulders, and petals raining from overhead until the end.
     for (const [x, t] of [[-1.15, 1.1], [1.15, 1.45], [0, 2.6]]) {
@@ -885,10 +904,7 @@ export class HexFx {
       this.blossoms(at, 24, t, 5, 2.8);
       this.streamers(at, this.high ? 3 : 1, colors, t, 5.6, 2.3);
     }
-    for (let i = 0, n = this.n(110); i < n; i++) {
-      const big = this.r(0.12, 0.2);
-      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-2.6, 2.6), this.r(2.2, 3.4), c.z + this.r(-3, 0.9)], v: [0.15, -0.3, 0.05], life: this.r(2, 2.9), delay: 0.5 + (i / n) * 2.5, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.5, drag: 1.6, sway: 0.28, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
-    }
+    this.rain = { c, color, next: this.now + 0.4, until: this.now + RAIN_SECONDS };
     const others = hexes.filter((h) => flagAt(board, h) !== null && !sameHex(h, who.pos)).sort((p, q) => (flagAt(board, p) ?? 0) - (flagAt(board, q) ?? 0));
     finaleBursts(others.length + 1).forEach((t, i) => {
       // The last word is the winner's.
@@ -911,9 +927,10 @@ export class HexFx {
     if (e.type === 'register-started' || (e.type === 'turn-started' && this.finaleOn)) {
       // Skipped back out of a finale: what has not gone up yet never does.
       this.finaleOn = false;
-      for (const p of [this.specks, this.ribbons, this.clods]) p.cancelPending(this.now);
+      for (const p of [this.specks, this.ribbons, this.clods]) p?.cancelPending(this.now);
     }
     const seed = 'at' in e ? e.at : 'player' in e ? this.racer(e.player)?.pos : undefined;
+    if (e.type !== 'game-won' && e.type !== 'turn-ended') this.rain = null;
     this.d = dice(e.type.length, seed?.q ?? 0, seed?.r ?? 0);
     switch (e.type) {
       case 'laser-fired':
@@ -972,8 +989,9 @@ export class HexFx {
     }
     const specks = this.specks.step(this.now);
     const ribbons = this.ribbons.step(this.now);
-    const clods = this.clods.step(this.now, dt);
-    const busy = specks || ribbons || clods;
+    const clods = this.clods?.step(this.now, dt) ?? false;
+    if (this.rain && this.now >= this.rain.next) this.shower();
+    const busy = specks || ribbons || clods || this.rain !== null;
     if (!busy) this.now = 0; // keeps the shader's clock small, and so exact
     return busy;
   }
@@ -981,8 +999,9 @@ export class HexFx {
   reset(): void {
     this.specks.clear();
     this.ribbons.clear();
-    this.clods.clear();
+    this.clods?.clear();
     this.now = 0;
+    this.rain = null;
     this.lampAge = this.lampLife;
     if (this.lamp) this.lamp.intensity = 0;
   }
@@ -990,7 +1009,7 @@ export class HexFx {
   dispose(): void {
     this.specks.dispose();
     this.ribbons.dispose();
-    this.clods.dispose();
+    this.clods?.dispose();
     this.lamp?.dispose();
   }
 }

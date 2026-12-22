@@ -235,15 +235,15 @@ const DRAW: Record<ShapeName, (ctx: Ctx) => void> = {
   // A pinch of fluff: a wisp of fine hairs from one root, ragged at the tip.
   fur: (c) => {
     const d = dice(3);
-    const hairs = Array.from({ length: 34 }, (_, i) => ({ u: i / 33 - 0.5, long: 62 + d() * 40, bend: d() * 14 - 7 }));
-    for (const [fat, style] of [[12, () => ink(0, 0.9, 1)], [5, () => ink(0.35 + d() * 0.65, 0, 1)]] as const)
+    const hairs = Array.from({ length: 34 }, (_, i) => ({ u: i / 33 - 0.5, long: (1 - Math.abs(i / 33 - 0.5) * 0.7) * (66 + d() * 34), bend: d() * 18 - 9 }));
+    for (const [fat, style] of [[9, () => ink(0.1, 0.7, 1)], [5, () => ink(0.35 + d() * 0.65, 0, 1)]] as const)
       for (const { u, long, bend } of hairs) {
         c.strokeStyle = style();
         c.lineWidth = fat;
         c.lineCap = 'round';
         c.beginPath();
         c.moveTo(16 + Math.abs(u) * 14, 70 + u * 12);
-        c.quadraticCurveTo(16 + long * 0.5, 66 + u * 52, 16 + long, 46 + u * 46 + bend);
+        c.quadraticCurveTo(16 + long * 0.45, 68 + u * 74, 18 + long, 54 + u * 104 + bend);
         c.stroke();
       }
   },

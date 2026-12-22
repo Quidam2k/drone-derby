@@ -70,6 +70,7 @@ const SPECK_VERTEX = /* glsl */ `
   uniform vec3 uSun;
   varying vec2 vUv;
   varying vec4 vCol;
+  varying float vInk;    // how black the outline is: less so the bigger the speck looks
   varying vec4 vMix;     // how lit, how opaque, how far burnt away (-1: does not burn), is it fire
 
   mat3 turned(vec3 r) {
@@ -143,11 +144,17 @@ const SPECK_VERTEX = /* glsl */ `
     vec4 near = projectionMatrix * vec4(view.xy, view.z + (pose > 1.5 && pose < 2.5 ? 0.02 : 0.22), 1.0);
     gl_Position.z = near.z / near.w * gl_Position.w;
 
+    // Seen from the lawn an outline is what makes a petal readable; at arm's length it is a sticker.
+    float looks = size / max(-view.z, 0.1);
+    vInk = 1.0 - 0.8 * smoothstep(0.018, 0.06, looks);
+
     float cell = aHow.x;
     vec2 q = vec2(position.x + 0.5, 0.5 - position.y);
     vUv = (vec2(mod(cell, ${ATLAS.cols}.0), floor(cell / ${ATLAS.cols}.0 + 0.001)) + q) / vec2(${ATLAS.cols}.0, ${ATLAS.rows}.0);
     float burns = step(cell, ${SHAPE.flame}.5);
-    float show = smoothstep(0.0, max(aHow.z, 0.0001), u) * (1.0 - smoothstep(1.0 - max(aHow.w, 0.0001), 1.0, u));
+    // Whatever drifts right up to the eye melts away instead of filling the screen.
+    float close = smoothstep(0.7, 1.8, -view.z);
+    float show = close * smoothstep(0.0, max(aHow.z, 0.0001), u) * (1.0 - smoothstep(1.0 - max(aHow.w, 0.0001), 1.0, u));
     vCol = vec4(mix(aCol.rgb, aEnd.rgb, u), aCol.a);
     // Smoke and fire thin out from the edges instead of fading like a window.
     vMix = vec4(lit, burns > 0.5 ? min(1.0, show * 3.0) : show, burns > 0.5 ? 1.0 - show : -1.0, step(abs(cell - ${SHAPE.flame}.0), 0.5));
@@ -155,6 +162,7 @@ const SPECK_VERTEX = /* glsl */ `
 
 const SPECK_FRAGMENT = /* glsl */ `
   uniform sampler2D uAtlas;
+  varying float vInk;
   varying vec2 vUv;
   varying vec4 vCol;
   varying vec4 vMix;
@@ -169,7 +177,7 @@ const SPECK_FRAGMENT = /* glsl */ `
     vec3 c = mix(own * vec3(0.36, 0.4, 0.5), own * vMix.x, m.r);
     // Fire has no shade: white-gold where it is thick, red where it licks out.
     if (vMix.w > 0.5) c = own * mix(vec3(1.0, 0.2, 0.05), vec3(1.0, 0.95, 0.7), smoothstep(0.25, 0.85, m.b));
-    c = mix(c, vec3(0.045, 0.03, 0.02) + own * 0.05, m.g);
+    c = mix(c, mix(own * vec3(0.5, 0.42, 0.42), vec3(0.045, 0.03, 0.02) + own * 0.05, vInk), m.g);
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
