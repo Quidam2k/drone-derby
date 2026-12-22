@@ -123,7 +123,7 @@ export async function createPodium(
       life = critter.life;
       body.add(object);
     }
-    body.scale.setScalar(i === 0 ? 1.32 : 1.05);
+    body.scale.setScalar(i === 0 ? 1.02 : 0.88);
     body.position.set(place.x, place.h, place.z);
     // Turned to the camera, each a little toward the winner.
     body.rotation.y = Math.PI + (i === 0 ? -0.35 : place.x * 0.22);

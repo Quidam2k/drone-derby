@@ -569,7 +569,7 @@ export async function createHexScene(
     const model = species ? racerModels.get(species) : undefined;
     if (model) return new RacerRig(model, { seat, fur: quality === 'high' && governor.step.post, camera }, ghost);
     const robot = new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
-    lightLantern(robot, 0.5);
+    lightLantern(robot, quality === 'high');
     return robot;
   }
 

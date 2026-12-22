@@ -219,7 +219,7 @@ export class CritterLife {
         break;
       case 'cheer':
         this.moods.set(kind, seconds ?? 4.6);
-        this.airV = 2.6;
+        this.airV = 2.1;
         break;
       case 'fall':
         this.moods.set(kind, 1);
@@ -432,7 +432,7 @@ export class CritterLife {
     s.lampX.step(dt, clamp(ahead * 0.16 - s.pitch.x - s.rear.x * 0.8, -1.1, 0.9) + (this.pace > 0.1 ? Math.sin(this.t * 21) * 0.25 * this.pace : 0));
     s.lampZ.step(dt, clamp(-aside * 0.2 - this.yawRate * 0.05 - s.roll.x, -0.7, 0.7));
     const gust = 0.5 + 0.5 * Math.sin(this.t * 0.83 + this.o.seat * 2.1);
-    s.cloth.step(dt, -0.10 * gust - 0.62 * this.pace + this.airV * 0.16 + Math.sin(this.t * 17) * 0.14 * this.pace);
+    s.cloth.step(dt, -0.07 * gust - 0.17 * this.pace + this.airV * 0.09 + Math.sin(this.t * 17) * 0.09 * this.pace);
     s.clothYaw.step(dt, clamp(-this.yawRate * 0.08, -0.5, 0.5) + Math.sin(this.t * 1.9) * 0.06);
     s.puff.step(dt, has('hit') ? 0.7 : has('startle') || fall ? 0.45 : 0);
 
@@ -539,8 +539,9 @@ export class CritterLife {
     this.tails.forEach((b, i) => {
       b.rotation.set(clamp(this.tailPitch[i].x, -0.7, 0.8), clamp(this.tailYaw[i].x, -0.8, 0.8), 0);
     });
-    this.set('scarf1', clamp(s.cloth.x, -0.9, 0.12), s.clothYaw.x * 0.6, 0);
-    this.set('scarf2', clamp(s.cloth.x * 0.8 + Math.sin(this.t * 3.1) * 0.05, -0.9, 0.12), s.clothYaw.x, Math.sin(this.t * 2.3) * 0.08);
+    // Streaming means level with the back, not standing up from it.
+    this.set('scarf1', clamp(s.cloth.x, -0.34, 0.1), s.clothYaw.x * 0.6, 0);
+    this.set('scarf2', clamp(-s.cloth.x * 0.35 + Math.sin(this.t * 3.1) * 0.05 + Math.sin(this.t * 15) * 0.16 * amp, -0.3, 0.25), s.clothYaw.x, Math.sin(this.t * 2.3) * 0.08);
     this.set('lantern', s.lampX.x, 0, s.lampZ.x);
 
     this.stand(u, amp, leaping);

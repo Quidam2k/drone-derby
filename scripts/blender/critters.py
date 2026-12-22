@@ -842,7 +842,7 @@ def portrait(name, path):
     parts = [(m, *posed(m, c, pose)) for m in (coat, cloth)]
     lo, hi = stage(parts, PORTRAIT_SCARF, 60000)
     centre, radius = (lo + hi) / 2, float(np.linalg.norm(hi - lo)) / 2
-    shoot(centre, radius, 34, 14, path, RES, SAMPLES, tight=0.70)
+    shoot(centre, radius, 34, 14, path, RES, SAMPLES, tight=0.77)
 
 
 # Head turned to the camera and tipped, a paw up: caught mid-thought, not mid-air.

@@ -12,6 +12,8 @@ import { coatUniforms, dressCoat, growFur, type CoatUniforms } from './racerFur'
 
 /** critters.py models in its own units; the board wants them filling their hex. */
 const RACER_SCALE = 1.8;
+/** How solid a planned move's ghost is. */
+const GHOST_OPACITY = 0.55;
 
 /**
  * The named racers' models. One that fails to load is absent, and the caller falls back.
@@ -60,11 +62,8 @@ export function racerTemplate(scene: THREE.Object3D, lite = false): THREE.Group 
     o.frustumCulled = false;
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    mesh.receiveShadow = true;
-    // The scarf lies on the coat, whose shadow is shadow enough.
-    const cloth = (mesh.material as THREE.Material).name === 'scarf';
-    mesh.castShadow = !cloth;
-    mesh.userData.noAO = cloth;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.userData.noAO = (mesh.material as THREE.Material).name === 'scarf';
   });
   body.updateMatrixWorld(true);
   return body;
@@ -117,6 +116,8 @@ export class Critter {
       const material = mesh.material as THREE.MeshStandardMaterial;
       if (material.name === 'scarf') {
         material.color.set(o.scarf ?? SEAT_COLORS[o.seat % SEAT_COLORS.length]);
+        // It lies on the coat, whose shadow is shadow enough. (RobotRig turns every caster on.)
+        mesh.castShadow = false;
         continue;
       }
       const thin = liteOf.get(mesh.geometry) ?? mesh.geometry;
@@ -176,15 +177,16 @@ function lanternLight(): THREE.Texture | null {
 }
 
 /**
- * Turn RobotRig's headlamp wedge into lantern light, on anything that carries one. `strength`
- * is lower without the finishing pass, which would otherwise burn the middle out.
+ * Turn RobotRig's headlamp wedge into lantern light, on anything that carries one. Without the
+ * finishing pass (`graded` false) it adds straight onto the green, so it goes on redder and weaker.
  */
-export function lightLantern(rig: RobotRig, strength: number): THREE.Mesh | null {
+export function lightLantern(rig: RobotRig, graded: boolean): THREE.Mesh | null {
   const beam = rig.object.children.find((c) => c.renderOrder === 2) as THREE.Mesh | undefined;
   if (!beam) return null;
   const material = beam.material as THREE.MeshBasicMaterial;
   material.map = lanternLight();
-  material.color.setScalar(strength);
+  if (graded) material.color.setScalar(0.85);
+  else material.color.setRGB(0.42, 0.27, 0.2);
   beam.userData.noAO = true;
   return beam;
 }
@@ -197,7 +199,11 @@ export class RacerRig extends RobotRig {
     super(template, o.seat, ghost);
     const [body] = this.object.children;
     this.critter = new Critter(body, { ...o, fur: o.fur && !ghost, lite: o.lite || ghost });
-    const beam = lightLantern(this, o.fur ? 0.85 : 0.5);
+    const beam = lightLantern(this, !!o.fur);
+    if (ghost) this.object.traverse((n) => {
+      // RobotRig's ghosts are pale; on bright grass a furry one vanished.
+      if ((n as THREE.SkinnedMesh).isSkinnedMesh) ((n as THREE.Mesh).material as THREE.Material).opacity = GHOST_OPACITY;
+    });
     if (beam) this.life.follow(beam);
   }
 

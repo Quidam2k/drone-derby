@@ -3,7 +3,7 @@
 //
 // scripts/blender/critters.py paints each vertex and stores two more numbers in
 // its texture coordinate: how long the fur is there, and the finish (0 matte,
-// 0.5 glossy, 1 glowing). The fur itself is SHELLS: the same skin drawn seven
+// 0.5 glossy, 1 glowing). The fur itself is SHELLS: the same skin drawn ten
 // more times, each a little further out, thinned to strands by a noise that is
 // fixed to the skin. One instanced draw per racer, moved by the same bones.
 
@@ -11,7 +11,7 @@ import * as THREE from 'three';
 
 /** Fur length stored as 1.0 (sculpt.py FUR_MAX), in model units. */
 const FUR_MAX = 0.1;
-const SHELLS = 7;
+const SHELLS = 10;
 
 export interface CoatUniforms {
   uTime: { value: number };
