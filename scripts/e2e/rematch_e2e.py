@@ -26,6 +26,8 @@ import time
 
 from playwright.sync_api import sync_playwright, expect
 
+from browser import launch
+
 PHONE = {"width": 390, "height": 844}
 TV = {"width": 1920, "height": 1080}
 NAMES = ["Ann", "Bo", "Cy", "Di", "Ed", "Fay"]
@@ -68,7 +70,7 @@ def main() -> int:
     base = args.base.rstrip("/") + "/"
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        browser = launch(pw)
         errors: list[str] = []
 
         def new_page(viewport, label):

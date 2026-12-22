@@ -1,20 +1,20 @@
 """Headless close look at the classic 3D board on its own, without playing a game (#8435).
 
     <venv python with playwright> scripts/e2e/board_lab.py --out screengrab/glowup3/p1.png [--board "Hot Zone"]
-        [--size 1515x965] [--tv] [--robots 6] [--query quality=standard] [--gpu] [--settle 1500]
+        [--size 1515x965] [--tv] [--robots 6] [--query quality=standard] [--settle 1500]
 
 Loads scene.ts straight from the dev server (npm run dev) onto a full-page canvas and prints
 draw calls, triangles and, with --time, the mean frame time. HEADLESS ONLY - never opens a window.
 
---gpu draws on the real graphics card: that needs Todd's say-so each time, so the run refuses
-unless `python Q:/Pantheon/src/solace_gpu.py status` says the card is ours.
+Draws on the graphics card, only while it is ours (browser.py).
 """
 import argparse
 import json
-import subprocess
 import sys
 
 from playwright.sync_api import sync_playwright
+
+from browser import launch
 
 JS = """async ({ board, tv, robots, view, settle, time, wrecks, event, after }) => {
   document.body.innerHTML = '<canvas id="c" style="position:fixed;inset:0;width:100vw;height:100vh;display:block"></canvas>';
@@ -69,7 +69,6 @@ def main() -> int:
     ap.add_argument("--board", default="Proving Grounds")
     ap.add_argument("--size", default="1515x965")
     ap.add_argument("--tv", action="store_true")
-    ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--time", action="store_true")
     ap.add_argument("--wrecks", action="store_true", help="give the robots rising damage")
     ap.add_argument("--robots", type=int, default=6)
@@ -79,17 +78,9 @@ def main() -> int:
     ap.add_argument("--after", type=int, default=120)
     ap.add_argument("--settle", type=int, default=4500, help="ms, past the opening flyover")
     a = ap.parse_args()
-    args = ["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]
-    if a.gpu:
-        out = subprocess.run([sys.executable, "Q:/Pantheon/src/solace_gpu.py", "status"], capture_output=True, text=True)
-        line = json.loads(out.stdout.strip().splitlines()[-1]).get("line", "")
-        if "ours" not in line:
-            print("REFUSED: graphics card is not ours right now:", line)
-            return 2
-        args = ["--mute-audio", "--use-angle=d3d11", "--ignore-gpu-blocklist"]
     w, h = (int(n) for n in a.size.split("x"))
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=args)
+        browser = launch(pw)
         page = browser.new_page(viewport={"width": w, "height": h})
         page.on("pageerror", lambda e: print("PAGEERROR", e))
         page.on("console", lambda m: print("CONSOLE", m.text) if m.type == "error" else None)

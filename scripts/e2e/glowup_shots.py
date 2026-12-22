@@ -13,6 +13,8 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from browser import launch
+
 SIZES = [(1280, 900), (420, 900)]
 
 
@@ -130,7 +132,7 @@ def main() -> int:
     os.makedirs(args.out, exist_ok=True)
     errors: list = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(pw)
         for name in args.only.split(","):
             for w, h in SCENE_SIZES.get(name, SIZES):
                 ctx = browser.new_context(viewport={"width": w, "height": h})
