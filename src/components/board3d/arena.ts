@@ -147,10 +147,10 @@ const COL = {
 
 /** Lamp colours are above 1 so the bloom pass (./post) picks them out. */
 const LAMP = {
-  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(3.4),
+  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(1.3),
   warm: new THREE.Color(0xffd9a0).multiplyScalar(3.6),
   red: new THREE.Color(0xff4a3a).multiplyScalar(3.4),
-  amber: new THREE.Color(0xffa02e).multiplyScalar(4.4),
+  amber: new THREE.Color(0xffa02e).multiplyScalar(1.7),
 };
 
 /** The hall is lit less than the deck: the board is the brightest thing in it. */
@@ -287,7 +287,7 @@ function paintFloor(plan: ArenaPlan, sizeX: number, sizeZ: number, px: number): 
 function moatWalls(bw: number, bd: number, plan: ArenaPlan): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
-  const lo = new THREE.Color(0x8a2c0a);
+  const lo = new THREE.Color(0x5c2208);
   const hi = new THREE.Color(0x0b0e16);
   const quad = (x0: number, z0: number, x1: number, z1: number, yTop: number) => {
     const v = [
@@ -473,13 +473,18 @@ export function createArena(quality: Quality): Arena {
     };
 
     // The drop.
-    put(new THREE.Mesh(moatWalls(bw, bd, plan), wall));
-    put(
+    const drop = [
+      new THREE.Mesh(moatWalls(bw, bd, plan), wall),
       new THREE.Mesh(
         new THREE.PlaneGeometry(apron.hw * 2, apron.hd * 2).rotateX(-Math.PI / 2).translate(0, MOAT_Y, 0),
         furnace,
       ),
-    );
+    ];
+    for (const mesh of drop) {
+      // Lit by its own fire: contact shade would turn it black.
+      mesh.userData.noAO = true;
+      put(mesh);
+    }
     // Piers holding the deck up, seen down the drop.
     for (const [len, half, alongX] of [[w, bd, true], [h, bw, false]] as const) {
       const n = Math.max(2, Math.round(len / 3));

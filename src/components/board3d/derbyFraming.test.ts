@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_BOARDS, autoFillProgram, checkpointPositions, createGame, createRng, executeTurn, spawnPos } from '../../engine';
+import type { GameState, Program } from '../../engine';
+import { initialVisual, visualAt } from '../replay/visualState';
+import { DERBY_FRAMING, nextFlags, playFrameFor } from './derbyFraming';
+import { holds, roomy, type Frame, type Lens } from './playCamera';
+import { FOV } from './camera';
+import { wholeBoardFit } from './viewMath';
+
+/** Real turns of a random game. */
+function* turns(state: GameState, seed: number, count: number) {
+  const rng = createRng(seed);
+  for (let t = 0; t < count && !state.winner; t++) {
+    const programs: Record<string, Program> = {};
+    for (const r of state.robots) {
+      if (r.eliminated) continue;
+      programs[r.player] = autoFillProgram(state.hands[r.player], r.damage, r.lockedRegisters, rng);
+    }
+    const out = executeTurn(state, programs, seed + t);
+    yield { before: state, events: out.events };
+    state = out.state;
+  }
+}
+
+describe("the derby's play camera (#8435)", () => {
+  // The board's window on a 16:9 TV at 1080p, 720p and 540p, and a tall phone.
+  it.each([1516 / 916, 1000 / 600, 740 / 440, 0.78])(
+    'keeps clear floor round every robot and rarely moves, at aspect %f',
+    (aspect) => {
+      const lens: Lens = { yaw: 0, tilt: 42, fov: FOV, aspect };
+      let closer = 0;
+      let plans = 0;
+      for (const { factory } of Object.values(BUILTIN_BOARDS)) {
+        const board = factory();
+        const fit = wholeBoardFit(board.width, board.height, 0, 42, FOV, aspect);
+        const whole: Frame = { x: board.width / 2, z: board.height / 2 + fit.nudge, distance: fit.distance };
+        const names = ['A', 'B', 'C', 'D', 'E', 'F'].filter((_, i) => spawnPos(board, i + 1));
+        for (const { before, events } of turns(createGame(board, names, 5), 5, 4)) {
+          const initial = initialVisual(before);
+          let now = whole;
+          let moves = 0;
+          for (let cursor = 0; cursor <= events.length; cursor++) {
+            const { robots } = visualAt(initial, events, cursor);
+            const next = playFrameFor(board, robots, events, cursor, now, whole, lens);
+            if (next !== now && next.distance !== now.distance) moves++;
+            now = next;
+            if (now === whole) continue;
+            closer++;
+            const on = robots.filter((r) => r.visible).map((r) => ({ x: r.pos.x + 0.5, z: r.pos.y + 0.5 }));
+            expect(holds(roomy(on, DERBY_FRAMING.margin), now, lens)).toBe(true);
+          }
+          plans += events.length;
+          expect(moves).toBeLessThanOrEqual(7);
+        }
+      }
+      // On a wide screen it has to be worth having: closer than the whole board much of the time.
+      if (aspect > 1) expect(closer / plans).toBeGreaterThan(0.3);
+    },
+    60000,
+  );
+
+  it('looks for the flag each robot needs next, and stops at the last', () => {
+    const board = BUILTIN_BOARDS[Object.keys(BUILTIN_BOARDS)[0]].factory();
+    const { robots } = initialVisual(createGame(board, ['A', 'B'], 1));
+    const [first] = checkpointPositions(board);
+    expect(nextFlags(board, robots)).toEqual([{ x: first.x + 0.5, z: first.y + 0.5 }]);
+    expect(nextFlags(board, robots.map((r) => ({ ...r, checkpoints: 99 })))).toEqual([]);
+  });
+});

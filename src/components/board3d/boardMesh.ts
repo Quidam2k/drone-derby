@@ -20,6 +20,9 @@ import type { Quality } from './quality';
 import {
   beltMaterial,
   deckMaterial,
+  plateGeometry,
+  platedDeckMaterial,
+  type DeckPlates,
   furnaceMaterial,
   liquidGeometry,
   liquidMask,
@@ -341,6 +344,7 @@ export function buildBoard(
   board: BoardDef,
   kit?: TileKit | null,
   quality: Quality = 'standard',
+  plates: DeckPlates | null = null,
 ): BoardMeshes {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -952,9 +956,9 @@ export function buildBoard(
   const deckPrimitive = () => new THREE.BoxGeometry(0.94, 0.05, 0.94);
   add(
     floorDecks.build(
-      pieceGeom(kit?.floor, deckPrimitive),
+      plates ? geom(plateGeometry()) : pieceGeom(kit?.floor, deckPrimitive),
       // The wear is noise per pixel over most of the screen, so phones skip it.
-      quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
+      plates ? mat(platedDeckMaterial(plates)) : quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
       { receive: true },
     ),
   );
@@ -976,8 +980,13 @@ export function buildBoard(
   add(curveDeckMesh);
   const pits = pitGeometry(board);
   if (pits) {
-    add(new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))));
-    add(new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))));
+    for (const mesh of [
+      new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))),
+      new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))),
+    ]) {
+      mesh.userData.noAO = true;
+      add(mesh);
+    }
     const kerbs = new THREE.Mesh(
       geom(pits.kerbs),
       mat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 })),
