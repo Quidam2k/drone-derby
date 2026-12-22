@@ -77,7 +77,7 @@ const NOISE = /* glsl */ `
   }`;
 
 /** The turf's own colours, shared by the tile shader and the blades standing on it. */
-const GRASS = { sun: '#88984e', deep: '#4e6f3a', dry: '#ab9a62' } as const;
+const GRASS = { sun: '#7b9449', deep: '#466a38', dry: '#a3965c' } as const;
 
 /** A hex tile: a level top that rounds off into a narrow mown seam, then a skirt into the soil. */
 function tileGeometry(): THREE.BufferGeometry {
@@ -180,11 +180,16 @@ function tileMaterial(uTime: { value: number }): THREE.MeshStandardMaterial {
           vec2 tDir = vTile.yz;
           float along = dot(tp, tDir), across = dot(vLocal, vec2(-tDir.y, tDir.x));
           float worn = smoothstep(0.46, 0.2, abs(across) + (tFine - 0.5) * 0.14);
-          float ph = fract((along + abs(across) * 0.85 - uTurfTime * vTile.w) * 2.0);
-          float chev = smoothstep(0.0, 0.06, ph) * smoothstep(0.46, 0.4, ph) * smoothstep(0.27, 0.22, abs(across));
+          // One bold arrowhead to a hex (two on a fast trail), so a still picture says which way.
+          float beat = vTile.w > 0.5 ? 2.0 : 1.0;
+          float ph = fract((dot(vLocal, tDir) + abs(across) * 0.9 - uTurfTime * vTile.w) * beat + 0.62) / beat;
+          float arm = abs(across);
+          float chev = smoothstep(0.0, 0.02, ph - 0.03) * smoothstep(0.0, 0.02, 0.23 - ph) * smoothstep(0.0, 0.02, 0.215 - arm);
+          float rimmed = smoothstep(0.0, 0.02, ph) * smoothstep(0.0, 0.02, 0.26 - ph) * smoothstep(0.0, 0.02, 0.245 - arm);
           vec3 tDust = mix(vec3(0.15, 0.085, 0.045), vec3(0.21, 0.125, 0.068), tFine);
           tCol = mix(tSoil * 0.8, tDust, worn);
-          tCol = mix(tCol, vec3(0.56, 0.37, 0.19), chev * (0.62 + 0.3 * tFine));
+          tCol *= 1.0 - 0.6 * rimmed;
+          tCol = mix(tCol, vec3(0.74, 0.55, 0.31) * (0.85 + 0.25 * tFine), chev);
           tPack = 1.0;
           tBump = 0.03 * (1.0 - 0.6 * worn);
         } else if (vTile.x > 1.5 && vTile.x < 2.5) {

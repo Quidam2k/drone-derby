@@ -56,12 +56,10 @@ import { stackIndex } from '../../components/replay/stacking';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor } from '../engine';
 import {
   DANGER_COLOR,
-  HEX_SURFACES,
   hexTextureUrl,
   tileLook,
   tileSurface,
   type HexBoardProps,
-  type HexSurface,
 } from './hexBoardShared';
 import {
   ANTS_PER_LANE,
@@ -208,37 +206,21 @@ interface BoardMeshes {
   dispose(): void;
 }
 
-/** The woodland tile textures. A missing one leaves that surface flat-coloured. */
-interface BoardArt {
-  surfaces: Partial<Record<HexSurface, THREE.Texture>>;
+/** The outer lawn's grass. Missing, the lawn is flat-coloured. */
+async function loadGrass(renderer: THREE.WebGLRenderer): Promise<THREE.Texture | null> {
+  try {
+    const t = await new THREE.TextureLoader().loadAsync(hexTextureUrl('grass'));
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    return t;
+  } catch (err) {
+    console.warn('[hex3d] texture grass failed to load', err);
+    return null;
+  }
 }
 
-async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
-  const loader = new THREE.TextureLoader();
-  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  const load = (name: string) =>
-    loader
-      .loadAsync(hexTextureUrl(name))
-      .then((t) => {
-        t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = anisotropy;
-        return t;
-      })
-      .catch((err) => {
-        console.warn(`[hex3d] texture ${name} failed to load`, err);
-        return null;
-      });
-  const maps = await Promise.all(HEX_SURFACES.map(load));
-  const surfaces: BoardArt['surfaces'] = {};
-  HEX_SURFACES.forEach((s, i) => {
-    const t = maps[i];
-    if (t) surfaces[s] = t;
-  });
-  return { surfaces };
-}
-
-/** Ants are drawn half as big again as they are modelled, to be seen from the sofa. */
-const ANT_SIZE = 1.5;
+/** Ants are drawn bigger than they are modelled, to be seen from the sofa. */
+const ANT_SIZE = 1.3;
 const CARGO = ['#8fbf3f', '#6fa83a', '#f2b8cf', '#a9cf5a', '#f6e27a', '#7fb544', '#ffffff'];
 
 /** A curled bit of leaf held up over an ant's back, in the ant's own frame (it faces -z). */
@@ -554,10 +536,10 @@ export async function createHexScene(
   scene.add(fxGroup);
   const effects = new EffectField(fxGroup);
 
-  const [chassis, racerModels, art, pieces, postModule] = await Promise.all([
+  const [chassis, racerModels, grass, pieces, postModule] = await Promise.all([
     loadChassis(),
     loadRacerModels(RACER_IDS),
-    loadBoardArt(renderer),
+    loadGrass(renderer),
     loadHexPieces(),
     // The finishing pass (bloom, grade) is for the TV and desktop only.
     quality === 'high' && governor.step.post ? import('../../components/board3d/post').catch(() => null) : null,
@@ -579,7 +561,7 @@ export async function createHexScene(
   scene.add(meshes.group);
   const woodlandFor = (b: HexBoardDef): Woodland =>
     buildWoodland(b, {
-      grass: art.surfaces.grass ?? null,
+      grass,
       high: quality === 'high',
       portalColor: (c) => tileLook({ kind: 'portal', color: c as PortalColor }, { q: 0, r: 0 }).color,
     });
@@ -1263,7 +1245,7 @@ export async function createHexScene(
       crowd.dispose();
       marks.dispose();
       pieces?.dispose();
-      for (const t of Object.values(art.surfaces)) t.dispose();
+      grass?.dispose();
       beamGeom.dispose();
       beamMat.dispose();
       post?.dispose();
