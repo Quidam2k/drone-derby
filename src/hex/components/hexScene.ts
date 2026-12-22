@@ -12,7 +12,8 @@
 // Render-on-demand: the rAF loop runs only while something is moving.
 
 import * as THREE from 'three';
-import { detectQuality, QUALITY } from '../../components/board3d/quality';
+import { FrameGovernor } from '../../components/board3d/frameGovernor';
+import { detectQuality, QUALITY, qualityPinned } from '../../components/board3d/quality';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
@@ -78,6 +79,9 @@ import { buildSpectators } from './spectators';
 import { flyoverOffset, FLYOVER_SECONDS } from '../../components/board3d/flourishMath';
 import { buildWoodland, CLIFF_DEPTH, type Woodland } from './woodland';
 import { bumpRingRiders } from '../../components/replay/eventPresentation';
+
+/** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
+const governor = new FrameGovernor();
 
 /** Courses that have already had their opening flyover on this page. */
 const flownCourses = new Set<string>();
@@ -589,7 +593,6 @@ export async function createHexScene(
     if (!teardown) event.preventDefault();
     logFlowEvent('webgl-context-lost', { deliberate: teardown, board: 'hex' });
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -610,7 +613,7 @@ export async function createHexScene(
 
   scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4a4a24, 0.7));
   const key = new THREE.DirectionalLight(SUN.color, SUN.intensity);
-  key.castShadow = true;
+  key.castShadow = governor.step.shadows;
   // #7970: the shared quality tier, as the classic scene uses it.
   const quality = detectQuality();
   const tier = QUALITY[quality];
@@ -1181,6 +1184,7 @@ export async function createHexScene(
   let last = 0;
   let disposed = false;
 
+  const pinned = qualityPinned();
   let shadowsFresh = false;
   /** Wind, ants and ripples keep the loop running, but never hold `settled` false. */
   const ambient = () => !still();
@@ -1193,6 +1197,8 @@ export async function createHexScene(
       raf = requestAnimationFrame(frame);
       return;
     }
+    // Idle frames are held to 30 a second above, so only moving ones say how fast this device is.
+    if (!settled && last && !pinned && governor.sample(now - last)) stepDown();
     const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
     last = now;
     let moving = stepCamera(dt);
@@ -1221,6 +1227,13 @@ export async function createHexScene(
     else last = 0;
   }
 
+  /** One notch cheaper, after a run of slow frames. */
+  function stepDown(): void {
+    key.castShadow = governor.step.shadows;
+    logFlowEvent('render-step-down', { level: governor.level, quality, board: 'hex' });
+    resize();
+  }
+
   function requestFrame(): void {
     settled = false;
     shadowsFresh = false;
@@ -1232,6 +1245,7 @@ export async function createHexScene(
   function resize(): void {
     const w = canvas.clientWidth || 1;
     const h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, governor.step.maxPixelRatio));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // #8388: lift the picture so the near rim is not clipped on the TV frame
