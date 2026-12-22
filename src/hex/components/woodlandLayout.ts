@@ -81,11 +81,13 @@ export function hedgeLeaves(variant: number, density = 1): HedgeLeaf[] {
     const cos = Math.cos(a);
     const sin = Math.sin(a);
     const squared = (v: number) => Math.sign(v) * Math.pow(Math.abs(v), 0.6);
-    const along = (rnd() * 2 - 1) * (HEX_SIZE / 2 - 0.02);
+    // One in five closes off an end.
+    const cap = i % 5 === 0;
+    const along = cap ? (i % 2 ? 1 : -1) * (HEX_SIZE / 2 - 0.03 + rnd() * 0.03) : (rnd() * 2 - 1) * (HEX_SIZE / 2 - 0.02);
     const end = Math.pow(Math.abs(along) / (HEX_SIZE / 2), 6);
     const up = 0.2 + squared(sin) * (HEDGE_HEIGHT - reach - 0.2) * (0.94 + rnd() * 0.06);
-    const across = squared(cos) * (HEDGE_HALF - reach) * (0.82 + rnd() * 0.18) * (1 - end * 0.25);
-    const x = Math.sign(along) * end * 0.8;
+    const across = squared(cos) * (HEDGE_HALF - reach) * (cap ? rnd() : 0.82 + rnd() * 0.18) * (1 - end * 0.25);
+    const x = Math.sign(along) * end * (cap ? 1.6 : 0.8);
     const len = Math.hypot(x, sin, cos);
     return { along, across, up: Math.max(0.045, up), size, tint: rnd(), out: { x: x / len, y: sin / len, z: cos / len } };
   });
@@ -235,7 +237,7 @@ export const WALL = { north: 7.4, side: 8.6, height: 3.1 };
 /** The worn path round the bed: its middle, and half its width. */
 export const PATH = { ring: 3, half: 0.6 };
 /** The brick edging of the bed the course stands in. */
-export const EDGING = 1.18;
+export const EDGING = 1.14;
 
 /** Tiles outside the rectangle the course fills; 0 anywhere inside it. */
 export function outside(b: BoardBounds, x: number, z: number): number {
@@ -298,6 +300,8 @@ export const HEIGHT = {
   grass: 0.26,
   trees: 6.3,
 } as const;
+/** How far each plant on the bank spreads at scale 1: its leaves must not lie over a hex. */
+export const SPREAD: Partial<Record<Planting, number>> = { ferns: 0.85, broads: 0.95, brambles: 0.85, foxgloves: 0.3 };
 export type Planting = keyof typeof HEIGHT;
 
 export type Glade = Record<Planting, Spot[]>;
@@ -332,6 +336,11 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
         const y = groundHeight(d, x, z) - sink;
         let scale = size(hash01(i, j, salt, 4), h);
         if (kind !== 'grass' && kind !== 'daisies' && kind !== 'stones' && crowdLane(b, x, z)) continue;
+        const wide = SPREAD[kind];
+        if (wide && d < 2) {
+          if (d / wide < scale * 0.55) continue;
+          scale = Math.min(scale, d / wide);
+        }
         const top = Math.min(h.south ? SIGHT * d + 0.04 : Infinity, openingView(b, x, z) ? OPENING_LOW : Infinity);
         if (top < Infinity) {
           const cap = (top - y) / HEIGHT[kind];
@@ -346,20 +355,20 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
   /** Clumps, not confetti: planted where a slow wave is high. */
   const drift = (h: Here, salt: number) => Math.sin(h.x * 0.9 + salt) * Math.cos(h.z * 0.8 + salt * 1.7) > 0 ? 1 : 0.12;
   // The bank of the bed: brambles in the ditch, ferns and foxgloves on the slope.
-  scatter('brambles', 33, 0.62, (h) => (h.d > 0.22 && h.d < 0.95 ? 0.42 : 0), (r) => 0.44 + r * 0.24, 1.5, 0.05);
-  scatter('ferns', 34, 0.55, (h) => (h.d > 0.25 && h.d < 1.1 ? 0.34 : h.d > 3.8 && verge(h) ? 0.12 : 0), (r, h) => (h.d < 2 ? 0.45 + r * 0.35 : 0.7 + r * 0.6), 7);
-  scatter('broads', 35, 0.7, (h) => (h.d > 0.35 && h.d < 1.1 ? 0.16 : h.d > 3.8 && verge(h) ? 0.1 * drift(h, 5) : 0), (r, h) => (h.d < 2 ? 0.4 + r * 0.25 : 0.8 + r * 0.6), 7);
+  scatter('brambles', 33, 0.62, (h) => (h.d > 0.22 && h.d < 0.95 ? 0.4 : 0), (r) => 0.5 + r * 0.3, 1.5, 0.05);
+  scatter('ferns', 34, 0.55, (h) => (h.d > 0.3 && h.d < 1.0 ? 0.42 : h.d > 3.8 && verge(h) ? 0.12 : 0), (r, h) => (h.d < 2 ? 0.6 + r * 0.5 : 0.7 + r * 0.6), 7);
+  scatter('broads', 35, 0.7, (h) => (h.d > 0.4 && h.d < 1.0 ? 0.22 : h.d > 3.8 && verge(h) ? 0.1 * drift(h, 5) : 0), (r, h) => (h.d < 2 ? 0.55 + r * 0.4 : 0.8 + r * 0.6), 7);
   // The borders beyond the path: low by the path, tall by the wall.
   scatter('lavender', 36, 0.72, (h) => (h.d > PATH.ring + 0.6 && h.path > PATH.half + 0.08 && h.path < PATH.half + 0.8 ? 0.85 * drift(h, 1) : 0), (r) => 0.62 + r * 0.3, 7);
-  scatter('poppies', 37, 0.6, (h) => (h.d > 4 && verge(h) ? 0.4 * drift(h, 2) : 0), (r) => 0.85 + r * 0.45, 7);
-  scatter('foxgloves', 38, 0.66, (h) => (h.d > 4.2 && verge(h) ? 0.55 * drift(h, 3) : h.d > 0.75 && h.d < 1.15 ? 0.09 : 0), (r, h) => (h.d < 2 ? 0.95 + r * 0.3 : 1.5 + r * 0.8), 7);
-  scatter('shrubs', 39, 1.5, (h) => (h.d > 5 && h.path > 1.3 ? 0.4 : 0), (r) => 1.3 + r * 0.9, 7.2, 0.05);
+  scatter('poppies', 37, 0.6, (h) => (h.d > 4 && verge(h) ? 0.2 * drift(h, 2) : 0), (r) => 0.85 + r * 0.45, 7);
+  scatter('foxgloves', 38, 0.66, (h) => (h.d > 4.2 && verge(h) ? 0.3 * drift(h, 3) : h.d > 0.75 && h.d < 1.15 ? 0.09 : 0), (r, h) => (h.d < 2 ? 0.95 + r * 0.3 : 1.5 + r * 0.8), 7);
+  scatter('shrubs', 39, 1.5, (h) => (h.d > 5 && h.path > 1.3 ? 0.28 : 0), (r) => 1.3 + r * 0.9, 7.2, 0.05);
   // The lawn.
-  scatter('daisies', 40, 0.55, (h) => (h.d > 1.3 && verge(h) && h.d < 5.5 ? 0.3 * drift(h, 4) : 0), (r) => 0.7 + r * 0.6, 6);
+  scatter('daisies', 40, 0.55, (h) => (h.d > 1.3 && verge(h) && h.d < 5.5 ? 0.24 * Math.max(0, drift(h, 4) - 0.1) : 0), (r) => 0.55 + r * 0.5, 6);
   scatter('stones', 41, 0.7, (h) => (h.d < 0.3 ? 0 : h.path < PATH.half + 0.3 && h.path > PATH.half - 0.1 ? 0.35 : h.d < 1 ? 0.3 : 0.04), (r) => 0.07 + r * r * 0.2, 6, 0.03);
-  scatter('grass', 42, 0.31, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
+  scatter('grass', 42, 0.35, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
   // An orchard over the wall, thicker and dimmer into the distance.
-  scatter('trees', 31, 3.5, (h) => (h.d < TREE_CLEAR || h.z > b.centre.z + 2 ? 0 : 0.85), (r) => 0.85 + r * 0.45, GLADE_REACH);
+  scatter('trees', 31, 3.9, (h) => (h.d < TREE_CLEAR || h.path < 1.4 || h.z > b.centre.z + 2 ? 0 : 0.85), (r) => 0.85 + r * 0.45, GLADE_REACH);
   return glade;
 }
 

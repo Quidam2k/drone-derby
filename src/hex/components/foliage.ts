@@ -656,7 +656,9 @@ export class Plant {
       this.col.push(c.getX(i) * (tint?.r ?? 1), c.getY(i) * (tint?.g ?? 1), c.getZ(i) * (tint?.b ?? 1));
     }
     this.uv.push(...(g.getAttribute('uv').array as unknown as number[]));
-    this.wind.push(...(g.getAttribute('aWind').array as unknown as number[]));
+    const grown = Math.hypot(m.elements[0], m.elements[1], m.elements[2]);
+    const wind = g.getAttribute('aWind');
+    for (let i = 0; i < wind.count; i++) this.wind.push(wind.getX(i) * grown, wind.getY(i));
     for (const i of g.index!.array) this.idx.push(first + i);
     return this;
   }
@@ -682,15 +684,6 @@ const HEDGE_TIP = ['#5f9438', '#6fa23c', '#4d8436'];
 export function hedgeGeometry(variant: number, detail: 0 | 1): THREE.BufferGeometry {
   const plant = new Plant();
   const rnd = seeded(500 + variant);
-  // The dark inside: nothing shows through a hedge.
-  for (let i = 0; i < 4; i++) {
-    const x = (i / 3 - 0.5) * 0.44;
-    plant.ball(V(x, 0.185, (rnd() - 0.5) * 0.02), V(0.115, 0.145, 0.105), '#12280f', detail, 0.3);
-  }
-  for (let i = 0; i < 4; i++) {
-    const x = (i / 3 - 0.5) * 0.42 + (rnd() - 0.5) * 0.05;
-    plant.tube([V(x, -0.01, 0.02), V(x + 0.02, 0.07, -0.01), V(x - 0.01, 0.16, 0)], 0.017, 0.01, '#4a3524', [0, 0], 4);
-  }
   hedgeLeaves(variant, detail ? 1 : 0.42).forEach((l, i) => {
     const high = l.up / HEDGE_HEIGHT;
     const out = V(l.out.x, l.out.y, l.out.z);
@@ -698,7 +691,7 @@ export function hedgeGeometry(variant: number, detail: 0 | 1): THREE.BufferGeome
     const dir = out.clone().multiplyScalar(0.75).add(V((rnd() - 0.5) * 1.3, 0.35 + rnd() * 0.5, (rnd() - 0.5) * 0.9)).normalize();
     const face = out.clone().addScaledVector(UP, 0.55).add(V((rnd() - 0.5) * 0.7, 0, (rnd() - 0.5) * 0.7)).normalize();
     // Leaves low down and deep in sit in the hedge's own shade; the top ones are new growth.
-    const k = (0.42 + 0.7 * high) * (0.8 + rnd() * 0.4);
+    const k = (0.72 + 0.5 * high) * (0.8 + rnd() * 0.4);
     const young = high > 0.72 && l.tint > 0.45;
     const wide = l.size * (0.62 + rnd() * 0.2);
     const len = l.size * 1.15;
@@ -722,9 +715,24 @@ export function hedgeGeometry(variant: number, detail: 0 | 1): THREE.BufferGeome
   return plant.build();
 }
 
-/** A five-petal dog rose on two leaves, facing +z, as big as a hedge wants it. */
-export function roseGeometry(): THREE.BufferGeometry {
+/** The dark inside of a hedge and its woody feet: nothing shows through it, and it throws the shadow. */
+export function hedgeHeartGeometry(): THREE.BufferGeometry {
   const plant = new Plant();
+  const rnd = seeded(500);
+  for (let i = 0; i < 4; i++) {
+    plant.ball(V((i / 3 - 0.5) * 0.36, 0.19, (rnd() - 0.5) * 0.02), V(0.11, 0.155, 0.12), '#1c3b18', 0, 0.35);
+    const x = (i / 3 - 0.5) * 0.4 + (rnd() - 0.5) * 0.05;
+    plant.tube([V(x, -0.01, 0.02), V(x - 0.01, 0.16, 0)], 0.018, 0.011, '#5a4230', [0, 0], 4);
+  }
+  return plant.build();
+}
+
+/** A five-petal dog rose on two leaves, facing +z, as big as a hedge wants it. */
+export function roseGeometry(petals: boolean): THREE.BufferGeometry {
+  const plant = new Plant();
+  if (!petals) {
+    return plant.leaf({ at: V(0, -0.052, 0.015), dir: UP, face: V(0, 0, 1), len: 0.104, wid: 0.104, cell: CELL.rose, color: '#ffffff', soft: V(0, 0.5, 0.86) }).build();
+  }
   for (let i = 0; i < 5; i++) {
     // Each petal is its own cupped slice of the flower.
     const a = (i / 5) * Math.PI * 2;
@@ -785,7 +793,7 @@ export function daisyGeometry(height: number, size: number, leaves: number): THR
 }
 
 /** Bulrushes and their long leaves, at the water's edge. */
-export function reedGeometry(): THREE.BufferGeometry {
+export function reedGeometry(fine: boolean): THREE.BufferGeometry {
   const plant = new Plant();
   for (let i = 0; i < 3; i++) {
     const h = 0.27 + i * 0.055;
@@ -793,11 +801,11 @@ export function reedGeometry(): THREE.BufferGeometry {
     const z = (i % 2) * 0.035;
     const top = V(x * 1.5, h, z);
     plant.tube([V(x, 0, z), V(x * 1.2, h * 0.6, z), top], 0.007, 0.004, '#8fa850', [0, 0.05], 3);
-    plant.tube([top.clone().add(V(0, -0.02, 0)), top.clone().add(V(0, -0.005, 0)), top.clone().add(V(0.002, 0.05, 0)), top.clone().add(V(0.003, 0.064, 0))], 0.013, 0.013, '#6b3f22', [0.05, 0.05], 6);
-    plant.tube([top.clone().add(V(0.003, 0.06, 0)), top.clone().add(V(0.005, 0.1, 0))], 0.004, 0.001, '#c9b06a', [0.05, 0.055], 3);
+    plant.tube([top.clone().add(V(0, -0.02, 0)), top.clone().add(V(0.003, 0.064, 0))], 0.013, 0.012, '#6b3f22', [0.05, 0.05], fine ? 6 : 4);
+    plant.tube([top.clone().add(V(0.003, 0.06, 0)), top.clone().add(V(0.005, 0.1, 0))], 0.012, 0.001, '#c9b06a', [0.05, 0.055], 3);
   }
-  for (let i = 0; i < 6; i++) {
-    const a = i * 1.1 + 0.3;
+  for (let i = 0; i < (fine ? 6 : 3); i++) {
+    const a = i * (fine ? 1.1 : 2.1) + 0.3;
     plant.blade(V(Math.cos(a) * 0.03, 0, Math.sin(a) * 0.03), V(Math.cos(a) * 0.22, 1, Math.sin(a) * 0.22).normalize(), 0.3 + (i % 3) * 0.05, 0.017, 0.3, '#4c6b2c', '#b9cf6c', 0.05, i / 6);
   }
   return plant.build();
@@ -839,7 +847,7 @@ export function broadGeometry(leaves: number, rows: number): THREE.BufferGeometr
     const a = (i / leaves) * Math.PI * 2 + rnd() * 0.7;
     const lift = 0.7 + rnd() * 1.3;
     const mid = around(a, lift).multiplyScalar(0.34 + rnd() * 0.1);
-    plant.tube([V(0, 0, 0), mid.clone().multiplyScalar(0.5).add(V(0, 0.04, 0)), mid], 0.026, 0.017, '#8a9a58', [0, 0.02], 4);
+    plant.tube([V(0, 0, 0), mid.clone().multiplyScalar(0.5).add(V(0, 0.04, 0)), mid], 0.026, 0.017, '#8a9a58', [0, 0.02], 3);
     plant.leaf({
       at: mid,
       dir: around(a, lift * 0.45),
@@ -974,7 +982,7 @@ export function brambleGeometry(leaves: number, canes: number): THREE.BufferGeom
     const h = 0.7 + rnd() * 0.35;
     const arc = [0, 0.25, 0.5, 0.75, 1].map((t) => V(Math.cos(a) * far * t, h * Math.sin(Math.PI * (0.08 + t * 0.86)), Math.sin(a) * far * t));
     plant.tube(arc, 0.022, 0.009, '#7a4038', [0, 0.05], 3);
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 2; k++) {
       const p = arc[2 + (k % 2)].clone().add(V((rnd() - 0.5) * 0.12, -0.03, (rnd() - 0.5) * 0.12));
       plant.ball(p, V(0.034, 0.04, 0.034), ['#2a1026', '#8d1a35', '#c23b3b'][(i + k) % 3], 0, 0.5, 0.03);
     }
@@ -995,7 +1003,6 @@ export function brambleGeometry(leaves: number, canes: number): THREE.BufferGeom
       color: shade('#2c4a20', 0.5 + up * 0.6),
       tip: shade(['#5b7f34', '#6d8c38', '#8a7a3a'][i % 3], 0.55 + up * 0.6),
       curl: 0.25,
-      cup: 0.1,
       soft: out,
       softness: 0.5,
       sway: [0, 0.03],
@@ -1008,7 +1015,7 @@ export function brambleGeometry(leaves: number, canes: number): THREE.BufferGeom
 /** A round leafy mass on `cards` clusters: a shrub, or one bough of a tree. */
 function crown(plant: Plant, at: Vec, size: Vec, cards: number, card: number, seed: number, dark: string, lit: string, extra?: (p: Vec, out: Vec, i: number) => void): void {
   const rnd = seeded(seed);
-  plant.ball(at, size.clone().multiplyScalar(0.8), shade(dark, 0.4), 1, 0.35);
+  plant.ball(at, size.clone().multiplyScalar(0.8), shade(dark, 0.4), cards > 50 ? 1 : 0, 0.35);
   for (let i = 0; i < cards; i++) {
     const a = i * 2.39996 + rnd() * 0.5;
     const y = 1 - (1.72 * (i + 0.5)) / cards;
@@ -1051,10 +1058,10 @@ export function shrubGeometry(cards: number, blossom: string | null): THREE.Buff
 }
 
 /** An old apple tree: a leaning trunk, boughs, and fruit in the leaves. About 6 units tall. */
-export function appleTreeGeometry(cards: number, fruit: boolean): THREE.BufferGeometry {
+export function appleTreeGeometry(cards: number, fine: boolean): THREE.BufferGeometry {
   const plant = new Plant();
   const bark = '#6b5442';
-  plant.tube([V(0, -0.3, 0), V(0.12, 0.9, 0.05), V(-0.1, 2, 0), V(0.05, 3.1, 0.05)], 0.42, 0.24, bark, [0, 0], 7);
+  plant.tube([V(0, -0.3, 0), V(0.12, 0.9, 0.05), V(-0.1, 2, 0), V(0.05, 3.1, 0.05)], 0.42, 0.24, bark, [0, 0], fine ? 7 : 4);
   const boughs: [Vec, Vec][] = [
     [V(0, 4.9, 0), V(1.7, 1.25, 1.6)],
     [V(1.6, 3.9, 0.4), V(1.35, 1, 1.2)],
@@ -1063,10 +1070,10 @@ export function appleTreeGeometry(cards: number, fruit: boolean): THREE.BufferGe
     [V(-0.1, 4.1, -1.5), V(1.2, 0.95, 1.1)],
   ];
   boughs.forEach(([at, size], b) => {
-    plant.tube([V(-0.05, 2.1, 0), V(at.x * 0.55, 3, at.z * 0.55), at], 0.17, 0.06, bark, [0, 0.02], 4);
+    plant.tube([V(-0.05, 2.1, 0), V(at.x * 0.55, 3, at.z * 0.55), at], 0.17, 0.06, bark, [0, 0.02], 3);
     crown(plant, at, size, b ? Math.round(cards * 0.75) : cards, 1.25, 170 + b, '#33582a', '#84a344', (p, out, i) => {
-      if (!fruit || i % 5 || out.y > 0.55) return;
-      plant.ball(p.clone().addScaledVector(out, 0.1), V(0.15, 0.14, 0.15), '#c8402c', 1, 0.5, 0.04);
+      if (!fine || i % 11 || out.y > 0.55) return;
+      plant.ball(p.clone().addScaledVector(out, 0.1), V(0.15, 0.14, 0.15), '#c8402c', 0, 0.5, 0.04);
     });
   });
   return plant.build();

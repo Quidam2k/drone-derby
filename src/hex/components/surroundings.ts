@@ -23,6 +23,7 @@ import {
   rimDistance,
   ringSpots,
   seeded,
+  type Spot,
 } from './woodlandLayout';
 import { block, crafted, merged, potParts, wateringCanParts, wickerParts, type Geo } from './woodlandGeometry';
 
@@ -195,8 +196,8 @@ function litterTexture(size: number): THREE.CanvasTexture {
 
 // --------------------------------------------------------------- materials
 /** The grain material for made things. `moss` 0-1 lets green settle on whatever faces the sky. */
-export function craftMaterial(grain: THREE.Texture, moss: number): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: 1.6, roughness: 0.86, metalness: 0 });
+export function craftMaterial(grain: THREE.Texture, moss: number, relief: number): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: grain, bumpMap: grain, bumpScale: relief, roughness: 0.86, metalness: 0 });
   if (moss > 0) {
     mat.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -219,7 +220,7 @@ export function craftMaterial(grain: THREE.Texture, moss: number): THREE.MeshSta
 /** Rolling lawn, bare ditch and trodden path, with the course's own hole left out. */
 export function buildGround(b: BoardBounds, centres: readonly Ground[], high: boolean, grass: THREE.Texture | null, keep: <T extends { dispose(): void }>(x: T) => T): THREE.Mesh {
   const reach = GLADE_REACH + 3;
-  const step = high ? 0.36 : 0.62;
+  const step = high ? 0.42 : 0.66;
   // Fine where the path and the ditch are, coarse in the distance.
   const line = (from: number, to: number) => {
     const out: number[] = [];
@@ -316,6 +317,8 @@ export interface SurroundingsOptions {
   bounds: BoardBounds;
   centres: readonly Ground[];
   high: boolean;
+  /** Loose stones lying about. */
+  stones: readonly Spot[];
   /** Clay, wood and tin. */
   craft: THREE.Material;
   /** The same, left out in the rain for a hundred years. */
@@ -354,26 +357,30 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
 
   // ------------------------------------------------- edging and stepping stones
   const old: Geo[] = [];
-  const bricks = ['#8f4a34', '#a35a3e', '#7c4433', '#96604a', '#6f5145'];
-  ringSpots(b, EDGING, 0.36).forEach((s, i) => {
-    if (hash01(i, 401) < 0.05) return;
-    // Set on the slant, each leaning on the next: the old dog-tooth edge.
-    const g = block(0.62, 0.2, 0.2, 0.32, i % 9, high ? 1 : 0);
-    g.rotateZ(0.62 + (hash01(i, 402) - 0.5) * 0.16).rotateX((hash01(i, 403) - 0.5) * 0.14).rotateY(s.yaw + (hash01(i, 404) - 0.5) * 0.08);
-    g.translate(s.x, ground(s.x, s.z) + 0.02 - hash01(i, 405) * 0.04, s.z);
-    old.push(crafted(g, bricks[Math.floor(hash01(i, 406) * bricks.length)], { round: true, shade: 0.5, grain: [2, 2, 2] }));
+  const stones = ['#8c8270', '#9b8f79', '#7a7263', '#94755f', '#86614e'];
+  const hue = (i: number) => stones[Math.floor(hash01(i, 406) * stones.length)];
+  ringSpots(b, EDGING, high ? 0.44 : 0.6).forEach((s, i) => {
+    // Field stones and odd bricks, set end to end and sunk in the turf.
+    const g = block((high ? 0.42 : 0.58) + hash01(i, 401) * 0.12, 0.26 + hash01(i, 407) * 0.08, 0.25 + hash01(i, 408) * 0.08, 0.5, i % 9, high ? 1 : 0);
+    g.rotateZ((hash01(i, 402) - 0.5) * 0.2).rotateX((hash01(i, 403) - 0.5) * 0.3).rotateY(s.yaw + (hash01(i, 404) - 0.5) * 0.35);
+    g.translate(s.x, ground(s.x, s.z) + 0.02 - hash01(i, 405) * 0.05, s.z);
+    old.push(crafted(g, hue(i), { round: true, shade: 0.5, grain: [1.6, 1.6, 1.6] }));
+  });
+  o.stones.forEach((s, i) => {
+    const g = block(s.scale * 2, s.scale * 1.4, s.scale * 1.7, 0.75, i % 17, high ? 1 : 0).rotateY(s.yaw).translate(s.x, s.y, s.z);
+    old.push(crafted(g, hue(i + 500), { round: true, shade: 0.45, grain: [1.6, 1.6, 1.6] }));
   });
   const slab = (x: number, z: number, yaw: number, i: number) => {
-    const g = block(0.86 + hash01(i, 411) * 0.25, 0.14, 0.7 + hash01(i, 412) * 0.2, 0.42, 20 + (i % 11), high ? 2 : 1);
+    const g = block(0.86 + hash01(i, 411) * 0.25, 0.14, 0.7 + hash01(i, 412) * 0.2, 0.42, 20 + (i % 11), high ? 1 : 0);
     g.rotateY(yaw + (hash01(i, 413) - 0.5) * 0.5).translate(x, ground(x, z) - 0.03, z);
     old.push(crafted(g, ['#a39a88', '#8e8676', '#b0a48c'][i % 3], { round: true, shade: 0.2, grain: [1.2, 1.2, 1.2] }));
   };
   ringSpots(b, PATH.ring, 1.22).forEach((s, i) => slab(s.x, s.z, s.yaw, i));
   for (let i = 0; i < 4; i++) slab(gateX(b) + Math.sin(i * 2) * 0.12, b.minZ - PATH.ring - 1.15 * (i + 1), 0, 60 + i);
-  add(group, 'edging', old, o.mossy, high);
+  add(group, 'edging', old, o.mossy, false);
 
   // ------------------------------------------------------ the gardener's things
-  const sides = high ? 22 : 12;
+  const sides = high ? 18 : 10;
   const things: Geo[] = [];
   const west = b.minX;
   const east = b.maxX;
@@ -407,8 +414,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   ];
   for (const x of [-0.28, -0.095, 0.095, 0.28]) fork.push(crafted(new THREE.BoxGeometry(0.045, 0.75, 0.04).translate(x, 0.36, 0), '#5b6060'));
   things.push(...stand(fork.map((p) => p.rotateX(-0.12)), gateX(b) + 3.1, b.minZ - 5.2, -0.4));
-  add(group, 'things', things, o.craft, true);
-
+  
   // -------------------------------------------------------------- the sign
   const sign: Geo[] = [
     crafted(new THREE.CylinderGeometry(0.07, 0.09, 1.7, 7, 3).translate(0, 0.75, 0), '#7b5d3f', { grain: [7, 0.8, 7] }),
@@ -416,7 +422,8 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   ];
   const signX = east + 1.5;
   const signZ = b.minZ - 1.75;
-  add(group, 'sign', stand(sign, signX, signZ, -0.22), o.craft, true);
+  things.push(...stand(sign, signX, signZ, -0.22));
+  add(group, 'things', things, o.craft, high);
   const words = new THREE.Mesh(keep(new THREE.PlaneGeometry(1.6, 0.6)), keep(new THREE.MeshStandardMaterial({ map: keep(signTexture()), transparent: true, depthWrite: false, roughness: 0.9 })));
   words.position.set(signX, ground(signX, signZ) + 1.34, signZ);
   words.rotation.y = -0.22;
@@ -439,7 +446,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     x1: number;
     z1: number;
   }
-  const side = (name: string, x: number, z: number, runs: Run[], extra?: (g: THREE.Group) => void): GardenSide => {
+  const side = (name: string, x: number, z: number, runs: Run[], extra?: (g: THREE.Group, stones: Geo[], wood: Geo[]) => void): GardenSide => {
     const g = new THREE.Group();
     const faces: Geo[] = [];
     const caps: Geo[] = [];
@@ -456,11 +463,11 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
       for (let i = 0; i < p.count; i++) uv.setXY(i, (Math.abs(p.getX(i)) === len / 2 && Math.abs(wall.getAttribute('normal').getX(i)) > 0.5 ? p.getZ(i) : p.getX(i) + n * 1.7) / 4, p.getY(i) / 2);
       faces.push(wall.rotateY(yaw).translate(mx, base + (WALL.height - 0.8) / 2, mz));
       // Stones set on edge along the top, no two the same height.
-      const count = Math.round(len / 0.36);
+      const count = Math.round(len / (high ? 0.36 : 0.6));
       for (let i = 0; i < count; i++) {
         const t = (i + 0.5) / count;
         const tall = 0.42 + hash01(i, n, x, 431) * 0.26;
-        const cap = block(0.38, tall, 0.74, 0.5, i % 13, high ? 1 : 0).rotateZ((hash01(i, n, 432) - 0.5) * 0.3);
+        const cap = block(high ? 0.38 : 0.62, tall, 0.74, 0.5, i % 13, 0).rotateZ((hash01(i, n, 432) - 0.5) * 0.3);
         cap.rotateY(yaw).translate(r.x0 + (r.x1 - r.x0) * t, base + WALL.height + tall * 0.3, r.z0 + (r.z1 - r.z0) * t);
         caps.push(crafted(cap, ['#8b8271', '#a0957f', '#756e60'][i % 3], { round: true, shade: 0.4 }));
       }
@@ -469,7 +476,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
         const t = (i + 0.3 + hash01(i, n, x, 441) * 0.5) / Math.round(len / 5);
         const px = r.x0 + (r.x1 - r.x0) * t;
         const pz = r.z0 + (r.z1 - r.z0) * t;
-        const mat = climberGeometry(3 + hash01(i, 442) * 2, 2.4, high ? 150 : 50, i % 2 ? roses[(i + n) % 3] : null, 450 + i + n * 7 + Math.round(x + z));
+        const mat = climberGeometry(3 + hash01(i, 442) * 2, 2.4, high ? 110 : 40, i % 2 ? roses[(i + n) % 3] : null, 450 + i + n * 7 + Math.round(x + z));
         green.push(mat.translate(0, 0, 0.33).rotateY(Math.atan2(-x, -z)).translate(px, base + WALL.height + 0.25, pz));
       }
     });
@@ -477,9 +484,11 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     wall.name = `${name} wall`;
     wall.receiveShadow = true;
     g.add(wall);
-    add(g, `${name} caps`, caps, o.mossy, false);
+    const wood: Geo[] = [];
+    extra?.(g, caps, wood);
+    add(g, `${name} stones`, caps, o.mossy, false);
+    add(g, `${name} woodwork`, wood, o.craft, false);
     add(g, `${name} climbers`, green, o.leaf, false);
-    extra?.(g);
     group.add(g);
     return { group: g, x, z };
   };
@@ -488,8 +497,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   const north = side('north', 0, -1, [
     { x0: wallW, z0: wallN, x1: gate - 1.15, z1: wallN },
     { x0: gate + 1.15, z0: wallN, x1: wallE, z1: wallN },
-  ], (g) => {
-    const wood: Geo[] = [];
+  ], (_g, pillars, wood) => {
     const y = ground(gate, wallN);
     for (let i = 0; i < 7; i++) {
       const h = 2.55 + Math.sin(((i + 0.5) / 7) * Math.PI) * 0.4;
@@ -497,20 +505,17 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     }
     for (const h of [0.6, 2.05]) wood.push(crafted(new THREE.BoxGeometry(1.72, 0.2, 0.06).translate(gate, y + h, wallN + 0.11), '#4a665d', { grain: [0.6, 5, 5] }));
     wood.push(crafted(new THREE.TorusGeometry(0.1, 0.022, 5, 12).translate(gate + 0.6, y + 1.35, wallN + 0.13), '#2b2a28', { round: true }));
-    add(g, 'gate', wood, o.craft, false);
-    const pillars: Geo[] = [];
     for (const dx of [-1.15, 1.15]) {
       pillars.push(crafted(block(0.78, WALL.height * 1.25, 0.86, 0.16, 5, 2).translate(gate + dx, WALL.height * 0.5, wallN), '#98907e', { round: true, shade: 0.4 }));
       pillars.push(crafted(block(1, 0.24, 1.05, 0.3, 6, 2).translate(gate + dx, WALL.height * 1.13, wallN), '#a99f8b', { round: true }));
       pillars.push(crafted(new THREE.IcosahedronGeometry(0.36, 2).translate(gate + dx, WALL.height * 1.13 + 0.44, wallN), '#a99f8b', { round: true, shade: 0.5 }));
     }
-    add(g, 'gate pillars', pillars, o.mossy, false);
   });
-  const westSide = side('west', -1, 0, [{ x0: wallW, z0: south, x1: wallW, z1: wallN }], (g) => glasshouse(g));
+  const westSide = side('west', -1, 0, [{ x0: wallW, z0: south, x1: wallW, z1: wallN }], glasshouse);
   const eastSide = side('east', 1, 0, [{ x0: wallE, z0: wallN, x1: wallE, z1: south }]);
 
   /** Lean, white and old, in the north-west corner with the sun behind it. */
-  function glasshouse(g: THREE.Group): void {
+  function glasshouse(g: THREE.Group, stones: Geo[], wood: Geo[]): void {
     const cx = b.minX - 5.9;
     const cz = b.minZ - 2.6;
     const w = 3.4;
@@ -562,8 +567,8 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     // Staging inside, with pots along it: shapes behind the glass.
     frame.push(crafted(new THREE.BoxGeometry(0.7, 0.07, d * 0.9).translate(0.9, sill + 0.3, 0), '#8c6d49', { grain: [5, 5, 0.6] }));
     for (let i = 0; i < 6; i++) frame.push(...potParts(0.2, 0.32, 9).map((p) => p.translate(0.9, sill + 0.34, -2 + i * 0.8)));
-    add(g, 'glasshouse foot', stand(brick, cx, cz, 0.12), o.mossy, false);
-    add(g, 'glasshouse frame', stand(frame, cx, cz, 0.12), o.craft, false);
+    stones.push(...stand(brick, cx, cz, 0.12));
+    wood.push(...stand(frame, cx, cz, 0.12));
     const glass = new THREE.BufferGeometry();
     glass.setAttribute('position', new THREE.Float32BufferAttribute(panes, 3));
     glass.computeVertexNormals();

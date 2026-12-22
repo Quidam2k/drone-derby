@@ -33,7 +33,9 @@ import {
   daisyGeometry,
   fernGeometry,
   foxgloveGeometry,
+  Plant,
   hedgeGeometry,
+  hedgeHeartGeometry,
   lavenderGeometry,
   leafAtlas,
   leafMaterial,
@@ -49,8 +51,6 @@ import { buildGround, buildSurroundings, craftMaterial, grainTexture } from './s
 import {
   PETAL_HUES,
   basketGeometry,
-  block,
-  crafted,
   petalGeometry,
   poleGeometry,
   ramGeometry,
@@ -249,7 +249,6 @@ const FRESH = ['#ffffff', '#f2ffd8', '#dff0d2', '#fff2c8'];
 const GRASSES = ['#ffffff', '#d9f0c4', '#fff0b4', '#c4dcb4'];
 const TREES = ['#ffffff', '#e6ffd0', '#ffe9a8', '#d4e8c8'];
 const ROSES = ['#fff6ea', '#ffc2d2', '#ff9cb8', '#ffe8c8'];
-const STONES = ['#ffffff', '#d8d2c4', '#b9b4a6'];
 const pick = (list: string[], t: number) => list[Math.min(list.length - 1, Math.floor(t * list.length))];
 
 const RAM_SECONDS = 0.6;
@@ -282,8 +281,8 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const atlas = keep(leafAtlas(opts.high ? 256 : 128));
   const leaf = keep(leafMaterial({ wind, atlas }));
   const grain = keep(grainTexture(opts.high ? 256 : 128));
-  const craft = keep(craftMaterial(grain, 0));
-  const mossy = keep(craftMaterial(grain, 0.85));
+  const craft = keep(craftMaterial(grain, 0, 0.4));
+  const mossy = keep(craftMaterial(grain, 0.85, 0.9));
 
   interface Drop {
     name: string;
@@ -305,14 +304,32 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     mesh.receiveShadow = true;
     (o.into ?? group).add(mesh);
   };
+  /** Many kinds of plant set out as one still mesh, one draw call: for what is far off, or on a phone. */
+  const bed = (name: string, plants: [Geo, Spot[], string[]?][]) => {
+    const all = new Plant();
+    for (const [geom, spots, hues] of plants) {
+      for (const s of spots) {
+        quat.setFromAxisAngle(up, s.yaw);
+        all.graft(geom, m.compose(at.set(s.x, s.y, s.z), quat, size.setScalar(s.scale)), hues && color.set(pick(hues, s.tint)));
+      }
+      geom.dispose();
+    }
+    const mesh = new THREE.Mesh(keep(all.build()), leaf);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  const hi = opts.high;
 
   // ------------------------------------------------------------------ hedges
   const hedges = board.walls.filter((w) => !w.oneWay).map(hedgeFor);
-  for (let v = 0; v < HEDGE_VARIANTS; v++) {
-    const list = hedges.filter((h) => h.variant === v);
-    if (list.length) scatter(hedgeGeometry(v, opts.high ? 1 : 0), leaf, list.map((h) => h.spot), { name: 'hedges', shadow: true });
+  if (hedges.length) {
+    // Phones make do with one set of leaves for them all.
+    const sets = hi ? HEDGE_VARIANTS : 1;
+    for (let v = 0; v < sets; v++) scatter(hedgeGeometry(v, hi ? 1 : 0), leaf, hedges.filter((h) => h.variant % sets === v).map((h) => h.spot), { name: 'hedges' });
+    scatter(hedgeHeartGeometry(), leaf, hedges.map((h) => h.spot), { name: 'hedge hearts', shadow: true });
+    scatter(roseGeometry(hi), leaf, hedges.flatMap((h) => h.flowers), { name: 'hedge roses', hues: ROSES });
   }
-  if (hedges.length) scatter(roseGeometry(), leaf, hedges.flatMap((h) => h.flowers), { name: 'hedge roses', hues: ROSES });
 
   const stiles = board.walls.filter((w) => w.oneWay);
   if (stiles.length) {
@@ -347,9 +364,11 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   // --------------------------------------------------- grass, flowers, reeds
   const meadow = meadowSpots(board);
   // The TV's turf (./turf) has real blades of its own; a phone's has only these.
-  if (!opts.high) scatter(tuftGeometry(6, 0.17, 3), leaf, meadow.tufts, { name: 'meadow tufts', hues: GRASSES });
-  scatter(daisyGeometry(0.15, 0.12, opts.high ? 3 : 0), leaf, meadow.flowers, { name: 'meadow daisies' });
-  scatter(reedGeometry(), leaf, reedSpots(board), { name: 'reeds', shadow: opts.high });
+  bed('meadow', [
+    [tuftGeometry(5, 0.17, 3), hi ? [] : meadow.tufts, GRASSES],
+    [daisyGeometry(0.15, 0.11, hi ? 3 : 0), meadow.flowers],
+    [reedGeometry(hi), reedSpots(board)],
+  ]);
 
   // ------------------------------------------------------------------- flags
   const flags: { pos: Hex; n: number }[] = [];
@@ -366,7 +385,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
 
   const banners: { flag: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshStandardMaterial; key: string; t: number }[] = [];
   if (flags.length) {
-    const poleGeom = keep(poleGeometry(POLE_H, [POLE_H - 0.07, POLE_H - BANNER_H + 0.02]));
+    const poles: Spot[] = [];
     // Cloth hangs from the pole (x = 0) and ripples more the further out it is.
     const clothGeom = keep(new THREE.PlaneGeometry(BANNER_W, BANNER_H, 16, 4).translate(BANNER_W / 2 + 0.02, 0, 0));
     for (const f of flags) {
@@ -374,8 +393,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       const flag = new THREE.Group();
       // The back corner, so a racer standing on the flag hides neither.
       flag.position.set(c.x - 0.27, 0, c.z - 0.33);
-      const pole = new THREE.Mesh(poleGeom, craft);
-      pole.castShadow = true;
+      poles.push({ x: flag.position.x, y: 0, z: flag.position.z, scale: 1, yaw: f.n * 1.3, tint: 0 });
       const clothMat = keep(
         new THREE.MeshStandardMaterial({
           map: keep(bannerTexture(f.n, f.n === lastFlag)),
@@ -393,10 +411,11 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       const cloth = new THREE.Mesh(clothGeom, clothMat);
       cloth.position.y = POLE_H - BANNER_H / 2 - 0.03;
       cloth.castShadow = true;
-      flag.add(pole, cloth);
+      flag.add(cloth);
       group.add(flag);
       banners.push({ flag, cloth, mat: clothMat, key: hexKey(f.pos), t: -1 });
     }
+    scatter(poleGeometry(POLE_H, [POLE_H - 0.07, POLE_H - BANNER_H + 0.02]), craft, poles, { name: 'poles', shadow: true });
     // A ring of flowers marks the flag's own hex from any angle.
     const ring: Spot[] = [];
     for (const f of flags) {
@@ -434,7 +453,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
 
   // ----------------------------------------------------------- mender's baskets
   scatter(
-    basketGeometry(opts.high ? 6 : 3),
+    basketGeometry(hi ? 5 : 2),
     craft,
     wrenches.map((h) => {
       const c = hexToWorld(h);
@@ -475,44 +494,51 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   // -------------------------------------------------------------- the garden
   const centres = Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)));
   group.add(buildGround(bounds, centres, opts.high, opts.grass, keep));
-  const { group: dressing, sides } = buildSurroundings({ bounds, centres, high: opts.high, craft, mossy, leaf, keep });
-  group.add(dressing);
-
-  const hi = opts.high;
   const glade = gladeFor(centres, bounds, hi ? 1 : 0.42);
+  const { group: dressing, sides } = buildSurroundings({ bounds, centres, high: hi, stones: glade.stones, craft, mossy, leaf, keep });
+  group.add(dressing);
   // The big soft leaves that frame the picture, one clump in each near corner.
   for (const [x, z, scale, yaw] of [[bounds.minX - 1.05, bounds.maxZ + 0.35, 1.1, 0.4], [bounds.maxX + 1.0, bounds.maxZ + 0.3, 1.0, 2.1]] as const) {
     glade.broads.push({ x, y: groundHeight(rimDistance(centres, x, z), x, z) - 0.04, z, scale, yaw, tint: 0.2 });
   }
-  // Shadows only from what stands close enough to be seen casting one.
-  const byBed = (s: Spot) => rimDistance(centres, s.x, s.z) < 2;
-  scatter(tuftGeometry(hi ? 6 : 4, 0.26, 5), leaf, glade.grass, { name: 'lawn', hues: GRASSES });
-  scatter(daisyGeometry(0.3, 0.2, hi ? 2 : 0), leaf, glade.daisies, { name: 'daisies' });
-  scatter(brambleGeometry(hi ? 64 : 26, hi ? 5 : 2), leaf, glade.brambles, { name: 'brambles', shadow: hi, hues: FRESH });
-  scatter(fernGeometry(hi ? 10 : 6, hi ? 4 : 2), leaf, hi ? glade.ferns.filter(byBed) : glade.ferns, { name: 'ferns', shadow: hi, hues: FRESH });
-  if (hi) scatter(fernGeometry(8, 3), leaf, glade.ferns.filter((s) => !byBed(s)), { name: 'far ferns', hues: FRESH });
-  scatter(broadGeometry(hi ? 7 : 5, hi ? 4 : 2), leaf, glade.broads, { name: 'broad leaves', shadow: hi, hues: FRESH });
   const pale = (s: Spot) => hi && s.tint >= 0.72;
-  scatter(foxgloveGeometry(hi ? 26 : 9, hi ? 6 : 4), leaf, glade.foxgloves.filter((s) => !pale(s)), { name: 'foxgloves', hues: ['#ffffff', '#ffd8ec'] });
-  if (hi) scatter(foxgloveGeometry(24, 5, '#d8c2a0', '#fff4e0'), leaf, glade.foxgloves.filter(pale), { name: 'white foxgloves' });
-  scatter(lavenderGeometry(hi ? 26 : 11), leaf, glade.lavender, { name: 'lavender', hues: ['#ffffff', '#f0e4ff', '#dfe6ff'] });
-  scatter(poppyGeometry(hi ? 3 : 2), leaf, glade.poppies, { name: 'poppies' });
-  scatter(shrubGeometry(hi ? 70 : 28, '#ffc4d2'), leaf, glade.shrubs, { name: 'roses', hues: FRESH });
-  scatter(crafted(block(2, 1.4, 1.7, 0.75, 52, hi ? 2 : 1), '#a7a08f', { round: true, shade: 0.45, grain: [0.5, 0.5, 0.5] }), mossy, glade.stones, { name: 'stones', shadow: hi, hues: STONES });
+  const byBed = (s: Spot) => rimDistance(centres, s.x, s.z) < 2;
+  const lawn = tuftGeometry(hi ? 4 : 3, 0.26, 5);
+  const bramble = brambleGeometry(hi ? 54 : 22, hi ? 4 : 2);
+  const broad = broadGeometry(hi ? 7 : 5, hi ? 3 : 2);
+  const border: [Geo, Spot[], string[]?][] = [
+    [daisyGeometry(0.3, 0.2, hi ? 2 : 0), glade.daisies],
+    [fernGeometry(hi ? 7 : 6, 2), hi ? glade.ferns.filter((s) => !byBed(s)) : glade.ferns, FRESH],
+    [foxgloveGeometry(hi ? 16 : 7, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
+    [foxgloveGeometry(16, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
+    [lavenderGeometry(hi ? 24 : 10), glade.lavender, ['#ffffff', '#f0e4ff', '#dfe6ff']],
+    [poppyGeometry(hi ? 2 : 1), glade.poppies],
+    [shrubGeometry(hi ? 60 : 20, '#ffc4d2'), glade.shrubs, FRESH],
+    [bramble, glade.brambles, FRESH],
+  ];
+  if (hi) {
+    bed('borders', border);
+    scatter(lawn, leaf, glade.grass, { name: 'lawn', hues: GRASSES });
+    // Shadows only from what stands close enough to be seen casting one.
+    scatter(fernGeometry(9, 3), leaf, glade.ferns.filter(byBed), { name: 'ferns', shadow: true, hues: FRESH });
+    scatter(broad, leaf, glade.broads, { name: 'broad leaves', shadow: true, hues: FRESH });
+  } else {
+    bed('borders', [...border, [lawn, glade.grass, GRASSES], [broad, glade.broads, FRESH]]);
+  }
 
   // The orchard, by which wall it stands over: it goes when its wall does.
   const overWall = (s: Spot) => {
     const beside = Math.max(bounds.minX - s.x, s.x - bounds.maxX);
     return bounds.minZ - s.z > beside ? 0 : Math.sign(s.x - bounds.centre.x);
   };
-  const tree = appleTreeGeometry(hi ? 56 : 18, hi);
+  const tree = appleTreeGeometry(hi ? 44 : 14, hi);
   for (const side of sides) scatter(tree, leaf, glade.trees.filter((s) => overWall(s) === side.x), { name: 'orchard', hues: TREES, into: side.group });
 
   // The contact-shade pass draws leaf cards as solid squares, and never reaches the walls.
   group.traverse((o) => {
     if ((o as THREE.Mesh).material === leaf) o.userData.noAO = true;
   });
-  for (const side of sides) side.group.traverse((o) => void (o.userData.noAO = true));
+  for (const side of [...sides.map((x) => x.group), dressing]) side.traverse((o) => void (o.userData.noAO = true));
 
   // ------------------------------------------------- fireflies and butterflies
   const flies = opts.high ? 36 : 16;
@@ -526,23 +552,19 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   points.frustumCulled = false;
   group.add(points);
 
-  interface Butterfly {
-    body: THREE.Group;
-    wings: [THREE.Mesh, THREE.Mesh];
-    seed: number;
-  }
-  const butterflies: Butterfly[] = [];
-  const wingGeom = keep(wingGeometry());
+  const wings = keep(
+    new THREE.InstancedMesh(keep(wingGeometry()), keep(new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: 0.06 })), 6),
+  );
   ['#ff9b3d', '#8fc7ff', '#fff0b0'].forEach((hue, i) => {
-    const mat = keep(new THREE.MeshStandardMaterial({ map: atlas, color: hue, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7, emissive: hue, emissiveMap: atlas, emissiveIntensity: 0.2 }));
-    const body = new THREE.Group();
-    const right = new THREE.Mesh(wingGeom, mat);
-    const left = new THREE.Mesh(wingGeom, mat);
-    left.scale.x = -1;
-    body.add(left, right);
-    group.add(body);
-    butterflies.push({ body, wings: [left, right], seed: i * 11.7 });
+    wings.setColorAt(i * 2, color.set(hue));
+    wings.setColorAt(i * 2 + 1, color);
   });
+  wings.name = 'butterflies';
+  wings.frustumCulled = false;
+  wings.userData.noAO = true;
+  group.add(wings);
+  const flight = new THREE.Vector3();
+  const roll = new THREE.Euler(0, 0, 0, 'YXZ');
 
   // Dandelion seeds, drifting over on the same breeze.
   const seedGeom = keep(new THREE.PlaneGeometry(0.13, 0.13));
@@ -599,16 +621,27 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     }
     flyGeom.getAttribute('position').needsUpdate = true;
     flyMat.opacity = 0.75 + 0.2 * Math.sin(time * 1.9);
-    for (const b of butterflies) {
-      const t = time * 0.16 + b.seed;
-      const x = centre.x + Math.sin(t) * width * 0.5 + Math.sin(t * 3.7) * 0.8;
-      const z = centre.z + Math.cos(t * 0.8) * depth * 0.5 + Math.cos(t * 4.3) * 0.6;
-      b.body.rotation.y = Math.atan2(x - b.body.position.x, z - b.body.position.z) + Math.PI;
-      b.body.position.set(x, 0.75 + Math.sin(t * 9) * 0.14, z);
-      const flap = 0.25 + Math.abs(Math.sin(time * 9 + b.seed)) * 1.05;
-      b.wings[0].rotation.z = -flap;
-      b.wings[1].rotation.z = flap;
+    for (let i = 0; i < 3; i++) {
+      const path = (now: number) => {
+        const t = now * 0.16 + i * 11.7;
+        return flight.set(
+          centre.x + Math.sin(t) * width * 0.5 + Math.sin(t * 3.7) * 0.8,
+          0.75 + Math.sin(t * 9) * 0.14,
+          centre.z + Math.cos(t * 0.8) * depth * 0.5 + Math.cos(t * 4.3) * 0.6,
+        );
+      };
+      const { x: x1, z: z1 } = path(time + 0.05);
+      const { x, y, z } = path(time);
+      const heading = Math.atan2(x - x1, z - z1);
+      // Beat, beat, glide.
+      const flap = 0.3 + Math.abs(Math.sin(time * 9 + i * 11.7)) * (0.35 + 0.75 * (0.5 + 0.5 * Math.sin(time * 1.3 + i * 2)));
+      for (const side of [0, 1]) {
+        // The left wing is the right one turned over: the pattern is the same both sides.
+        quat.setFromEuler(roll.set(0, heading, side ? Math.PI - flap : flap));
+        wings.setMatrixAt(i * 2 + side, m.compose(at.set(x, y, z), quat, size.setScalar(1)));
+      }
     }
+    wings.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < seeds.count; i++) {
       // Across from the sun's side, off one edge and back on at the other.
       const run = (hash01(i, 131) + time * (0.012 + hash01(i, 132) * 0.01)) % 1;

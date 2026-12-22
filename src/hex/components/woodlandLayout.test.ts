@@ -10,6 +10,7 @@ import {
   OPENING_LOW,
   PATH,
   SIGHT,
+  SPREAD,
   TREE_CLEAR,
   WALL,
   bannerHides,
@@ -87,6 +88,13 @@ describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('woodland on %s', (_n
     for (const s of seen) expect(s.top).toBeLessThanOrEqual(OPENING_LOW + 0.001);
     // Nor does the east wall reach into it.
     expect(openingView(b, b.maxX + WALL.side, b.maxZ + 1.5)).toBe(false);
+  });
+
+  it('hangs no leaf over a hex', () => {
+    for (const s of planted(1)) {
+      const d = rimDistance(centres, s.x, s.z);
+      if (d < 2) expect(s.scale * (SPREAD[s.kind] ?? 0)).toBeLessThanOrEqual(d + 0.001);
+    }
   });
 
   it('leaves the crowd its bank and the path its paving', () => {
