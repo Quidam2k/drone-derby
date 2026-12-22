@@ -6,7 +6,9 @@
 import * as THREE from 'three';
 import { SEAT_COLORS } from '../../components/board3d/robots';
 import type { RacerId } from '../engine';
-import { loadRacerModels, tintScarf } from './racerModels';
+import { detectQuality } from '../../components/board3d/quality';
+import type { CritterLife } from './critterLife';
+import { loadRacerModels, makeCritter } from './racerModels';
 import {
   LEAF,
   PETAL_HUES,
@@ -105,28 +107,28 @@ export async function createPodium(
     else add(tuftGeometry(), x, y, z, 1.3, '#6b9440');
   }
 
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const bodies = shown.map((r, i) => {
     const place = PLACES[i];
     if (place.h) add(stumpGeometry(place.r, place.h), place.x, 0, place.z);
     const body = new THREE.Group();
     const model = models.get(r.species);
+    let life: CritterLife | null = null;
     if (model) {
-      const animal = model.clone(true);
-      animal.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.material = keep((mesh.material as THREE.Material).clone());
-        mesh.castShadow = true;
+      const { object, critter } = makeCritter(model, { seat: r.seat, fur: detectQuality() === 'high', camera });
+      object.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) keep((o as THREE.Mesh).material as THREE.Material);
       });
-      tintScarf(animal, r.seat);
-      body.add(animal);
+      keep(critter);
+      life = critter.life;
+      body.add(object);
     }
-    body.scale.setScalar(i === 0 ? 1.5 : 1.2);
+    body.scale.setScalar(i === 0 ? 1.32 : 1.05);
     body.position.set(place.x, place.h, place.z);
     // Turned to the camera, each a little toward the winner.
     body.rotation.y = Math.PI + (i === 0 ? -0.35 : place.x * 0.22);
     scene.add(body);
-    return { body, y: place.h };
+    return { body, life, next: 0.3 + i * 0.4 };
   });
 
   // The winner's own colour, as a rosette on the stump.
@@ -140,7 +142,6 @@ export async function createPodium(
   for (let i = 0; i < PETALS; i++) petals.setColorAt(i, color.set(PETAL_HUES[i % PETAL_HUES.length]));
   scene.add(petals);
 
-  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const m = new THREE.Matrix4();
   const at = new THREE.Vector3();
   const quat = new THREE.Quaternion();
@@ -149,13 +150,16 @@ export async function createPodium(
 
   const still = () => motion?.matches ?? false;
 
-  function draw(t: number): void {
-    bodies.forEach(({ body, y }, i) => {
-      // The winner bounds; the others clap along with small hops.
-      const beat = i === 0 ? 0.62 : 0.8 + i * 0.07;
-      const hop = still() ? 0 : Math.abs(Math.sin((t / beat) * Math.PI)) * (i === 0 ? 0.34 : 0.07);
-      body.position.y = y + hop;
-      if (i === 0 && !still()) body.rotation.y = Math.PI - 0.35 + Math.sin(t * 0.9) * 0.5;
+  function draw(t: number, dt = 0): void {
+    bodies.forEach((b, i) => {
+      if (!b.life) return;
+      b.life.setStill(still());
+      // The winner takes bow after bow; the others clap along now and then.
+      if (!still() && (b.next -= dt) <= 0) {
+        b.life.react(i === 0 || i % 2 ? 'cheer' : 'claim', i === 0 ? 5 : 1.6);
+        b.next = i === 0 ? 6.5 : 4 + i * 0.7;
+      }
+      b.life.step(still() ? 0 : dt);
     });
     for (let i = 0; i < PETALS; i++) {
       const fall = (hash01(i, 11) * 3.4 + t * (0.32 + hash01(i, 12) * 0.25)) % 3.4;
@@ -189,9 +193,10 @@ export async function createPodium(
   observer.observe(canvas);
   resize();
   function frame(now: number): void {
-    clock += last ? Math.min(0.05, (now - last) / 1000) : 0;
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+    clock += dt;
     last = now;
-    draw(clock);
+    draw(clock, dt);
     // A still podium draws this once and stops.
     raf = still() ? 0 : requestAnimationFrame(frame);
   }

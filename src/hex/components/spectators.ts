@@ -1,20 +1,21 @@
 // The crowd: whichever animals are not racing stand on the bank and watch, along
 // the far side, or down both sides on a TV, whose picture is wide and not tall.
-// They hop when a flag is claimed and go wild for a win. Each is one baked
-// geometry, so a full bank costs one draw call per animal.
+// They are the racers' own animals in their low-poly coats, so they breathe,
+// blink and look about, hop when a flag is claimed and go wild for a win.
 
 import * as THREE from 'three';
 import { parseKey } from '../engine';
 import type { HexBoardDef } from '../engine';
 import { boardBounds, hexToWorld, type BoardBounds } from './hexLayout';
-import { bakeModel, stumpGeometry } from './woodlandGeometry';
+import { makeCritter } from './racerModels';
+import { stumpGeometry } from './woodlandGeometry';
 import { groundHeight, hash01, rimDistance } from './woodlandLayout';
 
 export interface Spectators {
   group: THREE.Group;
   /** Hop for this long. */
   cheer(seconds: number): void;
-  /** True while anyone is still in the air. */
+  /** True while anyone is still cheering; just watching does not count. 0 holds them still. */
   step(dt: number): boolean;
   dispose(): void;
 }
@@ -22,7 +23,8 @@ export interface Spectators {
 /** How far back from the rim they stand: clear of the ditch, in front of the trees. */
 const BACK = 1.75;
 const STUMP_H = 0.16;
-const HOP = 0.32;
+/** Undyed wool: the bright scarves belong to the racers. */
+const SCARVES = ['#b9a88a', '#8f8a6a', '#a98f7a', '#8b8f86'];
 
 /** Where the i-th of `n` watchers stands, and which way it looks (radians, 0 = north). */
 function standAt(i: number, n: number, b: BoardBounds, flanks: boolean): { x: number; z: number; yaw: number } {
@@ -45,44 +47,50 @@ export function buildSpectators(models: THREE.Object3D[], board: HexBoardDef, fl
   const centres = Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)));
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   const stump = stumpGeometry(0.27, STUMP_H);
-  const geoms: THREE.BufferGeometry[] = [stump];
   const crowd = models.map((model, i) => {
     const { x, z, yaw } = standAt(i, models.length, b, flanks);
     const y = groundHeight(rimDistance(centres, x, z), x, z) - 0.03;
-    const geom = bakeModel(model);
-    geoms.push(geom);
-    const animal = new THREE.Mesh(geom, mat);
+    // Seats past the racers' own, so nobody in the crowd moves in step with one.
+    const { object, critter } = makeCritter(model, { seat: 20 + i, lite: true, scarf: SCARVES[i % SCARVES.length] });
     const seat = new THREE.Mesh(stump, mat);
     seat.position.set(x, y, z);
     seat.receiveShadow = true;
-    animal.position.set(x, y + STUMP_H, z);
-    animal.scale.setScalar(1.1);
-    animal.rotation.y = yaw + (hash01(i, 202) - 0.5) * 0.3;
-    animal.castShadow = true;
-    group.add(seat, animal);
-    return { animal, y: y + STUMP_H, beat: 0.36 + hash01(i, 203) * 0.16, lag: hash01(i, 204) * 0.3 };
+    object.position.set(x, y + STUMP_H, z);
+    object.rotation.y = yaw + (hash01(i, 202) - 0.5) * 0.3;
+    // Too far off for contact shade to show.
+    object.userData.noAO = true;
+    group.add(seat, object);
+    return { object, critter, wait: 0, seconds: 0 };
   });
-  let left = 0;
-  let t = 0;
   return {
     group,
     cheer(seconds) {
-      t = 0;
-      left = seconds;
+      crowd.forEach((c, i) => {
+        c.wait = 0.05 + hash01(i, 204) * 0.35;
+        c.seconds = seconds;
+      });
     },
     step(dt) {
-      if (left <= 0) return false;
-      left -= dt;
-      t += dt;
-      for (const s of crowd) {
-        const hop = left > 0 && t > s.lag ? Math.abs(Math.sin(((t - s.lag) / s.beat) * Math.PI)) : 0;
-        s.animal.position.y = s.y + hop * HOP;
+      let busy = false;
+      for (const c of crowd) {
+        if (c.wait > 0 && dt > 0) {
+          c.wait -= dt;
+          if (c.wait <= 0) c.critter.life.react('cheer', c.seconds);
+          busy = true;
+        }
+        busy = c.critter.life.step(dt) || busy;
       }
-      return left > 0;
+      return busy;
     },
     dispose() {
-      for (const g of geoms) g.dispose();
+      stump.dispose();
       mat.dispose();
+      for (const c of crowd) {
+        c.critter.dispose();
+        c.object.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) ((o as THREE.Mesh).material as THREE.Material).dispose();
+        });
+      }
     },
   };
 }

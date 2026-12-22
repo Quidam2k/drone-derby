@@ -20,8 +20,10 @@ hard little parts fixed to the same bones.
 
 What the game relies on:
   * faces +Y here, which is three.js -Z; 1.0 = one hex, before RACER_SCALE.
-  * two materials: `coat` (everything, vertex-coloured; the texture coordinate
-    carries fur length and finish) and `scarf` (white, tinted to the seat).
+  * materials: `coat` (everything, vertex-coloured; the texture coordinate
+    carries fur length and finish), `lite` (the same animal in a third of the
+    triangles: the phone's coat, and what the TV's fur shells grow from) and
+    `scarf` (white, tinted to the seat).
   * bones `anim_*` with no rest rotation, so critterLife.ts can speak plainly
     about them; `anim_tripod_a` / `_b` carry the gait extras RobotRig reads.
 
@@ -72,6 +74,15 @@ class Critter:
 
     def bone(self, name, parent, at, **extras):
         self.bones[name] = (parent, tuple(float(x) for x in at), extras)
+
+    def anim_group(self, name, pivot, gait):
+        """One of RobotRig's two leg groups. It holds no legs: critterLife.ts moves those one by
+        one. The rig reads its numbers to keep the lantern light clear of a striding paw."""
+        extras = {}
+        extras['gait_stride'] = gait['stride']
+        extras['gait_lift'] = gait['lift']
+        extras['gait_hop'] = 0.0  # the leap is critterLife's (`hop` on the racer itself)
+        self.bone(name, 'root', pivot, **extras)
 
     # ........................................................ trunk and legs
 
@@ -230,17 +241,19 @@ class Critter:
         rad = r0 + (r1 - r0) * np.linspace(0, 1, n) ** 0.7
 
         def make(c, m):
-            V, N, F = sc.tube(C, rad, 6)
+            pick = np.arange(0, n, 3 if c.lite else 1)
+            sides = 3 if c.lite else 5
+            V, N, F = sc.tube(C[pick], rad[pick], sides)
             names = list(c.bones)
             W = np.zeros((len(V), len(names)))
-            for i in range(n):
+            for j, i in enumerate(pick):
                 t = i / (n - 1) * bones
                 lo = min(int(t), bones - 1)
                 f = float(step(0.5, 1, t - lo)) if lo + 1 < bones else 0
-                W[i * 6:i * 6 + 6, names.index('tail%d' % (lo + 1))] = 1 - f
+                W[j * sides:(j + 1) * sides, names.index('tail%d' % (lo + 1))] = 1 - f
                 if f:
-                    W[i * 6:i * 6 + 6, names.index('tail%d' % (lo + 2))] = f
-            m.add(V, N, F, mix(c.pal[col], c.pal[col] * 0.6, np.repeat(np.linspace(0, 1, n), 6)), W)
+                    W[j * sides:(j + 1) * sides, names.index('tail%d' % (lo + 2))] = f
+            m.add(V, N, F, mix(c.pal[col], c.pal[col] * 0.6, np.repeat(pick / (n - 1), sides)), W)
         self.hard.append(make)
 
     # ............................................................ hard parts
@@ -273,18 +286,20 @@ class Critter:
                 col = mix(self.pal['eye'], lin('#050303'), step(0.80, 0.90, look))
                 col = mix(col, self.pal['eye'] * 2.2, step(0.1, -0.6, lift) * step(0.55, 0.8, look) * step(0.95, 0.8, look))
                 return mix(col, lin('#120b08'), step(0.62, 0.5, look))
-            self.ball(m, c, r, iris, 'head', sub=2, kind=Mesh.GLOSS, keep=(d, -0.25))
+            self.ball(m, c, r, iris, 'head', sub=1 if self.lite else 2, kind=Mesh.GLOSS, keep=(d, -0.1))
             # The catch-light sits up and toward the sun side on both eyes.
-            for off, size in ((up * 0.42 - vec(1, 0, 0) * 0.3 + side * 0, 0.2), (up * -0.35 + vec(1, 0, 0) * 0.28, 0.09)):
+            for off, size in ((up * 0.42 - vec(1, 0, 0) * 0.3 + side * 0, 0.2), (up * -0.35 + vec(1, 0, 0) * 0.28, 0.09))[:1 if self.lite else 2]:
                 p = unit(d + off)
-                self.ball(m, c + p * r * 0.93, (r * size,) * 3, lin('#fffaf0'), 'head', sub=1, kind=Mesh.GLOW, keep=(p, -0.1))
+                self.ball(m, c + p * r * 0.93, (r * size,) * 3, lin('#8a877f'), 'head', sub=0, kind=Mesh.GLOW, keep=(p, 0.0))
             self.lid(m, n, c, d, up, side, r)
         a, b = self.snout
         ax = unit(b - a)
         nr = vec(*sp['nose'])
         tip = b + ax * sp['muzzle'][2] * 0.86 + vec(0, 0, sp['muzzle'][2] * 0.42)
         self.nosetip = tip
-        self.ball(m, tip, nr, self.pal['nose'], 'head', sub=2 if nr[0] > 0.017 else 1, kind=Mesh.GLOSS)
+        self.ball(m, tip, nr, self.pal['nose'], 'head', sub=0 if self.lite else 1, kind=Mesh.GLOSS)
+        if self.lite:
+            return
         # The mouth: a dark line from the nose, curling up either side.
         mr = sp['muzzle'][2]
         for _, sx in SIDES:
@@ -293,7 +308,7 @@ class Critter:
                                  tip[2] - nr[2] - mr * (0.62 * np.sin(np.clip(t * 2.2, 0, math.pi * 0.62))) + 0.004])
             org = np.tile(b, (7, 1)) + np.column_stack([np.zeros(7), -0.04 * t, np.zeros(7)])
             P = self.s.cast(org, Q - org, 0.12)
-            V, N, F = sc.tube(P, np.linspace(0.0036, 0.0016, 7), 4)
+            V, N, F = sc.tube(P[::2], np.linspace(0.0036, 0.0016, 4), 3)
             m.add(V, N, F, lin('#1b100c'), self.one('head'))
             # Whiskers.
             for i, (y, z) in enumerate(((0.35, 0.25), (0.15, 0.0), (0.3, -0.3))):
@@ -301,12 +316,12 @@ class Critter:
                 L = sp.get('whisk', 0.085)
                 p1 = p0 + unit(vec(sx, 0.25 - i * 0.28, 0.15 + z * 0.8)) * L
                 bow = vec(0, -0.012, -0.012)
-                V, N, F = sc.tube([p0, (p0 + p1) / 2 - bow * 0.6, p1 + bow], [0.0016, 0.0012, 0.0004], 3)
+                V, N, F = sc.tube([p0, p1 + bow], [0.0016, 0.0004], 3)
                 m.add(V, N, F, self.pal.get('whisker', CREAM), self.one('head'))
 
     def lid(self, m, n, c, d, up, side, r):
         """Half an eyeball of eyelid, hinged on the eye's own centre and parked open under the brow."""
-        nu, nv = 6, 7
+        nu, nv = (3, 4) if self.lite else (5, 6)
         rest = math.radians(self.sp.get('lids', 38))
         th = np.linspace(rest, rest + math.radians(118), nu)
         ph = np.linspace(-1.35, 1.35, nv)
@@ -328,14 +343,16 @@ class Critter:
         W = self.one('lantern')
         k = self.sp.get('lamp', 1.0)
 
-        def ringstack(rows, col, kind=0.0, sides=8):
+        def ringstack(rows, col, kind=0.0, sides=5 if self.lite else 7):
             a = np.arange(sides) / sides * 2 * math.pi
             V = np.concatenate([np.column_stack([np.cos(a) * r, np.sin(a) * r, np.full(sides, z)]) for r, z in rows]) * k
             F = sc.grid_faces(len(rows), sides, wrap_v=True)
             m.add(at + V, sc.smooth_normals(V, F) * (-1 if sc._inward(V, V - V.mean(0), F) else 1), F, col, W, kind=kind)
-        ringstack([(0.002, -0.004), (0.010, -0.010), (0.024, -0.022), (0.026, -0.027), (0.018, -0.028)], BRASS, Mesh.GLOSS)
-        ringstack([(0.017, -0.027), (0.0225, -0.036), (0.0225, -0.052), (0.017, -0.060)], GLASS, Mesh.GLOW)
-        ringstack([(0.018, -0.058), (0.026, -0.060), (0.025, -0.070), (0.002, -0.072)], BRASS, Mesh.GLOSS)
+        ringstack([(0.002, -0.002), (0.028, -0.026)], BRASS, Mesh.GLOSS)
+        ringstack([(0.019, -0.026), (0.024, -0.042), (0.019, -0.060)] if not self.lite else [(0.022, -0.026), (0.022, -0.060)], GLASS, Mesh.GLOW)
+        ringstack([(0.027, -0.060), (0.002, -0.074)], BRASS, Mesh.GLOSS)
+        if self.lite:
+            return
         for i in range(4):
             a = (i + 0.5) * math.pi / 2
             x, y = math.cos(a) * 0.024 * k, math.sin(a) * 0.024 * k
@@ -345,7 +362,7 @@ class Critter:
     def quills(self, m):
         """Real spines: cream with a dark band and tip, lying back over the dome."""
         q = self.sp['quills']
-        n = q['n']
+        n = q['n'][self.lite]
         i = np.arange(n) + 0.5
         # A Fibonacci sphere of directions from the middle of the dome.
         z = 1 - 2 * i / n
@@ -361,12 +378,13 @@ class Critter:
         for p, nn, w, j in zip(P, N, W, idx):
             comb = unit(nn * 0.9 + vec(0, -0.75, 0.12) + (hash1(j, np.arange(3)) - 0.5) * 0.45)
             L = q['len'] * (0.8 + 0.4 * float(hash1(j, 7.0)))
-            r = q['r']
+            r = q['r'] * (1.7 if self.lite else 1.0)
             side = unit(np.cross(comb, (0.3, 0.2, 1)))
             up = np.cross(comb, side)
             V, NN, C = [], [], []
             tone = 0.8 + 0.4 * float(hash1(j, 3.0))
-            for u, rr, col in ((-0.08, 1.0, '#2a1a10'), (0.50, 0.92, '#6b4a2f'), (0.76, 0.60, '#b98d5c')):
+            rings = ((-0.08, 1.0, '#2a1a10'), (0.62, 0.86, '#7d583a'))[self.lite:]
+            for u, rr, col in rings:
                 for s in range(3):
                     t = s * 2 * math.pi / 3 + j
                     nrm = side * math.cos(t) + up * math.sin(t)
@@ -377,11 +395,12 @@ class Critter:
             NN.append(comb)
             C.append(lin('#fff0cf'))
             F = []
-            for ring in (0, 3):
+            for ring in range(0, 3 * len(rings) - 3, 3):
                 for s in range(3):
                     a0, b0 = ring + s, ring + (s + 1) % 3
                     F += [(a0, b0, b0 + 3), (a0, b0 + 3, a0 + 3)]
-            F += [(6 + s, 6 + (s + 1) % 3, 9) for s in range(3)]
+            top = 3 * len(rings)
+            F += [(top - 3 + s, top - 3 + (s + 1) % 3, top) for s in range(3)]
             m.add(np.array(V), np.array(NN), np.array(F), np.array(C), w)
 
     def quill_mask(self, P):
@@ -406,7 +425,7 @@ class Critter:
         back = unit(np.cross(ax, right))  # toward the nape
         if back[1] > 0:
             back = -back
-        n, k = 28, 10
+        n, k = 20, 8
         a = np.arange(n) / n * 2 * math.pi
         D = np.cos(a)[:, None] * back + np.sin(a)[:, None] * right
         skin = s.leave(np.tile(c, (n, 1)), D)
@@ -438,7 +457,7 @@ class Critter:
         self.ball(m, kp, (0.036, 0.026, 0.030), lambda q: (0.8 + 0.2 * q[:, 2:3]) * np.ones(3), 'chest', sub=1)
         # The ends: ribbons laid over the back, wider and freer as they go.
         L = sp.get('ends', 0.19)
-        k, up = 12, sp.get('lay', 0.020)
+        k, up = 9, sp.get('lay', 0.020)
         for e, (dx, reach) in enumerate(((-0.060, 1.0), (0.052, 0.80))):
             t = np.linspace(0, 1, k)
             x = kp[0] + dx * t ** 0.8 * 1.3
@@ -451,18 +470,18 @@ class Critter:
             w = (0.019 + 0.024 * t ** 0.7) * sp.get('endw', 1.0)
             V, C = [], []
             for i in range(k):
-                for side in (-1, -0.33, 0.33, 1):
+                for side in (-1, 0, 1):
                     V.append((x[i] + side * w[i], y[i] + 0.004 * abs(side), z[i] - 0.006 * side ** 2 + 0.006 * math.sin(side * 4 + t[i] * 6)))
-                    band = 0.34 if i in (7, 9) else 1.0
-                    C.append((0.84 + 0.16 * math.cos(side * 5)) * band * (0.65 + 0.35 * t[i] / 0.3 if t[i] < 0.3 else 1))
+                    band = 0.34 if i in (5, 7) else 1.0
+                    C.append((0.86 + 0.14 * math.cos(side * 3)) * band * (0.65 + 0.35 * t[i] / 0.3 if t[i] < 0.3 else 1))
             V, C = np.array(V), np.array(C)
-            F = sc.grid_faces(k, 4)
+            F = sc.grid_faces(k, 3)
             N = sc.smooth_normals(V, F)
             if N[:, 2].mean() < 0:
                 N, F = -N, F[:, ::-1]
             W = np.zeros((len(V), len(names)))
-            f1 = np.repeat(step(0.0, 0.35, t), 4)
-            f2 = np.repeat(step(0.35, 0.85, t), 4)
+            f1 = np.repeat(step(0.0, 0.35, t), 3)
+            f2 = np.repeat(step(0.35, 0.85, t), 3)
             W[:, names.index('chest')] = 1 - f1
             W[:, names.index('scarf1')] = f1 * (1 - f2)
             W[:, names.index('scarf2')] = f2
@@ -470,16 +489,16 @@ class Critter:
             # Two faces and a hem, so it is cloth and not paper.
             m.add(V + N * thickness, N, F, C[:, None] * np.ones(3), W)
             m.add(V - N * thickness, -N, F[:, ::-1], C[:, None] * 0.6 * np.ones(3), W)
-            rim = [i * 4 for i in range(k)] + [(k - 1) * 4 + j for j in (1, 2, 3)] + [i * 4 + 3 for i in range(k - 2, -1, -1)]
+            rim = [i * 3 for i in range(k)] + [(k - 1) * 3 + j for j in (1, 2)] + [i * 3 + 2 for i in range(k - 2, -1, -1)]
             hem = np.concatenate([V[rim] + N[rim] * thickness, V[rim] - N[rim] * thickness])
             q = len(rim)
             HF = np.array([f for i in range(q - 1) for f in ((i, i + 1, i + 1 + q), (i, i + 1 + q, i + q))])
-            HN = np.concatenate([unit(V[rim] - V.reshape(k, 4, 3)[:, 1:3].mean((0, 1)))] * 2)
+            HN = np.concatenate([unit(V[rim] - V.reshape(k, 3, 3)[:, 1].mean(0))] * 2)
             m.add(hem, HN, HF, np.concatenate([C[rim]] * 2)[:, None] * 0.8 * np.ones(3), np.concatenate([W[rim]] * 2))
             # A cream fringe, whatever the seat.
-            for side in (-0.85, -0.42, 0.0, 0.42, 0.85):
+            for side in (-0.8, -0.27, 0.27, 0.8):
                 p = np.array([x[-1] + side * w[-1], y[-1] + 0.002, z[-1]])
-                T, TN, TF = sc.tube([p, p + vec(side * 0.004, -0.018, 0.002), p + vec(side * 0.008, -0.034, -0.006)], [0.0056, 0.0066, 0.0030], 4)
+                T, TN, TF = sc.tube([p, p + vec(side * 0.008, -0.036, -0.004)], [0.0085, 0.0050], 3)
                 coat.add(T, TN, TF, CREAM, self.one('scarf2'))
         return m
 
@@ -491,7 +510,7 @@ class Critter:
         s = self.s
         names = list(self.bones)
         y0, y1, deg = b
-        nu, nv = 8, 11
+        nu, nv = 5, 9
         ys = np.linspace(y0, y1, nu)
         an = np.radians(np.linspace(-deg, deg, nv))
         hy, hz, cy, cz = self.span
@@ -515,8 +534,8 @@ class Critter:
         quilt = 0.88 + 0.12 * np.cos(S * 9.4) * np.cos(U * 6.3)
         m.add(V, N, F, quilt[:, None] * np.ones(3), W)
         rim = [j for j in range(nv)] + [i * nv + nv - 1 for i in range(1, nu)] + [(nu - 1) * nv + j for j in range(nv - 2, -1, -1)] + [i * nv for i in range(nu - 2, 0, -1)]
-        T, TN, TF = sc.tube(V[rim] - N[rim] * 0.002, [0.0095] * len(rim), 4, closed=True)
-        coat.add(T, TN, TF, CREAM, np.repeat(W[rim], 4, 0))
+        T, TN, TF = sc.tube(V[rim] - N[rim] * 0.002, [0.0105] * len(rim), 3, closed=True)
+        coat.add(T, TN, TF, CREAM, np.repeat(W[rim], 3, 0))
 
     # ............................................................... finish
 
@@ -536,17 +555,19 @@ class Critter:
             col = mix(col, lin('#1d120d'), step(r * 1.42, r * 1.16, np.linalg.norm(P - c, axis=1)))
         return col
 
-    def coat(self):
+    def coat(self, lite=False):
+        """The skin and what is fixed to it. `lite` is the phone's, and what the fur shells grow from."""
         s, sp = self.s, self.sp
+        faces = sp.get('faces', (2150, 900))[lite]
         lo, hi = sp['box']
 
         def detail(P):
             y = step(self.hc[1] - 0.12, self.hc[1] - 0.02, P[:, 1]) * step(self.hc[2] - 0.17, self.hc[2] - 0.1, P[:, 2])
             face = step(self.hc[1] + 0.0, self.hc[1] + 0.04, P[:, 1]) * y
-            paw = step(0.055, 0.035, P[:, 2]) * 0.55
+            paw = step(0.055, 0.035, P[:, 2]) * 0.6
             ear = self.s.owned(P, ('ear', 'tuft')) * 0.75
-            return np.clip(0.2 + 0.2 * y + np.maximum(np.maximum(0.6 * face, paw), ear), 0, 1)
-        V, N, F = s.mesh(lo, hi, CELL, sp.get('faces', 4100), detail)
+            return np.clip(0.2 * y + np.maximum(np.maximum(0.6 * face, paw), ear), 0, 1)
+        V, N, F = s.mesh(lo, hi, CELL, faces, detail)
         col = self.skin_col(V, N)
         # Soft mottling, so no patch of coat is one flat colour.
         q = V * 26
@@ -568,6 +589,7 @@ class Critter:
             fur = fur * (1 - self.quill_mask(V))
         m = Mesh()
         m.add(V, N, F, np.clip(col, 0, 1), s.weights(V, list(self.bones)), fur=np.clip(fur, 0, sc.FUR_MAX))
+        self.lite = lite
         self.face(m)
         self.lantern(m)
         for h in self.hard:
@@ -588,15 +610,14 @@ class Critter:
         self.bone('scarf2', 'scarf1', kp + vec(0, -0.11, -0.01))
         lamp = self.s.cast(self.nape + vec(0, 0.0, -0.02), vec(*sp.get('lampat', (1, 0.42, -0.12))), 0.4)
         self.bone('lantern', 'chest', lamp + unit(vec(1, 0.3, 0)) * 0.034 + vec(0, 0, 0.012))
-        coat = self.coat()
+        coat, lite = self.coat(), self.coat(lite=True)
         cloth = self.scarf(coat)
         self.blanket(cloth, coat)
         k = sp['scale']
-        for m in (coat.pack(), cloth.pack()):
-            m.V = m.V * k
-        coat.fur = coat.fur * k
+        for m in (coat.pack(), lite.pack(), cloth.pack()):
+            m.V, m.fur = m.V * k, m.fur * k
         self.bones = {n: (p, tuple(x * k for x in at), ex) for n, (p, at, ex) in self.bones.items()}
-        return coat, cloth
+        return coat, lite, cloth
 
 
 # ------------------------------------------------------------------ export
@@ -604,19 +625,20 @@ class Critter:
 
 def build(name):
     c = Critter(SPECIES[name]())
-    coat, cloth = c.assemble()
-    print('HH_MESH %s coat %d tris %d verts, scarf %d tris, %d bones' % (name, len(coat.F), len(coat.V), len(cloth.F), len(c.bones)))
-    return c, coat, cloth
+    coat, lite, cloth = c.assemble()
+    head = (coat.V[coat.F][:, :, 1].mean(1) > (c.hc[1] - 0.09) * c.sp['scale']).mean()
+    print('HH_MESH %s coat %d tris %d verts, lite %d tris, scarf %d tris, %d bones, %d%% in front' % (name, len(coat.F), len(coat.V), len(lite.F), len(cloth.F), len(c.bones), head * 100))
+    return c, coat, lite, cloth
 
 
 def export_glb(name, path):
-    c, coat, cloth = build(name)
+    c, coat, lite, cloth = build(name)
     g = GAITS[c.sp['gait']]
     hip = (0, 0, c.mid[2] * c.sp['scale'])
-    for t in ('tripod_a', 'tripod_b'):
-        c.bones[t] = ('root', hip, {'gait_stride': g['stride'], 'gait_lift': g['lift']})
+    c.anim_group('tripod_a', hip, g)
+    c.anim_group('tripod_b', hip, g)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    sc.write_glb(path, c.bones, [('coat', coat), ('scarf', cloth)], dict(g['life'], gait=c.sp['gait']))
+    sc.write_glb(path, c.bones, [('coat', coat), ('lite', lite), ('scarf', cloth)], dict(g['life'], gait=c.sp['gait']), export_extras=True)
     print('HH_WROTE %s %d KB' % (path, os.path.getsize(path) // 1024))
 
 
@@ -822,7 +844,7 @@ def shoot(centre, radius, az, el, path, res, samples, lens=70, tight=0.85):
 
 
 def portrait(name, path):
-    c, coat, cloth = build(name)
+    c, coat, _, cloth = build(name)
     pose = dict(PORTRAIT_POSE, **c.sp.get('pose', {}))
     parts = [(m, *posed(m, c, pose)) for m in (coat, cloth)]
     lo, hi = stage(parts, PORTRAIT_SCARF, 60000)
@@ -835,7 +857,9 @@ PORTRAIT_POSE = {'head': (4, 7, -20), 'leg_fr': (32, 0, 0), 'shin_fr': (-62, 0, 
 
 
 def sheet(name, out):
-    c, coat, cloth = build(name)
+    c, coat, lite, cloth = build(name)
+    if flag('--lite'):
+        coat = lite
     parts = [(m, m.V, m.N) for m in (coat, cloth)]
     lo, hi = stage(parts, arg('--scarf', '#3a86ff'), 45000)
     centre, radius = (lo + hi) / 2, float(np.linalg.norm(hi - lo)) / 2

@@ -1,26 +1,29 @@
-// The racers' 3D models, shared by the board and the winners' podium.
+// The racers' 3D models, shared by the board, the crowd and the winners' podium,
+// and the rig that puts one on the board: RobotRig still owns where a racer is
+// and which way it faces; ./critterLife makes it an animal.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { mergeByMaterial, SEAT_COLORS } from '../../components/board3d/robots';
+import { RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import type { RacerId } from '../engine';
+import { CritterLife } from './critterLife';
 import { racerModelUrl } from './hexBoardShared';
+import { coatUniforms, dressCoat, growFur, type CoatUniforms } from './racerFur';
 
-/** critters.py models at portrait proportions; the board wants them bigger. */
-const RACER_SCALE = 1.45;
+/** critters.py models in its own units; the board wants them filling their hex. */
+const RACER_SCALE = 1.8;
 
-/** The named racers' models. One that fails to load is absent, and the caller falls back. */
-export async function loadRacerModels(ids: readonly RacerId[]): Promise<Map<RacerId, THREE.Group>> {
+/**
+ * The named racers' models. One that fails to load is absent, and the caller falls back.
+ * `lite` draws them in a third of the triangles: a phone's racers.
+ */
+export async function loadRacerModels(ids: readonly RacerId[], lite = false): Promise<Map<RacerId, THREE.Group>> {
   const loader = new GLTFLoader();
   const loaded = await Promise.all(
     ids.map((id) =>
       loader
         .loadAsync(racerModelUrl(id))
-        .then((gltf) => {
-          const body = mergeByMaterial(gltf.scene);
-          body.scale.setScalar(RACER_SCALE);
-          return [id, body] as const;
-        })
+        .then((gltf) => [id, racerTemplate(gltf.scene, lite)] as const)
         .catch((err) => {
           console.warn(`[hex3d] racer ${id} failed to load`, err);
           return null;
@@ -31,12 +34,217 @@ export async function loadRacerModels(ids: readonly RacerId[]): Promise<Map<Race
   return new Map(loaded.filter((x) => x !== null));
 }
 
-/** Tint a racer's scarf (Blender material `scarf`) to its seat colour. */
-export function tintScarf(racer: THREE.Object3D, seat: number): void {
-  racer.traverse((o) => {
+/** Each full coat's low-poly twin: the crowd wears it, and fur shells grow from it. */
+const liteOf = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+
+/** A loaded .glb, sized for the board and ready to be cloned: one coat, one scarf, and the bones. */
+export function racerTemplate(scene: THREE.Object3D, lite = false): THREE.Group {
+  const racer = scene.getObjectByName('racer') ?? scene;
+  const body = new THREE.Group();
+  body.add(racer);
+  // The run (critters.py GAITS), for ./critterLife.
+  body.userData = { ...racer.userData };
+  body.scale.setScalar(RACER_SCALE);
+  const coat = skins(body).find((m) => (m.material as THREE.Material).name === 'coat');
+  const thin = skins(body).find((m) => (m.material as THREE.Material).name === 'lite');
+  if (coat && thin) {
+    if (lite) {
+      coat.geometry.dispose();
+      coat.geometry = thin.geometry;
+    }
+    liteOf.set(coat.geometry, thin.geometry);
+    thin.removeFromParent();
+  }
+  body.traverse((o) => {
+    // Bones move the vertices well outside the box three measured once.
+    o.frustumCulled = false;
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const m = mesh.material as THREE.MeshStandardMaterial;
-    if (m.name === 'scarf') m.color.set(SEAT_COLORS[seat % SEAT_COLORS.length]);
+    mesh.receiveShadow = true;
+    // The scarf lies on the coat, whose shadow is shadow enough.
+    const cloth = (mesh.material as THREE.Material).name === 'scarf';
+    mesh.castShadow = !cloth;
+    mesh.userData.noAO = cloth;
   });
+  body.updateMatrixWorld(true);
+  return body;
+}
+
+const skins = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
+  const found: THREE.SkinnedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) found.push(o as THREE.SkinnedMesh);
+  });
+  return found;
+};
+
+/** Give a cloned racer its own bones: Object3D.clone() leaves it tied to the template's. */
+function ownSkeleton(body: THREE.Object3D): THREE.Skeleton | null {
+  let skeleton: THREE.Skeleton | null = null;
+  for (const mesh of skins(body)) {
+    skeleton ??= new THREE.Skeleton(
+      mesh.skeleton.bones.map((b) => body.getObjectByName(b.name) as THREE.Bone),
+      mesh.skeleton.boneInverses,
+    );
+    mesh.bind(skeleton, mesh.bindMatrix);
+  }
+  return skeleton;
+}
+
+export interface DressOptions {
+  seat: number;
+  /** Real fur over the coat: the high tier only. */
+  fur?: boolean;
+  /** Wear the low-poly coat: the crowd, and preview ghosts. */
+  lite?: boolean;
+  /** A scarf that is not the seat's colour: those belong to the racers. */
+  scarf?: THREE.ColorRepresentation;
+  /** Who the racer glances back at. */
+  camera?: THREE.Object3D;
+}
+
+/** A cloned racer with its own bones, coat, scarf colour and mind. */
+export class Critter {
+  readonly life: CritterLife;
+  readonly uniforms: CoatUniforms = coatUniforms();
+  private readonly skeleton: THREE.Skeleton | null;
+  private fur: THREE.SkinnedMesh | null = null;
+
+  /** `body` is a clone of a template whose materials are already its own. */
+  constructor(body: THREE.Object3D, o: DressOptions) {
+    this.skeleton = ownSkeleton(body);
+    for (const mesh of skins(body)) {
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      if (material.name === 'scarf') {
+        material.color.set(o.scarf ?? SEAT_COLORS[o.seat % SEAT_COLORS.length]);
+        continue;
+      }
+      const thin = liteOf.get(mesh.geometry) ?? mesh.geometry;
+      dressCoat(mesh, this.uniforms);
+      if (o.fur) this.fur = growFur(mesh, thin, this.uniforms);
+      if (o.lite) mesh.geometry = thin;
+    }
+    this.life = new CritterLife(body, { seat: o.seat, coat: this.uniforms, camera: o.camera });
+  }
+
+  /** Shave it: one of the first things to go when the device cannot keep up. */
+  shave(): void {
+    if (this.fur) this.fur.visible = false;
+    this.uniforms.uFurred.value = 0;
+  }
+
+  /** The materials are the caller's (RobotRig disposes its own); the bones are ours. */
+  dispose(): void {
+    this.skeleton?.dispose();
+  }
+}
+
+/** A racer standing on its own (the crowd, the podium): move `object`, never the body inside it. */
+export function makeCritter(template: THREE.Object3D, o: DressOptions): { object: THREE.Group; critter: Critter } {
+  const object = new THREE.Group();
+  const body = template.clone(true);
+  object.add(body);
+  for (const mesh of skins(body)) mesh.material = (mesh.material as THREE.Material).clone();
+  return { object, critter: new Critter(body, o) };
+}
+
+let lanternTexture: THREE.Texture | null | undefined;
+/** Lantern light on the ground: warm at the lamp, soft all round, gone by the next hex. */
+function lanternLight(): THREE.Texture | null {
+  if (lanternTexture !== undefined) return lanternTexture;
+  const c = document.createElement('canvas');
+  const w = (c.width = 96);
+  const h = (c.height = 144);
+  const g = c.getContext('2d');
+  if (!g) return (lanternTexture = null);
+  const img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const along = 1 - (y + 0.5) / h; // 0 at the lamp, 1 at the far end
+      const half = 0.13 + 0.36 * along ** 0.8;
+      const side = Math.abs((x + 0.5) / w - 0.5) / half;
+      const across = Math.max(0, 1 - side * side) ** 1.6;
+      const fade = Math.min(1, along / 0.06) * (1 - along) ** 1.35;
+      const i = (y * w + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 176 + 46 * across * (1 - along);
+      img.data[i + 2] = 84 + 60 * across * (1 - along);
+      img.data[i + 3] = 255 * across * fade;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  lanternTexture = new THREE.CanvasTexture(c);
+  lanternTexture.colorSpace = THREE.SRGBColorSpace;
+  return lanternTexture;
+}
+
+/** A racer on the board. RobotRig carries it from hex to hex; the critter inside does the living. */
+export class RacerRig extends RobotRig {
+  readonly critter: Critter;
+
+  constructor(template: THREE.Group, o: DressOptions, ghost = false) {
+    super(template, o.seat, ghost);
+    const [body] = this.object.children;
+    this.critter = new Critter(body, { ...o, fur: o.fur && !ghost, lite: o.lite || ghost });
+    // RobotRig's beam is a robot's headlamp; this one is a lantern.
+    const beam = this.object.children.find((c) => c.renderOrder === 2) as THREE.Mesh | undefined;
+    const light = beam && lanternLight();
+    if (beam && light) (beam.material as THREE.MeshBasicMaterial).map = light;
+    if (beam) {
+      beam.userData.noAO = true;
+      this.life.follow(beam);
+    }
+  }
+
+  get life(): CritterLife {
+    return this.critter.life;
+  }
+
+  override step(dt: number): boolean {
+    const moving = super.step(dt);
+    return this.life.step(dt) || moving;
+  }
+
+  override hit(): void {
+    super.hit();
+    this.life.react('hit');
+  }
+
+  override setStill(still: boolean): void {
+    super.setStill(still);
+    this.life.setStill(still);
+  }
+
+  override setPoweredDown(down: boolean): void {
+    super.setPoweredDown(down);
+    this.life.setAsleep(down);
+  }
+
+  override recoilWorld(dir: { x: number; z: number }, still = false): void {
+    super.recoilWorld(dir, still);
+    if (!still) this.life.react('startle');
+  }
+
+  override fallWorld(cause: 'pit' | 'edge', dir: { x: number; z: number } | null, still = false): void {
+    super.fallWorld(cause, dir, still);
+    if (!still) this.life.react('fall');
+  }
+
+  /** Put down somewhere new: nothing left over from where it was. */
+  override snap(): void {
+    super.snap();
+    // Also called by RobotRig's own constructor path, before there is a critter.
+    this.critter?.life.reset();
+  }
+
+  override respawnAtWorld(x: number, z: number, yaw: number, still = false): void {
+    super.respawnAtWorld(x, z, yaw, still);
+    this.life.reset();
+    if (!still) this.life.react('land');
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.critter.dispose();
+  }
 }

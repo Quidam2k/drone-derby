@@ -275,7 +275,12 @@ class Sculpt:
         if float(np.einsum('ij,ij->', N, flat)) < 0:
             flat = -flat
         thin = step(0.6, 0.2, np.einsum('ij,ij->i', N, flat))
-        return V, unit(mix(N, flat, thin)), F
+        N = mix(N, flat, thin)
+        lost = np.linalg.norm(N, axis=1) < 0.3  # the two disagreed outright
+        N = unit(np.where(lost[:, None], flat, N))
+        N[np.linalg.norm(N, axis=1) < 0.5] = (0, 0, 1)  # the corner of a sliver
+        used, F = np.unique(F, return_inverse=True)
+        return V[used], N[used], F.reshape(-1, 3)
 
 
 # ------------------------------------------------------------------ meshing
@@ -347,6 +352,9 @@ def to_object(name, V, F):
     return ob
 
 
+KEEP = 0.0004  # how hard `detail` holds on, against the thinning's own error measure
+
+
 def decimate(V, F, faces, detail):
     if len(F) <= faces:
         return V, F
@@ -358,11 +366,13 @@ def decimate(V, F, faces, detail):
     m.use_collapse_triangulate = True
     if detail is not None:
         g = ob.vertex_groups.new(name='keep')
-        # A high weight is thinned MORE, so store the opposite of detail.
-        for level in np.unique(np.round(detail, 2)):
-            g.add(np.nonzero(np.round(detail, 2) == level)[0].tolist(), float(1 - level), 'REPLACE')
+        # 0.5 is thinned as usual; toward 1 an edge costs more to remove. (Below 0.5 it
+        # costs less than nothing, and whole limbs vanish.)
+        w = np.round(0.5 + 0.5 * np.clip(detail, 0, 1), 2)
+        for level in np.unique(w):
+            g.add(np.nonzero(w == level)[0].tolist(), float(level), 'REPLACE')
         m.vertex_group = 'keep'
-        m.vertex_group_factor = 6
+        m.vertex_group_factor = KEEP
     ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
     me = ev.to_mesh()
     me.calc_loop_triangles()
@@ -483,7 +493,7 @@ class Mesh:
 FUR_MAX = 0.1  # the fur length stored as 1.0; racerFur.ts multiplies it back
 
 
-def write_glb(path, bones, prims, extras):
+def write_glb(path, bones, prims, extras, export_extras):
     """One skinned mesh, one primitive per material, on a skeleton with no rest rotations.
 
     `bones`: name -> (parent name | None, position, extras).  Everything small is stored
@@ -513,6 +523,8 @@ def write_glb(path, bones, prims, extras):
 
     materials, primitives = [], []
     for name, m in prims:
+        # A zero normal is a NaN in the shader, and the bloom would spread it over the screen.
+        assert np.linalg.norm(m.N, axis=1).min() > 0.5, name
         W = m.W.copy()
         cutoff = np.sort(W, axis=1)[:, -4][:, None]
         W[W < cutoff] = 0
@@ -545,12 +557,12 @@ def write_glb(path, bones, prims, extras):
     inv = np.tile(np.eye(4, dtype=np.float32), (len(names), 1, 1))
     inv[:, 3, :3] = -G  # column-major: the translation is the last four numbers
     # Nodes: 0 the racer, 1 its mesh, then the bones.
-    nodes = [{'name': 'racer', 'children': [1], 'extras': extras}, {'name': 'coat', 'mesh': 0, 'skin': 0}]
+    nodes = [{'name': 'racer', 'children': [1], 'extras': extras if export_extras else {}}, {'name': 'coat', 'mesh': 0, 'skin': 0}]
     for i, b in enumerate(names):
         parent, _, ex = bones[b]
         at = G[i] - (G[names.index(parent)] if parent else 0)
         node = {'name': 'anim_' + b, 'translation': [round(float(x), 6) for x in at]}
-        if ex:
+        if ex and export_extras:
             node['extras'] = ex
         nodes.append(node)
         nodes[2 + names.index(parent) if parent else 0].setdefault('children', []).append(2 + i)

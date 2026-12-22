@@ -169,7 +169,7 @@ def badger():
         shoulder=(0.050, 0.058, 0.064), haunch=(0.050, 0.070, 0.066),
         head=(0.190, 0.290), hr=(0.106, 0.110, 0.090), neck=(0.088, 0.080),
         muzzle=(0.066, 0.056, 0.032, 0.016), cheek=(0.060, 0.005, -0.028, (0.054, 0.060, 0.046)),
-        eye=(34, 16, 0.0225), nose=(0.022, 0.015, 0.016), lids=36, fur=0.040,
+        eye=(34, 16, 0.0225), nose=(0.022, 0.015, 0.016), lids=36, fur=0.040, faces=(2750, 1000),
         saddle=(-0.115, 0.03, 58), scarftilt=0.25, wrap=(0.040, 0.028),
         pal=dict(back='#7d7b78', leg='#17151a', paw='#121014', head='#f5f1e8', muzzle='#f5f1e8', chin='#f5f1e8', cheek='#f5f1e8',
                  ear='#17151a', pink='#c98d8d', tail='#b9b4ab', nose='#0e0b0d', eye='#3a2414', white='#f7f3ea', black='#141216', silver='#b4b0a8'),
@@ -201,8 +201,8 @@ def otter():
         muzzle=(0.030, 0.062, 0.044, 0.010), pads=True, cheek=(0.056, 0.012, -0.026, (0.056, 0.056, 0.046)), cheekfur=0.5,
         eye=(36, 20, 0.0245), nose=(0.024, 0.014, 0.016), lids=34, fur=0.020, whisk=0.12,
         saddle=(-0.12, 0.04, 60),
-        pal=dict(back='#5e3b22', leg='#4f311d', paw='#3a251a', head='#68432a', muzzle='#dcb98f', chin='#ecd2ab', cheek='#a87a52',
-                 ear='#5a3a24', pink='#9a6a56', tail='#543420', nose='#17100f', eye='#3a1e0c', pale='#e2c096'),
+        pal=dict(back='#7a4c2a', leg='#5f3b22', paw='#3a251a', head='#85552f', muzzle='#dcb98f', chin='#ecd2ab', cheek='#a87a52',
+                 ear='#5a3a24', pink='#9a6a56', tail='#6e4526', nose='#17100f', eye='#3a1e0c', pale='#e2c096'),
         box=((-0.24, -0.66, -0.01), (0.24, 0.40, 0.44)), paint=paint, extra=extra)
 
 
@@ -274,7 +274,8 @@ def squirrel():
 def mole():
     def paint(c, P, N, col):
         # Velvet: a cold sheen on top, and a pink snout.
-        col = mix(col, c.pal['sheen'], 0.35 * step(0.3, 0.95, N[:, 2]))
+        col = mix(col, c.pal['sheen'], 0.30 * step(0.2, 0.9, N[:, 2]))
+        col = mix(col, c.pal['stripe'], 0.85 * dorsal(P, N, 0.050))
         a, b = c.snout
         d = (P - a) @ ((b - a) / np.linalg.norm(b - a)) / np.linalg.norm(b - a)
         near = step(0.075, 0.055, np.linalg.norm(P - (a + (b - a) * np.clip(d, 0, 1.2)[:, None]), axis=1))
@@ -292,7 +293,7 @@ def mole():
                 s.limb(at + d * 0.036, at + d * 0.058, 0.0125, 0.010, 'paw_f' + n, 'pink', 0.0, 0.008)
 
                 def claw(c, m, p=at + d * 0.060, d=d, n=n):
-                    V, N, F = tube([p, p + d * 0.016 + vec(0, 0, 0.002), p + d * 0.030 - vec(0, 0, 0.008)], [0.0085, 0.006, 0.001], 5)
+                    V, N, F = tube([p, p + d * 0.030 - vec(0, 0, 0.006)], [0.0085, 0.001], 3)
                     m.add(V, N, F, lin('#f6e6cf'), c.one('paw_f' + n), kind=0.4)
                 c.hard.append(claw)
         c.tail([(0, -0.185, 0.150), (0, -0.235, 0.165), (0.01, -0.285, 0.200)], [0.016, 0.017, 0.007], ['pinkish', 'pinkish'], [0.4, 0.4], bones=2)
@@ -306,18 +307,19 @@ def mole():
                 up /= np.linalg.norm(up)
                 side = np.cross(d, up)
                 o = e + d * (r * 1.18)
-                a = np.arange(16) / 16 * 2 * math.pi
+                k = 7 if c.lite else 14
+                a = np.arange(k) / k * 2 * math.pi
                 ring = [o + (side * math.cos(t) + up * math.sin(t)) * 0.0375 for t in a]
-                V, N, F = tube(ring, [0.0046] * 16, 5, closed=True)
+                V, N, F = tube(ring, [0.0050] * k, 3, closed=True)
                 m.add(V, N, F, lin('#c08a34'), W, kind=0.5)
                 rims.append((sx, o, side, up))
                 # The arm, back over the ear.
                 out = o + side * 0.0375 * (1 if side[0] * sx > 0 else -1)
                 hook = c.hc + vec(sx * 1.03, -0.35, 0.28) * vec(*c.sp['hr'])
-                V, N, F = tube([out, (out + hook) / 2 + vec(sx * 0.012, 0, 0.004), hook], [0.004, 0.004, 0.003], 4)
+                V, N, F = tube([out, (out + hook) / 2 + vec(sx * 0.012, 0, 0.004), hook], [0.004, 0.004, 0.003], 3)
                 m.add(V, N, F, lin('#c08a34'), W, kind=0.5)
             ends = [o - side * 0.0375 * (1 if side[0] * sx > 0 else -1) for sx, o, side, _ in rims]
-            V, N, F = tube([ends[0], (ends[0] + ends[1]) / 2 + vec(0, 0.004, 0.012), ends[1]], [0.0042] * 3, 5)
+            V, N, F = tube([ends[0], (ends[0] + ends[1]) / 2 + vec(0, 0.004, 0.012), ends[1]], [0.0042] * 3, 3)
             m.add(V, N, F, lin('#c08a34'), W, kind=0.5)
         c.hard.append(specs)
 
@@ -330,8 +332,8 @@ def mole():
         muzzle=(0.082, 0.046, 0.0165, 0.012), cheek=(0.050, 0.020, -0.026, (0.052, 0.055, 0.046)), cheekfur=0.6,
         eye=(36, 20, 0.0205), nose=(0.019, 0.014, 0.014), lids=40, fur=0.021, whisk=0.07,
         saddle=(-0.11, 0.015, 58), scarftilt=0.2, lampat=(1, 0.35, 0.15),
-        pal=dict(back='#38333f', leg='#38333f', paw='#e79a92', head='#3d3845', muzzle='#4a414c', chin='#6a5560', cheek='#443e4b',
-                 ear='#38333f', pink='#f0a49c', pinkish='#b98584', tail='#b98584', nose='#ee7f86', eye='#1c0f0c', sheen='#6e6880', whisker='#d8cfc4'),
+        pal=dict(back='#4a4456', leg='#4a4456', paw='#e79a92', head='#524b5e', muzzle='#5e5464', chin='#7a6570', cheek='#575064',
+                 ear='#38333f', pink='#f0a49c', pinkish='#b98584', tail='#b98584', nose='#ee7f86', eye='#1c0f0c', sheen='#7d7790', stripe='#c9c2d2', whisker='#d8cfc4'),
         box=((-0.27, -0.33, -0.01), (0.27, 0.40, 0.36)), paint=paint, extra=extra)
 
 
@@ -357,11 +359,11 @@ def hedgehog():
         shoulder=(0.040, 0.048, 0.046), haunch=(0.044, 0.056, 0.048),
         head=(0.165, 0.200), hr=(0.094, 0.096, 0.086), neck=(0.090, 0.080),
         muzzle=(0.068, 0.046, 0.018, 0.004), cheek=(0.052, 0.018, -0.024, (0.050, 0.052, 0.046)),
-        eye=(38, 17, 0.0265), nose=(0.0185, 0.015, 0.015), lids=38, fur=0.024, faces=2300, whisk=0.06,
-        quills=dict(n=560, centre=(0, -0.03, 0.165), len=0.092, r=0.0135, clear=0.062, skirt=-0.055, brow=(0.150, 0.235)),
+        eye=(38, 17, 0.0265), nose=(0.0185, 0.015, 0.015), lids=38, fur=0.024, faces=(1300, 600), whisk=0.06,
+        quills=dict(n=(330, 170), centre=(0, -0.03, 0.165), len=0.092, r=0.0135, clear=0.062, skirt=-0.055, brow=(0.150, 0.235)),
         scarfat=(0.020, -0.012), scarftilt=0.45, ends=0.17, wrap=(0.038, 0.028), endw=1.15, loose=0.026, lay=0.075, lampat=(1, 0.75, -0.35),
         pal=dict(back='#c9a274', leg='#9c7450', paw='#6e4c36', head='#dcb988', muzzle='#cfa673', chin='#f3dfbd', cheek='#ecd0a2',
-                 ear='#a97e58', pink='#dc9c86', nose='#140d0d', eye='#241208', skin='#33241a', mask='#6d4a31'),
+                 ear='#a97e58', pink='#dc9c86', nose='#140d0d', eye='#241208', skin='#5f452f', mask='#6d4a31'),
         box=((-0.24, -0.26, -0.01), (0.24, 0.37, 0.37)), paint=paint, extra=extra)
 
 
@@ -371,7 +373,7 @@ def hedgehog():
 def shrew():
     def paint(c, P, N, col):
         h = local(c, P)
-        col = mix(col, c.pal['back'] * 0.6, 0.55 * dorsal(P, N, 0.055) * body(c, P))
+        col = mix(col, c.pal['stripe'], 0.85 * dorsal(P, N, 0.042))
         silver = np.maximum(under(P, N, 0.135, 0.025), step(0.0, 0.25, -h[:, 2]) * step(-0.4, 0.2, h[:, 1]) * (P[:, 1] > 0.08))
         col = mix(col, c.pal['pale'], silver)
         a, b = c.snout
@@ -395,7 +397,7 @@ def shrew():
         muzzle=(0.070, 0.048, 0.022, 0.012), cheek=(0.050, 0.018, -0.024, (0.046, 0.052, 0.042)),
         eye=(40, 16, 0.0225), nose=(0.0145, 0.011, 0.011), lids=38, fur=0.022, whisk=0.13,
         saddle=(-0.105, 0.015, 58),
-        pal=dict(back='#4c3a35', leg='#6e564c', paw='#e0a698', head='#574239', muzzle='#7a6054', chin='#e2d3c0', cheek='#6d5448',
+        pal=dict(back='#7a5340', leg='#8d6a58', paw='#efb3a4', head='#835a45', muzzle='#a37c66', stripe='#e6cba4', chin='#e2d3c0', cheek='#94705c',
                  ear='#7a5c50', pink='#ec9c92', tail='#8d6c62', nose='#e4707a', eye='#160b08', pale='#d9c9b4', whisker='#efe6d6'),
         box=((-0.22, -0.24, -0.01), (0.22, 0.42, 0.37)), paint=paint, extra=extra)
 
