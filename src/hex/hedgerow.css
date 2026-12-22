@@ -175,3 +175,15 @@ html.hedgerow .title.brand {
   .hex-setup .seat-racer { min-width: 0; }
   .hex-setup .setup-row input { min-width: 0; width: 8rem; }
 }
+
+/* ---- the TV's lobby: the same picture, then who is in, big enough for the sofa */
+html.hedgerow .tv-lobby { justify-content: flex-start; gap: 0.7rem; padding-top: 1rem; }
+html.hedgerow .tv-lobby .hedgerow-hero { max-width: 72rem; padding-top: 1.1rem; }
+html.hedgerow .tv-lobby .hedgerow-hero p { font-size: 1.2rem; }
+html.hedgerow .tv-lobby .tv-join { margin: 0.3rem 0; gap: 3rem; }
+html.hedgerow .tv-lobby .hex-lobby-board { width: min(30vh, 70vw); }
+html.hedgerow .tv-lobby .setup-players { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 0.6rem 1.6rem; }
+html.hedgerow .tv-lobby .setup-row { flex-direction: column; gap: 0.15rem; width: 8.5rem; text-align: center; }
+html.hedgerow .tv-lobby .lobby-player-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 1.2rem Georgia, 'Noto Serif', serif; }
+html.hedgerow .tv-lobby .lobby-racer { margin: 0; min-height: 1.4em; color: var(--accent); opacity: 1; }
+html.hedgerow .tv-lobby .open-seat .racer-portrait { border-style: dashed; background: none; box-shadow: none; }

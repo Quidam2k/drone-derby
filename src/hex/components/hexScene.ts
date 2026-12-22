@@ -668,12 +668,16 @@ export async function createHexScene(
     });
   let woodland = woodlandFor(board);
   scene.add(woodland.group);
-  // The racers sitting this one out watch from the far bank.
+  // #8388/#8394: the couch TV frames the whole course and keeps it there.
+  const tvMode =
+    typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
+  // The racers sitting this one out watch from the bank.
   const racing = new Set(first.visual.racers.map((r) => r.species));
   const crowdFor = (b: HexBoardDef) =>
     buildSpectators(
       [...racerModels].filter(([id]) => !racing.has(id)).map(([, model]) => model).slice(0, quality === 'high' ? 10 : 4),
       b,
+      tvMode,
     );
   let crowd = crowdFor(board);
   scene.add(crowd.group);
@@ -719,9 +723,6 @@ export async function createHexScene(
   const tmpTo = new THREE.Vector3();
 
   const still = () => REDUCED_MOTION?.matches ?? false;
-  // #8388/#8394: the couch TV frames the whole course and keeps it there.
-  const tvMode =
-    typeof document !== 'undefined' && document.documentElement.classList.contains('tv-mode');
   const ground = (h: Hex, out = tmp) => {
     const c = hexToWorld(h);
     return out.set(c.x, 0, c.z);

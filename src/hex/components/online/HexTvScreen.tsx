@@ -23,7 +23,8 @@ import { HexReplayPlayer } from '../HexReplayPlayer';
 import { HexGameOver, HexPlayerStrip } from '../HexScreens';
 import { TvPlayAgain } from '../../../components/online/PlayAgain';
 import { SoundButton } from '../../../components/replay/SoundButton';
-import { useHedgerowTheme } from '../HedgerowHero';
+import { HedgerowHero, useHedgerowTheme } from '../HedgerowHero';
+import { RacerPortrait } from '../RacerPortrait';
 import { HexBoardLegend } from '../HexBoardLegend';
 import type { SeatStatus } from '../../../components/board/PlayerStrip';
 import { initialVisual } from '../hexVisualState';
@@ -55,8 +56,9 @@ export function HexTvScreen({
 
     return (
       <div className="screen center-screen tv-screen tv-lobby">
-        <h1 className="title brand">Hedgerow Hustle</h1>
-        <p className="subtitle">{g.boardName} · join on your phone, then pick your racer</p>
+        <HedgerowHero>
+          <p>{g.boardName} · join on your phone, then pick your racer</p>
+        </HedgerowHero>
 
         <div className="tv-join">
           <QrCode text={couchInviteUrl(g.inviteCode)} size={280} />
@@ -78,21 +80,24 @@ export function HexTvScreen({
         </div>
 
         <div className="setup-players">
-          {g.players.map((p) => (
-            <div key={p.seat} className="setup-row">
-              <span className="player-swatch" style={{ background: `var(--player-${p.seat})` }} />
-              <span className="lobby-player-name">
-                {p.name}
-                {p.isHost ? ' ⭐' : ''}
-              </span>
-              <span className="lobby-racer" data-testid={`tv-racer-${p.seat}`}>
-                {racerDef((p.pick as RacerId | null) ?? undefined)?.name ?? ''}
-              </span>
-            </div>
-          ))}
+          {g.players.map((p) => {
+            const racer = (p.pick as RacerId | null) ?? undefined;
+            return (
+              <div key={p.seat} className="setup-row">
+                <RacerPortrait species={racer} seat={p.seat} size="lg" />
+                <span className="lobby-player-name">
+                  {p.name}
+                  {p.isHost ? ' ⭐' : ''}
+                </span>
+                <span className="lobby-racer" data-testid={`tv-racer-${p.seat}`}>
+                  {racerDef(racer)?.name ?? ''}
+                </span>
+              </div>
+            );
+          })}
           {openSeats.map((seat) => (
             <div key={seat} className="setup-row open-seat">
-              <span className="player-swatch" style={{ background: 'var(--panel-2)' }} />
+              <span className="racer-portrait racer-portrait-lg" aria-hidden />
               <span className="lobby-player-name">open seat</span>
             </div>
           ))}

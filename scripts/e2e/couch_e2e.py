@@ -217,9 +217,8 @@ def main() -> int:
                     errors.append(f"{names[i]}'s phone shows its next hand before the TV replay of turn {turn} ends")
             phones[0].screenshot(path=f"{args.out}/phone-turn{turn}-hold.png")
             # TV replays the turn, then returns to the status board.
-            time.sleep(25)  # past "Loading turn N…" into the replay
             for k, tv in tvs.items():
-                # A starved headless TV can still be on "Connecting…" after 25 s.
+                # Straight away: on the GPU a short turn is over in under 25 s.
                 tv.locator(".replay-screen").wait_for(timeout=240000)
                 tv.wait_for_timeout(6000)
                 tv.screenshot(path=f"{args.out}/tv-turn{turn}-replay-{k}.png")
