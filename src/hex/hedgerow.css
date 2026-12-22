@@ -187,6 +187,10 @@ html.hedgerow .tv-lobby .setup-row { flex-direction: column; gap: 0.15rem; width
 html.hedgerow .tv-lobby .lobby-player-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 1.2rem Georgia, 'Noto Serif', serif; }
 html.hedgerow .tv-lobby .lobby-racer { margin: 0; min-height: 1.4em; color: var(--accent); opacity: 1; }
 html.hedgerow .tv-lobby .open-seat .racer-portrait { border-style: dashed; background: none; box-shadow: none; }
+/* Many TV browsers report 1280x720 or 960x540: shrink the whole lobby to fit, never scroll it. */
+@media (max-height: 1000px) { html.hedgerow.tv-mode .tv-lobby { zoom: 0.84; } }
+@media (max-height: 840px) { html.hedgerow.tv-mode .tv-lobby { zoom: 0.7; } }
+@media (max-height: 700px) { html.hedgerow.tv-mode .tv-lobby { zoom: 0.52; } }
 
 /* The key's "Board edge" swatch: turf, then the cliff, then the brambles below. */
 html.hedgerow .legend-edge { background: linear-gradient(135deg, #5e8f4c 0 46%, #7a4d31 46% 62%, #22301b 62%); }

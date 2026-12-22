@@ -24,7 +24,8 @@ from playwright.sync_api import sync_playwright, expect
 from browser import launch
 
 PHONE = {"width": 390, "height": 844}
-TV_SIZES = {"1080p": {"width": 1920, "height": 1080}, "4k": {"width": 3840, "height": 2160}}
+TV_SIZES = {"540p": {"width": 960, "height": 540}, "720p": {"width": 1280, "height": 720}, "900p": {"width": 1600, "height": 900},
+            "1080p": {"width": 1920, "height": 1080}, "4k": {"width": 3840, "height": 2160}}
 
 
 def log(msg: str) -> None:
@@ -76,7 +77,7 @@ def main() -> int:
     ap.add_argument("--game", choices=["classic", "hex"], default="classic")
     ap.add_argument("--board", default="", help="built-in board key, e.g. hot-zone, or a hex course, e.g. millpond (default: lobby default)")
     ap.add_argument("--out", default="screengrab/couch")
-    ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
+    ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open: 540p, 720p, 900p, 1080p, 4k")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
     ap.add_argument("--stop-in-replay", action="store_true", help="stop after the first replay screenshot (#8388 TV layout shots; skips waiting out the slow headless replay)")
     ap.add_argument("--seatless-host", action="store_true", help="host runs the game without a seat (#8387)")
@@ -165,6 +166,9 @@ def main() -> int:
                 expect(tv.get_by_test_id("tv-racer-0")).not_to_have_text(re.compile(r"^$|^Fox$"))
         for k, tv in tvs.items():
             tv.screenshot(path=f"{args.out}/tv-lobby-{k}.png")
+            over = tv.evaluate("document.documentElement.scrollHeight - innerHeight")
+            if over > 0:
+                errors.append(f"TV lobby is {over}px taller than a {k} screen")
         if seatless:
             # Every seat went to a joiner, first come first served from seat 0.
             for i in range(args.players):
