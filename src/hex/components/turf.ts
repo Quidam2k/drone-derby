@@ -77,7 +77,7 @@ const NOISE = /* glsl */ `
   }`;
 
 /** The turf's own colours, shared by the tile shader and the blades standing on it. */
-const GRASS = { sun: '#7d9446', deep: '#426631', dry: '#a3935a' } as const;
+const GRASS = { sun: '#88984e', deep: '#4e6f3a', dry: '#ab9a62' } as const;
 
 /** A hex tile: a level top that rounds off into a narrow mown seam, then a skirt into the soil. */
 function tileGeometry(): THREE.BufferGeometry {
