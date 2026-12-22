@@ -49,7 +49,7 @@ export function seeded(seed: number): () => number {
 export const HEDGE_HEIGHT = 0.38;
 /** Half the thickness of a hedge, leaf tips and all. */
 export const HEDGE_HALF = 0.19;
-const HEDGE_LEAVES = 270;
+const HEDGE_LEAVES = 250;
 /** Sets of leaves to choose from, so two hedges in a row are not twins. */
 export const HEDGE_VARIANTS = 3;
 
@@ -301,7 +301,7 @@ export const HEIGHT = {
   trees: 6.3,
 } as const;
 /** How far each plant on the bank spreads at scale 1: its leaves must not lie over a hex. */
-export const SPREAD: Partial<Record<Planting, number>> = { ferns: 0.85, broads: 0.95, brambles: 0.85, foxgloves: 0.3 };
+export const SPREAD: Partial<Record<Planting, number>> = { ferns: 1.05, broads: 1, brambles: 0.85, foxgloves: 0.3 };
 export type Planting = keyof typeof HEIGHT;
 
 export type Glade = Record<Planting, Spot[]>;
@@ -360,13 +360,13 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
   scatter('broads', 35, 0.7, (h) => (h.d > 0.4 && h.d < 1.0 ? 0.22 : h.d > 3.8 && verge(h) ? 0.1 * drift(h, 5) : 0), (r, h) => (h.d < 2 ? 0.55 + r * 0.4 : 0.8 + r * 0.6), 7);
   // The borders beyond the path: low by the path, tall by the wall.
   scatter('lavender', 36, 0.72, (h) => (h.d > PATH.ring + 0.6 && h.path > PATH.half + 0.08 && h.path < PATH.half + 0.8 ? 0.85 * drift(h, 1) : 0), (r) => 0.62 + r * 0.3, 7);
-  scatter('poppies', 37, 0.6, (h) => (h.d > 4 && verge(h) ? 0.2 * drift(h, 2) : 0), (r) => 0.85 + r * 0.45, 7);
-  scatter('foxgloves', 38, 0.66, (h) => (h.d > 4.2 && verge(h) ? 0.3 * drift(h, 3) : h.d > 0.75 && h.d < 1.15 ? 0.09 : 0), (r, h) => (h.d < 2 ? 0.95 + r * 0.3 : 1.5 + r * 0.8), 7);
+  scatter('poppies', 37, 0.6, (h) => (h.d > 4 && verge(h) ? 0.16 * drift(h, 2) : 0), (r) => 0.85 + r * 0.45, 7);
+  scatter('foxgloves', 38, 0.66, (h) => (h.d > 4.2 && verge(h) ? 0.25 * drift(h, 3) : h.d > 0.75 && h.d < 1.15 ? 0.09 : 0), (r, h) => (h.d < 2 ? 0.95 + r * 0.3 : 1.5 + r * 0.8), 7);
   scatter('shrubs', 39, 1.5, (h) => (h.d > 5 && h.path > 1.3 ? 0.28 : 0), (r) => 1.3 + r * 0.9, 7.2, 0.05);
   // The lawn.
   scatter('daisies', 40, 0.55, (h) => (h.d > 1.3 && verge(h) && h.d < 5.5 ? 0.24 * Math.max(0, drift(h, 4) - 0.1) : 0), (r) => 0.55 + r * 0.5, 6);
   scatter('stones', 41, 0.7, (h) => (h.d < 0.3 ? 0 : h.path < PATH.half + 0.3 && h.path > PATH.half - 0.1 ? 0.35 : h.d < 1 ? 0.3 : 0.04), (r) => 0.07 + r * r * 0.2, 6, 0.03);
-  scatter('grass', 42, 0.35, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
+  scatter('grass', 42, 0.39, (h) => (h.d > 0.85 && h.path > PATH.half - 0.12 ? 0.95 - h.d * 0.07 : 0), (r, h) => (0.75 + r * 0.7) * (h.path < PATH.half + 0.15 ? 0.7 : 1), 7);
   // An orchard over the wall, thicker and dimmer into the distance.
   scatter('trees', 31, 3.9, (h) => (h.d < TREE_CLEAR || h.path < 1.4 || h.z > b.centre.z + 2 ? 0 : 0.85), (r) => 0.85 + r * 0.45, GLADE_REACH);
   return glade;

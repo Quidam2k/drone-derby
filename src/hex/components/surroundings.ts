@@ -79,7 +79,7 @@ function wallTexture(size: number): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.scale(size / 400, size / 400);
-    ctx.fillStyle = '#1d1a15';
+    ctx.fillStyle = '#332d23';
     ctx.fillRect(0, 0, 400, 200);
     const rnd = seeded(12);
     const hues = ['#9a8f7a', '#857c6b', '#a89a80', '#766f62', '#8f8672', '#a08c70'];
@@ -93,18 +93,18 @@ function wallTexture(size: number): THREE.CanvasTexture {
         const w = Math.min(end - x, 24 + rnd() * 44);
         const hue = hues[Math.floor(rnd() * hues.length)];
         const jog = (rnd() - 0.5) * 4;
-        const knobs = Array.from({ length: 10 }, () => 0.82 + rnd() * 0.18);
+        const knobs = Array.from({ length: 14 }, () => 0.88 + rnd() * 0.12);
         const flecks = Array.from({ length: 16 }, () => [rnd(), rnd(), rnd()]);
         // Drawn twice, a tile apart, so stones wrap round the seam.
         for (const dx of [0, -400]) {
           const cx = x + dx + w / 2;
           const cy = y + h / 2 + jog * 0.4;
           ctx.beginPath();
-          for (let k = 0; k <= 10; k++) {
-            const a = (k / 10) * Math.PI * 2;
-            const sq = (n: number) => Math.sign(n) * Math.pow(Math.abs(n), 0.45);
-            const px = cx + sq(Math.cos(a)) * (w / 2 - 1.2) * knobs[k % 10];
-            const py = cy + sq(Math.sin(a)) * (h / 2 - 0.8) * knobs[(k + 3) % 10];
+          for (let k = 0; k <= 14; k++) {
+            const a = (k / 14) * Math.PI * 2;
+            const sq = (n: number) => Math.sign(n) * Math.pow(Math.abs(n), 0.28);
+            const px = cx + sq(Math.cos(a)) * (w / 2 - 0.5) * knobs[k % 14];
+            const py = cy + sq(Math.sin(a)) * (h / 2 - 0.3) * knobs[(k + 3) % 14];
             if (k) ctx.lineTo(px, py);
             else ctx.moveTo(px, py);
           }
@@ -112,9 +112,10 @@ function wallTexture(size: number): THREE.CanvasTexture {
           ctx.save();
           ctx.clip();
           const g = ctx.createLinearGradient(cx - w * 0.3, cy - h / 2, cx + w * 0.2, cy + h / 2);
-          g.addColorStop(0, '#d6c9ab');
-          g.addColorStop(0.3, hue);
-          g.addColorStop(1, '#4a4438');
+          g.addColorStop(0, '#bdb196');
+          g.addColorStop(0.22, hue);
+          g.addColorStop(0.8, hue);
+          g.addColorStop(1, '#5c5546');
           ctx.fillStyle = g;
           ctx.fillRect(cx - w, cy - h, w * 2, h * 2);
           for (const [a, b, c] of flecks) {
@@ -323,7 +324,6 @@ export interface SurroundingsOptions {
   craft: THREE.Material;
   /** The same, left out in the rain for a hundred years. */
   mossy: THREE.Material;
-  leaf: THREE.Material;
   keep: <T extends { dispose(): void }>(x: T) => T;
 }
 
@@ -332,6 +332,8 @@ export interface GardenSide {
   group: THREE.Group;
   x: number;
   z: number;
+  /** What climbs on its wall, already in place: planted out in one go with the trees behind. */
+  climbers: Geo[];
 }
 
 export interface Surroundings {
@@ -359,15 +361,15 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   const old: Geo[] = [];
   const stones = ['#8c8270', '#9b8f79', '#7a7263', '#94755f', '#86614e'];
   const hue = (i: number) => stones[Math.floor(hash01(i, 406) * stones.length)];
-  ringSpots(b, EDGING, high ? 0.44 : 0.6).forEach((s, i) => {
+  ringSpots(b, EDGING, high ? 0.5 : 0.6).forEach((s, i) => {
     // Field stones and odd bricks, set end to end and sunk in the turf.
-    const g = block((high ? 0.42 : 0.58) + hash01(i, 401) * 0.12, 0.26 + hash01(i, 407) * 0.08, 0.25 + hash01(i, 408) * 0.08, 0.5, i % 9, high ? 1 : 0);
+    const g = block((high ? 0.48 : 0.58) + hash01(i, 401) * 0.12, 0.26 + hash01(i, 407) * 0.08, 0.25 + hash01(i, 408) * 0.08, 0.5, i % 9, high ? 1 : 0);
     g.rotateZ((hash01(i, 402) - 0.5) * 0.2).rotateX((hash01(i, 403) - 0.5) * 0.3).rotateY(s.yaw + (hash01(i, 404) - 0.5) * 0.35);
     g.translate(s.x, ground(s.x, s.z) + 0.02 - hash01(i, 405) * 0.05, s.z);
     old.push(crafted(g, hue(i), { round: true, shade: 0.5, grain: [1.6, 1.6, 1.6] }));
   });
   o.stones.forEach((s, i) => {
-    const g = block(s.scale * 2, s.scale * 1.4, s.scale * 1.7, 0.75, i % 17, high ? 1 : 0).rotateY(s.yaw).translate(s.x, s.y, s.z);
+    const g = block(s.scale * 2, s.scale * 1.4, s.scale * 1.7, 0.75, i % 17, high && s.scale > 0.12 ? 1 : 0).rotateY(s.yaw).translate(s.x, s.y, s.z);
     old.push(crafted(g, hue(i + 500), { round: true, shade: 0.45, grain: [1.6, 1.6, 1.6] }));
   });
   const slab = (x: number, z: number, yaw: number, i: number) => {
@@ -380,7 +382,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   add(group, 'edging', old, o.mossy, false);
 
   // ------------------------------------------------------ the gardener's things
-  const sides = high ? 18 : 10;
+  const sides = high ? 16 : 9;
   const things: Geo[] = [];
   const west = b.minX;
   const east = b.maxX;
@@ -403,7 +405,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
   for (let i = 0; i < 9; i++) {
     const a = i * 2.4;
     const r = 0.17 * Math.sqrt(i);
-    const apple = crafted(new THREE.IcosahedronGeometry(0.17, high ? 2 : 1).scale(1, 0.92, 1), ['#b5342a', '#c9552e', '#a8a23a'][i % 3], { round: true, shade: 0.45 });
+    const apple = crafted(new THREE.IcosahedronGeometry(0.17, 1).scale(1, 0.92, 1), ['#b5342a', '#c9552e', '#a8a23a'][i % 3], { round: true, shade: 0.45 });
     things.push(...stand([apple], east + 3.0 + Math.cos(a) * r, b.minZ + 0.5 + Math.sin(a) * r, a, 1, 0.76 - r * 0.24));
   }
   // The gardener's fork, stood in the border by the gate.
@@ -433,7 +435,7 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
 
   // ------------------------------------------------------------ the high walls
   const stoneMap = keep(wallTexture(high ? 1024 : 512));
-  const stone = keep(new THREE.MeshStandardMaterial({ map: stoneMap, bumpMap: stoneMap, bumpScale: 9, roughness: 0.95 }));
+  const stone = keep(new THREE.MeshStandardMaterial({ map: stoneMap, bumpMap: stoneMap, bumpScale: 5, roughness: 0.95 }));
   const wallN = b.minZ - WALL.north;
   const wallE = b.maxX + WALL.side;
   const wallW = b.minX - WALL.side;
@@ -488,9 +490,8 @@ export function buildSurroundings(o: SurroundingsOptions): Surroundings {
     extra?.(g, caps, wood);
     add(g, `${name} stones`, caps, o.mossy, false);
     add(g, `${name} woodwork`, wood, o.craft, false);
-    add(g, `${name} climbers`, green, o.leaf, false);
     group.add(g);
-    return { group: g, x, z };
+    return { group: g, x, z, climbers: green };
   };
 
   const gate = gateX(b);

@@ -288,7 +288,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     name: string;
     shadow?: boolean;
     hues?: string[];
-    into?: THREE.Group;
   }
   const scatter = (geom: Geo, mat: THREE.Material, spots: Spot[], o: Drop) => {
     keep(geom);
@@ -302,10 +301,10 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     mesh.name = o.name;
     mesh.castShadow = o.shadow === true;
     mesh.receiveShadow = true;
-    (o.into ?? group).add(mesh);
+    group.add(mesh);
   };
   /** Many kinds of plant set out as one still mesh, one draw call: for what is far off, or on a phone. */
-  const bed = (name: string, plants: [Geo, Spot[], string[]?][]) => {
+  const bed = (name: string, plants: [Geo, Spot[], string[]?][], into = group) => {
     const all = new Plant();
     for (const [geom, spots, hues] of plants) {
       for (const s of spots) {
@@ -317,7 +316,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     const mesh = new THREE.Mesh(keep(all.build()), leaf);
     mesh.name = name;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    into.add(mesh);
   };
   const hi = opts.high;
 
@@ -415,7 +414,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       group.add(flag);
       banners.push({ flag, cloth, mat: clothMat, key: hexKey(f.pos), t: -1 });
     }
-    scatter(poleGeometry(POLE_H, [POLE_H - 0.07, POLE_H - BANNER_H + 0.02]), craft, poles, { name: 'poles', shadow: true });
+    scatter(poleGeometry(POLE_H, hi ? [POLE_H - 0.07, POLE_H - BANNER_H + 0.02] : []), craft, poles, { name: 'poles', shadow: true });
     // A ring of flowers marks the flag's own hex from any angle.
     const ring: Spot[] = [];
     for (const f of flags) {
@@ -487,15 +486,15 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
         }
       }
       const glowCap = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: hue, emissiveIntensity: 0.3 }));
-      scatter(toadstoolGeometry(hue, opts.high ? 12 : 7), glowCap, ring, { name: 'toadstools', shadow: true });
+      scatter(toadstoolGeometry(hue, hi ? 11 : 5), glowCap, ring, { name: 'toadstools', shadow: true });
     }
   }
 
   // -------------------------------------------------------------- the garden
   const centres = Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)));
   group.add(buildGround(bounds, centres, opts.high, opts.grass, keep));
-  const glade = gladeFor(centres, bounds, hi ? 1 : 0.42);
-  const { group: dressing, sides } = buildSurroundings({ bounds, centres, high: hi, stones: glade.stones, craft, mossy, leaf, keep });
+  const glade = gladeFor(centres, bounds, hi ? 1 : 0.36);
+  const { group: dressing, sides } = buildSurroundings({ bounds, centres, high: hi, stones: glade.stones, craft, mossy, keep });
   group.add(dressing);
   // The big soft leaves that frame the picture, one clump in each near corner.
   for (const [x, z, scale, yaw] of [[bounds.minX - 1.05, bounds.maxZ + 0.35, 1.1, 0.4], [bounds.maxX + 1.0, bounds.maxZ + 0.3, 1.0, 2.1]] as const) {
@@ -504,16 +503,16 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const pale = (s: Spot) => hi && s.tint >= 0.72;
   const byBed = (s: Spot) => rimDistance(centres, s.x, s.z) < 2;
   const lawn = tuftGeometry(hi ? 4 : 3, 0.26, 5);
-  const bramble = brambleGeometry(hi ? 54 : 22, hi ? 4 : 2);
+  const bramble = brambleGeometry(hi ? 44 : 18, hi ? 3 : 2);
   const broad = broadGeometry(hi ? 7 : 5, hi ? 3 : 2);
   const border: [Geo, Spot[], string[]?][] = [
     [daisyGeometry(0.3, 0.2, hi ? 2 : 0), glade.daisies],
     [fernGeometry(hi ? 7 : 6, 2), hi ? glade.ferns.filter((s) => !byBed(s)) : glade.ferns, FRESH],
-    [foxgloveGeometry(hi ? 16 : 7, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
-    [foxgloveGeometry(16, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
+    [foxgloveGeometry(hi ? 13 : 6, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
+    [foxgloveGeometry(13, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
     [lavenderGeometry(hi ? 24 : 10), glade.lavender, ['#ffffff', '#f0e4ff', '#dfe6ff']],
     [poppyGeometry(hi ? 2 : 1), glade.poppies],
-    [shrubGeometry(hi ? 60 : 20, '#ffc4d2'), glade.shrubs, FRESH],
+    [shrubGeometry(hi ? 42 : 16, '#ffc4d2'), glade.shrubs, FRESH],
     [bramble, glade.brambles, FRESH],
   ];
   if (hi) {
@@ -531,8 +530,11 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     const beside = Math.max(bounds.minX - s.x, s.x - bounds.maxX);
     return bounds.minZ - s.z > beside ? 0 : Math.sign(s.x - bounds.centre.x);
   };
-  const tree = appleTreeGeometry(hi ? 44 : 14, hi);
-  for (const side of sides) scatter(tree, leaf, glade.trees.filter((s) => overWall(s) === side.x), { name: 'orchard', hues: TREES, into: side.group });
+  const here: Spot = { x: 0, y: 0, z: 0, scale: 1, yaw: 0, tint: 0 };
+  for (const side of sides) {
+    const trees = glade.trees.filter((s) => overWall(s) === side.x);
+    bed('greenery', [[appleTreeGeometry(hi ? 40 : 14, hi), trees, TREES], ...side.climbers.map((c): [Geo, Spot[]] => [c, [here]])], side.group);
+  }
 
   // The contact-shade pass draws leaf cards as solid squares, and never reaches the walls.
   group.traverse((o) => {

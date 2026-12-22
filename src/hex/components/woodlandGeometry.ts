@@ -325,10 +325,10 @@ export function toadstoolGeometry(cap: string, sides: number): Geo {
 export function potParts(r: number, h: number, sides: number, soil = true): Geo[] {
   const lip = h * 0.2;
   const clay = turned(
-    [[0, 0.01], [r * 0.6, 0], [r * 0.64, 0.02], [r * 0.87, h - lip], [r * 0.97, h - lip], [r, h - lip * 0.8], [r, h - 0.03], [r * 0.96, h], [r * 0.87, h], [r * 0.84, h - 0.04], [r * 0.7, h * 0.35]],
+    [[0, 0.01], [r * 0.6, 0], [r * 0.64, 0.02], [r * 0.87, h - lip], [r * 0.97, h - lip], [r, h - lip * 0.8], [r, h - 0.03], [r * 0.96, h], [r * 0.87, h], [r * 0.84, h - 0.04], [r * 0.58, h * 0.08], [0, h * 0.09]],
     sides,
   );
-  const parts = [crafted(clay, '#b8623c', { round: true, shade: 0.45, grain: [0.9, 0.5, 0.9] })];
+  const parts = [crafted(clay, '#cb7449', { round: true, shade: 0.3, grain: [0.9, 0.5, 0.9] })];
   if (soil) parts.push(crafted(new THREE.CylinderGeometry(r * 0.85, r * 0.8, 0.05, sides).translate(0, h * 0.84, 0), '#2c2016', { shade: 0 }));
   return parts;
 }

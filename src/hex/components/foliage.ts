@@ -408,7 +408,7 @@ const LEAF_LIGHT = /* glsl */ `
     // Sun through the leaf: when it is lit from behind, and more so looking toward the sun.
     float behind = saturate( 0.25 - dot( geometryNormal, directLight.direction ) );
     float toward = saturate( dot( -geometryViewDir, directLight.direction ) );
-    reflectedLight.directDiffuse += directLight.color * uThrough * material.diffuseContribution * RECIPROCAL_PI * ( 0.5 * behind + 1.1 * toward * toward );
+    reflectedLight.directDiffuse += directLight.color * uThrough * material.diffuseContribution * RECIPROCAL_PI * ( 0.5 * behind + 0.6 * toward * toward );
   }
   #undef RE_Direct
   #define RE_Direct RE_Direct_Leaf`;
@@ -433,7 +433,7 @@ export function leafMaterial(o: { wind: Wind; atlas: THREE.DataTexture }): THREE
     blendDstAlpha: THREE.OneFactor,
   });
   // Young green with the blue taken out: what sunlight is after a leaf.
-  const through = { value: new THREE.Color(1.5, 1.7, 0.5).multiply(SUN_COLOR) };
+  const through = { value: new THREE.Color(1.15, 1.6, 0.32).multiply(SUN_COLOR) };
   const size = o.atlas.image.width as number;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWind = o.wind.time;
@@ -975,7 +975,7 @@ export function poppyGeometry(blooms: number): THREE.BufferGeometry {
 export function brambleGeometry(leaves: number, canes: number): THREE.BufferGeometry {
   const plant = new Plant();
   const rnd = seeded(131);
-  plant.ball(V(0, 0.22, 0), V(0.52, 0.36, 0.46), '#152311', 1, 0.3);
+  plant.ball(V(0, 0.22, 0), V(0.52, 0.36, 0.46), '#152311', 0, 0.3);
   for (let i = 0; i < canes; i++) {
     const a = (i / canes) * Math.PI * 2 + 0.4;
     const far = 0.85 + rnd() * 0.35;
@@ -1048,8 +1048,8 @@ function crown(plant: Plant, at: Vec, size: Vec, cards: number, card: number, se
 export function shrubGeometry(cards: number, blossom: string | null): THREE.BufferGeometry {
   const plant = new Plant();
   const flowers = (p: Vec, out: Vec, i: number) => {
-    if (!blossom || i % 3 || out.y < -0.1) return;
-    plant.leaf({ at: p.clone().addScaledVector(out, 0.05).add(V(0, -0.11, 0)), dir: V(0.1, 1, -0.5 * out.y), face: out, len: 0.24, wid: 0.24, cell: CELL.rose, color: blossom, soft: out, softness: 0.6, sway: [0.03, 0.05] });
+    if (!blossom || i % 2 || out.y < -0.1) return;
+    plant.leaf({ at: p.clone().addScaledVector(out, 0.05).add(V(0, -0.07, 0)), dir: V(0.1, 1, -0.5 * out.y), face: out, len: 0.15, wid: 0.15, cell: CELL.rose, color: blossom, soft: out, softness: 0.6, sway: [0.03, 0.05] });
   };
   crown(plant, V(0, 0.48, 0), V(0.5, 0.46, 0.5), cards, 0.4, 151, '#2f5526', '#6f9440', flowers);
   crown(plant, V(0.36, 0.3, 0.2), V(0.34, 0.3, 0.32), Math.round(cards * 0.45), 0.36, 152, '#2b4f24', '#64893a', flowers);
