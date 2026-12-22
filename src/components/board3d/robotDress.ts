@@ -32,7 +32,10 @@ function haloMaterial(color: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    // Premultiplied: the glow adds light, and the shadow under the robot takes it away.
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uColor: { value: new THREE.Color(color) } },
     vertexShader: `
       varying vec2 vP;
@@ -47,7 +50,8 @@ function haloMaterial(color: number): THREE.ShaderMaterial {
         float r = length(vP);
         float pool = pow(max(0.0, 1.0 - r), 1.5) * 0.3;
         float ring = smoothstep(0.035, 0.0, abs(r - 0.6)) * 0.8;
-        gl_FragColor = vec4(uColor * (pool + ring), 1.0);
+        float shade = 0.75 * (1.0 - smoothstep(0.12, 0.56, r));
+        gl_FragColor = vec4(uColor * (pool * (1.0 - shade) + ring), shade);
       }`,
   });
 }
@@ -86,7 +90,7 @@ function paintwork(material: THREE.MeshStandardMaterial, seat: THREE.Color): { c
   if (color.getHex() !== seat.getHex()) return { color, roughness: material.roughness, metalness: material.metalness };
   // The green is dark already, and the deck is darker: it goes the other way.
   const { l } = seat.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
-  return { color: color.offsetHSL(0, 0.06, l < 0.42 ? 0.06 : -0.13), roughness: 0.26, metalness: 0.35 };
+  return { color: color.offsetHSL(0, 0.06, l < 0.42 ? 0.1 : -0.1), roughness: 0.26, metalness: 0.35 };
 }
 
 const seatColor = (look: number) => new THREE.Color(SEAT_COLORS[look % SEAT_COLORS.length]);
@@ -132,7 +136,7 @@ export function oneCoat(chassis: THREE.Group, look: number): THREE.Group {
 
 /** A thin edge of the robot's own colour, so a dark one still stands off a dark floor. */
 function rimLight(material: THREE.MeshStandardMaterial, color: THREE.Color): void {
-  const uRim = { value: color.clone().lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.55) };
+  const uRim = { value: color.clone().lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.8) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = uRim;
     if (material.vertexColors) {
@@ -156,7 +160,8 @@ function rimLight(material: THREE.MeshStandardMaterial, color: THREE.Color): voi
 }
 
 export interface RobotDress {
-  update(state: { damage: number; lit: boolean }): void;
+  /** `lit`: its glow is on. `facing`: its arrow shows (not once it is gone, or the race is won). */
+  update(state: { damage: number; lit: boolean; facing: boolean }): void;
 }
 
 export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
@@ -182,8 +187,9 @@ export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
 
   let worn = 0;
   return {
-    update({ damage, lit }) {
+    update({ damage, lit, facing }) {
       halo.visible = lit;
+      arrow.visible = facing;
       const soot = sootLevel(damage);
       if (soot === worn) return;
       worn = soot;

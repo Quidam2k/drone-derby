@@ -24,6 +24,8 @@ export function registerPath(robots: readonly RobotVisual[], events: readonly En
     const e = events[i];
     // Register 1 is framed from the very top of the turn, so the turn opens with one move, not two.
     if (e.type === 'register-started' && i >= cursor && e.register > 1) break;
+    // A robot back on the start row would hold the picture wide for a whole register: wait for it.
+    if (e.type === 'robot-respawned' && i > cursor) continue;
     if ('from' in e && typeof e.from === 'object') cells.push(e.from, e.to as Position);
     else if (e.type === 'conveyor-bumped') cells.push(...e.riders.flatMap((r) => [r.from, r.to]));
     else if ('at' in e) cells.push(e.at);

@@ -20,6 +20,7 @@ import type { Quality } from './quality';
 import {
   beltMaterial,
   deckMaterial,
+  wornMaterial,
   plateGeometry,
   platedDeckMaterial,
   type DeckPlates,
@@ -949,6 +950,14 @@ export function buildBoard(
     }),
   );
 
+  /** Scuffed paint on the TV and desktop, one copy per material; phones keep the plain one. */
+  const scuffed = new Map<THREE.Material, THREE.Material>();
+  const worn = (m: THREE.Material): THREE.Material => {
+    if (quality !== 'high') return m;
+    if (!scuffed.has(m)) scuffed.set(m, mat(wornMaterial(m)));
+    return scuffed.get(m)!;
+  };
+
   // ------------------------------------------------------------------ build
   // The slab under every tile is sized to the grid, not modelled, so it is
   // always the primitive — as is the board rim further down.
@@ -994,13 +1003,13 @@ export function buildBoard(
   add(
     walls.build(
       pieceGeom(kit?.wall, () => new THREE.BoxGeometry(0.98, 0.34, 0.12)),
-      kit?.wall?.material ?? wallMat,
+      worn(kit?.wall?.material ?? wallMat),
       { cast: true, receive: true },
     ),
   );
   const gearDiscMesh = gearDiscs.build(
     pieceGeom(kit?.gear, () => new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20)),
-    kit?.gear?.material ?? gearMat,
+    worn(kit?.gear?.material ?? gearMat),
     { cast: true, receive: true },
   );
   add(gearDiscMesh);
@@ -1028,7 +1037,7 @@ export function buildBoard(
   add(
     wrenches.build(
       pieceGeom(kit?.wrench, () => new THREE.CylinderGeometry(0.36, 0.36, 0.04, 20)),
-      kit?.wrench?.material ?? lineMat,
+      worn(kit?.wrench?.material ?? lineMat),
       { receive: true },
     ),
   );
@@ -1039,7 +1048,7 @@ export function buildBoard(
   add(
     emitterBodies.build(
       pieceGeom(kit?.laser_body, () => new THREE.BoxGeometry(0.2, 0.16, 0.34)),
-      kit?.laser_body?.material ?? emitterMat,
+      worn(kit?.laser_body?.material ?? emitterMat),
       { cast: true },
     ),
   );
@@ -1052,7 +1061,7 @@ export function buildBoard(
   add(
     pusherHousings.build(
       pieceGeom(kit?.pusher_housing, () => new THREE.BoxGeometry(0.72, 0.2, 0.14)),
-      kit?.pusher_housing?.material ?? emitterMat,
+      worn(kit?.pusher_housing?.material ?? emitterMat),
       { cast: true },
     ),
   );
@@ -1134,7 +1143,7 @@ export function buildBoard(
   add(
     trapdoorPlates.build(
       pieceGeom(kit?.trapdoor_hatch, () => new THREE.BoxGeometry(0.82, 0.06, 0.82)),
-      kit?.trapdoor_hatch?.material ?? hatchMat,
+      worn(kit?.trapdoor_hatch?.material ?? hatchMat),
       { cast: true, receive: true },
     ),
   );
@@ -1206,20 +1215,20 @@ export function buildBoard(
   add(
     crusherPosts.build(
       pieceGeom(kit?.crusher_post, () => new THREE.BoxGeometry(0.1, 0.52, 0.1)),
-      kit?.crusher_post?.material ?? emitterMat,
+      worn(kit?.crusher_post?.material ?? emitterMat),
       { cast: true },
     ),
   );
   const crusherPlateMesh = crusherPlates.build(
     pieceGeom(kit?.crusher_head, () => new THREE.BoxGeometry(0.72, 0.09, 0.72)),
-    kit?.crusher_head?.material ?? crusherMat,
+    worn(kit?.crusher_head?.material ?? crusherMat),
     { cast: true },
   );
   add(crusherPlateMesh);
   add(
     flamerNozzles.build(
       pieceGeom(kit?.flamer_nozzle, () => new THREE.CylinderGeometry(0.14, 0.18, 0.1, 10)),
-      kit?.flamer_nozzle?.material ?? emitterMat,
+      worn(kit?.flamer_nozzle?.material ?? emitterMat),
       { cast: true },
     ),
   );

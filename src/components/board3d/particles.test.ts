@@ -73,9 +73,9 @@ describe('robot dress', () => {
     const robot = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), paint));
     const dress = dressRobot(robot, 0);
     const clean = paint.color.getHex();
-    dress.update({ damage: 6, lit: true });
+    dress.update({ damage: 6, lit: true, facing: true });
     expect(paint.color.getHex()).not.toBe(clean);
-    dress.update({ damage: 0, lit: true });
+    dress.update({ damage: 0, lit: true, facing: true });
     expect(paint.color.getHex()).toBe(clean);
     expect(robot.scale.x).toBe(ROBOT_SCALE);
   });
@@ -83,7 +83,7 @@ describe('robot dress', () => {
   it('a sleeping robot loses its pool of light', () => {
     const robot = new THREE.Group();
     const dress = dressRobot(robot, 1);
-    dress.update({ damage: 0, lit: false });
+    dress.update({ damage: 0, lit: false, facing: true });
     expect(robot.children[0].visible).toBe(false);
   });
 });

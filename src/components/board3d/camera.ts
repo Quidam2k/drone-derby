@@ -371,8 +371,8 @@ export class CameraDirector {
   }
 
   /**
-   * The opening flyover: come down from high above, straight on, and
-   * land on the player's view. Like the win sweep it is a layer on top — the
+   * The opening flyover: start low with the sign in view, straight on, and
+   * rise to on the player's view. Like the win sweep it is a layer on top — the
    * player's yaw/tilt/zoom never move — and reduced motion skips it.
    */
   introFlyover(): void {

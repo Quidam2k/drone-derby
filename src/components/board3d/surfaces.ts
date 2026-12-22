@@ -122,6 +122,23 @@ export function deckMaterial(base: THREE.Material): THREE.Material {
   });
 }
 
+/**
+ * Paint that has taken knocks, for the pieces standing on the deck: grime in
+ * patches, chips down to dark metal. Keeps each piece's own colour readable.
+ */
+export function wornMaterial(base: THREE.Material): THREE.Material {
+  return spliced(base, 'dd-worn', { uTime: { value: 0 } }, '', '', {
+    color_fragment: `
+      vec2 ddAt = ddWorld + ddLocal.y * vec2(0.83, 0.57);
+      float ddGrime = ddNoise(ddAt * 3.1) * 0.6 + ddNoise(ddAt * 9.0 + 5.0) * 0.4;
+      diffuseColor.rgb *= 0.62 + 0.62 * ddGrime;
+      float ddChip = smoothstep(0.71, 0.76, ddNoise(ddAt * 11.0 + 17.0) * 0.6 + ddNoise(ddAt * 31.0) * 0.4);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.07, 0.066), 0.85 * ddChip);`,
+    roughnessmap_fragment: 'roughnessFactor = clamp(mix(0.62 - 0.4 * ddGrime, 0.42, ddChip), 0.1, 1.0);',
+    metalnessmap_fragment: 'metalnessFactor = mix(max(metalnessFactor, 0.3), 0.85, ddChip);',
+  });
+}
+
 export interface DeckPlates {
   color: THREE.Texture;
   relief: THREE.Texture;
@@ -173,7 +190,7 @@ export function platedDeckMaterial(plates: DeckPlates): THREE.Material {
         vec3 ddPlate = textureGrad(uPlate, ddUv, ddDx, ddDy).rgb;
         vec3 ddRelief = textureGrad(uRelief, ddUv, ddDx, ddDy).rgb;
         float ddWear = ddNoise(ddWorld * 0.42 + 7.0) * 0.65 + ddNoise(ddWorld * 1.6) * 0.35;
-        diffuseColor.rgb *= ddPlate * (0.6 + 0.8 * ddWear);
+        diffuseColor.rgb *= ddPlate * vec3(0.95, 1.0, 1.1) * (1.0 + 1.2 * ddWear);
         float ddBare = smoothstep(0.09, 0.26, dot(ddPlate, vec3(0.333)));`,
       roughnessmap_fragment: 'roughnessFactor = clamp(ddRelief.b + 0.16 * (ddWear - 0.5), 0.08, 1.0);',
       metalnessmap_fragment: 'metalnessFactor = mix(0.12, 0.95, ddBare);',
@@ -258,11 +275,11 @@ const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughne
   // Acid: dark and thick, bright veins, a hot rim, bubbles that swell and pop.
   waste: {
     shape: 'float ddD = ddPool(); if (ddD > 0.0) discard;',
-    color: 'mix(vec3(0.003, 0.014, 0.004), vec3(0.028, 0.105, 0.012), ddFlow) * mix(1.0, 0.45, smoothstep(-0.05, -0.32, ddD))',
-    glow: `vec3(0.24, 0.85, 0.05) * (0.05 * smoothstep(0.62, 0.9, ddFlow)
+    color: 'mix(vec3(0.006, 0.03, 0.006), vec3(0.05, 0.19, 0.016), ddFlow) * mix(1.0, 0.55, smoothstep(-0.05, -0.32, ddD))',
+    glow: `vec3(0.24, 0.85, 0.05) * (0.11 * smoothstep(0.55, 0.9, ddFlow)
       + 0.3 * smoothstep(-0.05, -0.012, ddD) + 0.38 * ddBubbles())`,
-    roughness: 0.2,
-    calm: 0.4,
+    roughness: 0.13,
+    calm: 0.7,
   },
   // Oil: near black, with a thin rainbow where the light slides over it.
   oil: {
@@ -326,7 +343,7 @@ export function liquidGeometry(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------- pits
 
 /** How far a pit drops. Well above the hall's own furnace (./arena). */
-const PIT_DEPTH = 1.9;
+const PIT_DEPTH = 1;
 
 const isPit = (t: TileDef | undefined): t is TileDef & { kind: 'pit' } => t?.kind === 'pit';
 
@@ -344,15 +361,16 @@ export function pitEdges(board: BoardDef, { x, y }: Position): { dx: number; dy:
     .map(([dx, dy]) => ({ dx, dy }));
 }
 
-/** The lining, top to bottom: depth (0-1) and colour. Steel bands, then the glow. */
+/**
+ * The lining, top to bottom: depth (0-1) and colour. A black lip, so it reads as
+ * a hole, then embers, shallow enough that every pit shows them from the play camera.
+ */
 const LINING: [number, THREE.Color][] = [
-  [0, new THREE.Color(0x2b3244)],
-  [0.16, new THREE.Color(0x1a1f2c)],
-  [0.17, new THREE.Color(0x06070c)],
-  [0.24, new THREE.Color(0x06070c)],
-  [0.25, new THREE.Color(0x202431)],
-  [0.55, new THREE.Color(0x1c0f10)],
-  [1, new THREE.Color(0x9c2f08)],
+  [0, new THREE.Color(0x10131c)],
+  [0.3, new THREE.Color(0x05060a)],
+  [0.5, new THREE.Color(0x2a0c06)],
+  [0.75, new THREE.Color(0x8a2606)],
+  [1, new THREE.Color(0xe0560e)],
 ];
 const STRIPES = [new THREE.Color(0xf2b632), new THREE.Color(0x14161d)];
 

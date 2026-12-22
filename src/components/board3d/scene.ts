@@ -268,7 +268,11 @@ const MAX_DT = 0.05;
 /** The key is one big lamp over the deck: its pool falls off to the corners. */
 const KEY_ANGLE = 0.56;
 /** The deck plates are darker than the lightMath numbers were tuned for. */
-const KEY_GAIN = 1.375;
+const KEY_GAIN = 1.75;
+/** Share of the big lamp that goes off for the winner. */
+const DIM_KEY = 0.72;
+/** How strongly everything mirrors the hall. */
+const HALL_LIGHT = 0.85;
 /** Seconds between handfuls of paper over the winner. */
 const SHOWER_EVERY = 0.25;
 /** How close the play camera comes to the champion. */
@@ -378,7 +382,7 @@ export async function createBoardScene(
   // Metal parts render black without something to reflect: the hall (./hallEnv).
   const envRT = hallEnvironment(renderer);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = HALL_LIGHT;
 
   // One hard key, very little fill: what the lamps miss goes dark, and the
   // reflections above are what keeps it from going black.
@@ -395,7 +399,7 @@ export async function createBoardScene(
   key.shadow.bias = -0.0015;
   key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0x7fd6ff, 0.75);
+  const rim = new THREE.DirectionalLight(0x7fd6ff, 1.3);
   scene.add(rim, rim.target);
 
   // A thin hot wire in a faint sheath: it must never hide the robots it crosses.
@@ -497,6 +501,8 @@ export async function createBoardScene(
   let flame: { pos: Position; t: number } | null = null;
   /** The winner's dance: who, and how far into it. */
   let party: { player: PlayerId; t: number } | null = null;
+  /** How far the hall has dimmed for the winner, 0 to 1. */
+  let dimmed = 0;
   /** Scratch, so dispatching an event allocates nothing. */
   const tmpPos = new THREE.Vector3();
   const tmpTo = new THREE.Vector3();
@@ -692,9 +698,9 @@ export async function createBoardScene(
   }
 
   /** Light the deck round `at` for a moment (see stepFlare). */
-  function flash(at: THREE.Vector3, color: number, intensity: number): void {
+  function flash(at: THREE.Vector3, color: number, intensity: number, y = 0.9): void {
     if (!flare || prefersReducedMotion()) return;
-    flare.position.set(at.x, 0.9, at.z);
+    flare.position.set(at.x, y, at.z);
     flare.color.setHex(color);
     flare.intensity = intensity;
   }
@@ -843,7 +849,13 @@ export async function createBoardScene(
               )
             : null;
         rig.fall(e.cause, dir, still);
-        if (e.cause === 'pit') particles.embers(cellCentre(e.at, tmpPos));
+        if (e.cause === 'pit') {
+          // The furnace takes it: fire and light come back up the shaft.
+          particles.embers(cellCentre(e.at, tmpPos));
+          flash(tmpPos, 0xff5a18, 60, 0.35);
+          if (!still) beacon.on(tmpPos, 0xff5a18, 1.1, 1.1);
+          if (!still) arena.cheer(0.9);
+        }
         break;
       }
       case 'robot-destroyed':
@@ -933,7 +945,7 @@ export async function createBoardScene(
 
   /** The thrown light dies away fast, to exactly 0 so the loop can sleep. */
   function stepFlare(dt: number): boolean {
-    if (!flare?.intensity) return false;
+    if (!flare?.intensity || dimmed) return false; // it is on the winner
     flare.intensity *= Math.exp(-dt * 7);
     if (flare.intensity < 0.05) flare.intensity = 0;
     return flare.intensity > 0;
@@ -951,11 +963,24 @@ export async function createBoardScene(
     rig.object.rotation.y += turn;
     rig.object.scale.set(ROBOT_SCALE * (2 - tall), ROBOT_SCALE * tall, ROBOT_SCALE * (2 - tall));
     if (Math.floor(party.t / SHOWER_EVERY) !== Math.floor(before / SHOWER_EVERY)) particles.shower(rig.object.position);
+    dimHall(Math.min(1, party.t / 1.2), rig.object.position);
     if (party.t >= PARTY_SECONDS) party = null;
     return true;
   }
 
+  /** Turn the hall down by `k` and the one free lamp onto the winner. Everything goes back at 0. */
+  function dimHall(k: number, at?: THREE.Vector3): void {
+    dimmed = k;
+    scene.environmentIntensity = HALL_LIGHT * (1 - 0.55 * k);
+    if (!nudge) key.intensity = KEY_REST.intensity * KEY_GAIN * (1 - DIM_KEY * k);
+    if (!flare) return;
+    flare.intensity = 7 * k;
+    flare.color.setHex(0xfff0d8);
+    if (at) flare.position.set(at.x + 0.5, 2.3, at.z + 1.3);
+  }
+
   function endParty(): void {
+    if (dimmed) dimHall(0);
     if (party) rigs.get(party.player)?.object.scale.setScalar(ROBOT_SCALE);
     party = null;
   }
@@ -990,7 +1015,7 @@ export async function createBoardScene(
     if (!nudge) return false;
     if (!stepNudge(nudge, dt)) nudge = null;
     const lit = nudgeLight(nudge);
-    key.intensity = lit.intensity * KEY_GAIN;
+    key.intensity = lit.intensity * KEY_GAIN * (1 - DIM_KEY * dimmed);
     key.color.setHex(lit.color);
     return nudge !== null;
   }
@@ -1384,7 +1409,11 @@ export async function createBoardScene(
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true); // #8405
-      dresses.get(r.player)?.update({ damage: r.damage, lit: !r.poweredDown && !r.virtual });
+      dresses.get(r.player)?.update({
+        damage: r.damage,
+        lit: r.visible && !r.poweredDown && !r.virtual,
+        facing: r.visible && !next.visual.winner,
+      });
       rig.setStack(stackIndex(next.visual.robots, seat, (a, b) => samePos(a.pos, b.pos))); // #8405
       rig.setBeamCovered(ghostCoversRobot(next.ghosts, seat, r.pos));
       // Treads, gait, wheels and the hover bob, or their rest poses.

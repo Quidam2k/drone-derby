@@ -81,15 +81,16 @@ export function fovWiden(travel: number): number {
 }
 
 // --------------------------------------------------- opening flyover (#7970)
-// The first time a board appears on this page the camera comes down from high
-// above and settles on the player's own view. Straight on, never round the
-// side: Todd asked for no needless turning (msg 80404). Additive, like the win
-// sweep: it never touches the persisted view.
+// The first time a board appears on this page the camera opens low and further
+// back, with the lit sign and the hall in the picture, then rises onto the
+// player's own view. Straight on, never round the side: Todd asked for no
+// needless turning (msg 80404). Additive, like the win sweep: it never touches
+// the persisted view.
 
 /** Seconds the opening flyover takes. */
-export const FLYOVER_SECONDS = 1.6;
+export const FLYOVER_SECONDS = 2.4;
 /** Where it starts, as offsets from the player's view. */
-const FLY_TILT_DEG = 16;
+const FLY_TILT_DEG = -15;
 /** Extra pull-back at the start, as a fraction of the settled distance. */
 const FLY_PULL = 0.3;
 

@@ -214,7 +214,10 @@ export class ParticleField {
 
   /** Embers thrown up a pit by something falling in. */
   embers(at: THREE.Vector3): void {
-    this.burst({ at: at.clone().setY(-1), count: 30, speed: 0.5, up: 4.2, life: 1.2, size: [0.1, 0.03], color: SPARK, cover: 0, gravity: 2.4, drag: 0.7, spread: 0.3 });
+    const deep = at.clone().setY(-1);
+    this.burst({ at: deep, count: 60, speed: 0.8, up: 6.4, life: 1.4, size: [0.1, 0.03], color: SPARK, cover: 0, gravity: 4.2, drag: 0.7, spread: 0.32 });
+    this.burst({ at: deep, count: 26, speed: 0.35, up: 4, life: 0.8, size: [0.6, 0.12], color: FIRE, cover: 0.15, gravity: -0.4, drag: 1.4, spread: 0.24 });
+    this.burst({ at: at.clone().setY(0), count: 14, speed: 0.4, up: 1.5, life: 1.9, size: [0.3, 1], color: SMOKE, cover: 0.55, gravity: -0.4, drag: 0.8, spread: 0.25 });
   }
 
   /** Paper for a claimed flag. */
@@ -236,7 +239,7 @@ export class ParticleField {
   /** A handful more over the winner, for as long as it dances. */
   shower(at: THREE.Vector3): void {
     this.burst(
-      { at: at.clone().setY(3.4), count: 9, speed: 0.4, up: 0.2, life: 3.2, size: [0.13, 0.11], color: FIRE, cover: 1, gravity: 1.7, drag: 1.1, paper: true, spread: 3 },
+      { at: at.clone().setY(3.4), count: 15, speed: 0.5, up: 0.2, life: 3.2, size: [0.15, 0.12], color: FIRE, cover: 1, gravity: 1.7, drag: 1.1, paper: true, spread: 3 },
       PAPER,
     );
   }

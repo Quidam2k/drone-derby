@@ -35,10 +35,11 @@ describe('flyover maths', () => {
       expect(w).toBeGreaterThanOrEqual(0);
       prev = w;
     }
-    expect(flyoverOffset(FLYOVER_SECONDS)).toEqual({ tilt: 0, pull: 0 });
+    const { tilt, pull } = flyoverOffset(FLYOVER_SECONDS);
+    expect(Math.abs(tilt) + Math.abs(pull)).toBe(0);
   });
 
-  it('comes in with the whole deck in the picture and the big screen out of it, on every board', () => {
+  it('opens on the whole sign, keeps the whole deck, and settles with the sign out of the picture, on every board', () => {
     for (const { factory } of Object.values(BUILTIN_BOARDS)) {
       const b = factory();
       const d = new CameraDirector(b, 16 / 9);
@@ -48,7 +49,9 @@ describe('flyover maths', () => {
         const { tilt, pull } = flyoverOffset(t);
         const at = { ...whole, distance: whole.distance * (1 + pull) };
         const from = { ...lens, tilt: lens.tilt + tilt };
-        expect(framed(screenCorners(b.width, b.height), at, from), b.name).toBe('out');
+        const sign = framed(screenCorners(b.width, b.height), at, from);
+        if (t < 0.7) expect(sign, b.name).toBe('whole');
+        if (t > 1.9) expect(sign, b.name).toBe('out');
         expect(framed(deck, at, from), b.name).toBe('whole');
       }
     }

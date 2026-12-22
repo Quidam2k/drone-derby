@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_BOARDS, autoFillProgram, checkpointPositions, createGame, createRng, executeTurn, spawnPos } from '../../engine';
-import type { GameState, Program } from '../../engine';
+import type { EngineEvent, GameState, Program } from '../../engine';
 import { initialVisual, visualAt } from '../replay/visualState';
-import { DERBY_FRAMING, emittersNear, nextFlags, playFrameFor } from './derbyFraming';
+import { DERBY_FRAMING, emittersNear, nextFlags, playFrameFor, registerPath } from './derbyFraming';
 import { clearFloor, holds, type Frame, type Lens } from './playCamera';
 import { FOV } from './camera';
 import { wholeBoardFit } from './viewMath';
@@ -23,6 +23,15 @@ function* turns(state: GameState, seed: number, count: number) {
 }
 
 describe("the derby's play camera (#8435)", () => {
+  it('makes room for a robot coming back only as it lands, not from the top of the register', () => {
+    const events = [
+      { type: 'register-started', register: 5 },
+      { type: 'robot-respawned', player: 'A', pos: { x: 11, y: 15 }, facing: 'N' },
+    ] as unknown as EngineEvent[];
+    expect(registerPath([], events, 0)).toEqual([]);
+    expect(registerPath([], events, 1)).toEqual([{ x: 11.5, z: 15.5 }]);
+  });
+
   // The board's window on a 16:9 TV at 1080p, 720p and 540p, and a tall phone.
   it.each([1516 / 916, 1000 / 600, 740 / 440, 0.78])(
     'keeps clear floor round every robot and rarely moves, at aspect %f',

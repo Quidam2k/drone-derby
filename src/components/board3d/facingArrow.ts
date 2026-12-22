@@ -18,14 +18,15 @@ export interface ArrowSize {
   y: number;
 }
 
-/** In tiles. The tip reaches into the next square, clear of the widest robot. */
-export const ARROW: ArrowSize = { from: 0.52, to: 0.98, halfWidth: 0.27, edge: 0.045, y: 0.13 };
+/** In tiles. Longer than it is wide, so that no tail corner can pass for the tip from any side. */
+export const ARROW: ArrowSize = { from: 0.44, to: 0.92, halfWidth: 0.21, edge: 0.04, y: 0.13 };
 const EDGE_COLOR = 0x07090e;
 /**
- * How much of it shows through whatever stands in front. Nearly all: a racer
- * facing away from the camera stands right on top of its own arrow.
+ * How much of it shows through whatever stands in front: nearly all for a racer
+ * facing away from the camera, which stands on its own arrow, and hardly any
+ * for one facing another way, where the thing in front is somebody else.
  */
-const HIDDEN_OPACITY = 0.92;
+const HIDDEN_OPACITY = { away: 0.92, other: 0.12 };
 /** Paler than the racer, so that one still stands out against its own back. */
 const PALER = 0.08;
 
@@ -73,11 +74,21 @@ export function facingArrow(color: THREE.ColorRepresentation, size: ArrowSize = 
         // See-through things write no depth, so it casts no contact shade.
         transparent: true,
         depthWrite: false,
-        opacity: hidden ? HIDDEN_OPACITY : 1,
+        opacity: 1,
         depthFunc: hidden ? THREE.GreaterDepth : THREE.LessEqualDepth,
       }),
     );
     mesh.renderOrder = 3;
+    if (hidden) {
+      mesh.onBeforeRender = (_r, _s, camera) => {
+        const m = mesh.matrixWorld.elements;
+        const [dx, dz] = [m[12] - camera.matrixWorld.elements[12], m[14] - camera.matrixWorld.elements[14]];
+        // -Z is ahead: 1 when it faces straight away from the camera.
+        const away = -(m[8] * dx + m[10] * dz) / (Math.hypot(m[8], m[10]) * Math.hypot(dx, dz) || 1);
+        const { away: most, other: least } = HIDDEN_OPACITY;
+        mesh.material.opacity = least + (most - least) * THREE.MathUtils.smoothstep(away, 0.35, 0.8);
+      };
+    }
     group.add(mesh);
   }
   return group;
