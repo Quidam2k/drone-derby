@@ -404,6 +404,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       const cloth = new THREE.Mesh(clothGeom, clothMat);
       cloth.position.y = POLE_H - BANNER_H / 2 - 0.03;
       cloth.castShadow = true;
+      cloth.name = 'flag cloth';
       flag.add(cloth);
       group.add(flag);
       banners.push({ flag, cloth, mat: clothMat, key: hexKey(f.pos), t: -1 });
@@ -436,6 +437,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       const c = hexToWorld(p.pos);
       const dir = facingVector(p.facing);
       const log = new THREE.Mesh(geom, craft);
+      log.name = 'battering log';
       log.position.set(c.x - dir.x * 0.4, 0, c.z - dir.z * 0.4);
       log.rotation.y = facingYaw(p.facing);
       log.castShadow = true;

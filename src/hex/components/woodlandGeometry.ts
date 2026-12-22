@@ -3,8 +3,8 @@
 // call however many parts it has. `crafted` parts carry coordinates for the
 // grain texture (./surroundings), laid along the wood or round the clay.
 //
-// The simple trees and bushes further down stand behind the podium
-// (./podiumScene); the garden's own plants are ./foliage.
+// The simple flowers and stumps further down dress the podium (./podiumScene);
+// the garden's own plants are ./foliage.
 
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -118,51 +118,6 @@ export function merged(parts: Geo[]): Geo {
 /** Leaves are near-white-green so the instance tint decides the hue. */
 export const LEAF = '#e4f2cf';
 
-export function oakGeometry(detail: number): Geo {
-  const crown: [number, number, number, number][] = [
-    [0, 1.25, 0, 0.55],
-    [0.38, 1.02, 0.1, 0.4],
-    [-0.34, 1.05, 0.18, 0.42],
-    [0.02, 1.0, -0.36, 0.4],
-    [0.05, 1.62, 0.02, 0.36],
-  ];
-  return merged([
-    part(new THREE.CylinderGeometry(0.09, 0.16, 0.95, 7).translate(0, 0.45, 0), '#8a6a4c'),
-    ...crown.map(([x, y, z, r], i) => part(lump(r, i === 0 || i === 4 ? detail : 0, 0.3, i + 1).translate(x, y, z), LEAF, 0.45)),
-  ]);
-}
-
-export function firGeometry(): Geo {
-  const tiers: [number, number, number][] = [
-    [0.55, 0.55, 0.8],
-    [1.0, 0.43, 0.72],
-    [1.42, 0.29, 0.62],
-  ];
-  return merged([
-    part(new THREE.CylinderGeometry(0.07, 0.1, 0.4, 6).translate(0, 0.18, 0), '#74553c'),
-    ...tiers.map(([y, r, h]) => part(new THREE.ConeGeometry(r, h, 8).translate(0, y, 0), '#b9d3a6', 0.5)),
-  ]);
-}
-
-export function tuftGeometry(): Geo {
-  const blades: Geo[] = [];
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    blades.push(
-      part(
-        new THREE.ConeGeometry(0.016, 0.13 + (i % 2) * 0.05, 3, 1, true)
-          .translate(0, 0.07, 0)
-          .rotateX(0.35)
-          .rotateY(a)
-          .translate(Math.sin(a) * 0.03, 0, Math.cos(a) * 0.03),
-        LEAF,
-        0.5,
-      ),
-    );
-  }
-  return merged(blades);
-}
-
 /** Stem, five petals, a yellow eye. Petals are white so the instance tint colours them. */
 export function flowerGeometry(stem: boolean): Geo {
   const y = stem ? 0.12 : 0;
@@ -191,18 +146,6 @@ export function mushroomGeometry(cap: string): Geo {
     parts.push(part(new THREE.OctahedronGeometry(0.011).translate(Math.cos(a) * 0.035, 0.112, Math.sin(a) * 0.035), '#ffffff', 0));
   }
   return merged(parts);
-}
-
-/** A bush: a few overlapping lumps, so it reads as leaves and not as a boulder. */
-export function bushGeometry(detail: number): Geo {
-  const lumps: [number, number, number, number][] = [
-    [0, 0.45, 0, 0.72],
-    [0.62, 0.3, 0.15, 0.5],
-    [-0.55, 0.32, 0.25, 0.52],
-    [0.08, 0.28, -0.58, 0.5],
-    [0.1, 0.3, 0.6, 0.46],
-  ];
-  return merged(lumps.map(([x, y, z, r], i) => part(lump(r, i === 0 ? detail : 0, 0.22, 50 + i).translate(x, y, z), LEAF, 0.5)));
 }
 
 /** A woven wicker basket: stakes, rows of weave, a plaited rim. `r` across the top, `h` tall. */
@@ -386,24 +329,4 @@ export function petalGeometry(): Geo {
   g.setAttribute('color', new THREE.BufferAttribute(color, 3));
   g.computeVertexNormals();
   return g;
-}
-
-/** A whole model as one vertex-coloured geometry: one draw call, no moving parts. */
-export function bakeModel(model: THREE.Object3D): Geo {
-  const parts: Geo[] = [];
-  model.updateMatrixWorld(true);
-  model.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const src = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-    const g = src.applyMatrix4(mesh.matrixWorld);
-    for (const attr of Object.keys(g.attributes)) if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
-    const { color } = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-    const n = g.getAttribute('position').count;
-    const c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) c.set([color.r, color.g, color.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    parts.push(g);
-  });
-  return merged(parts);
 }

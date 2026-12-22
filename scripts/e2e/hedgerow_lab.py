@@ -58,6 +58,8 @@ MOMENTS = {
     "whirlpool": ("millpond", "e.type === 'damage' && e.source === 'whirlpool'", 300, 1500, 160),
     "run": ("first-meadow", "e.type === 'racer-moved' && !e.leap && !e.pushed", 300, 1200, 100),
     "leap": ("first-meadow", "e.type === 'racer-moved' && e.leap", 300, 1500, 160),
+    # Six racers, six ways to face, dealt by --deal: the picture a stranger has to read.
+    "facings": ("hedge-garden", "facings", 0, 300, 100),
     "wade": ("millpond", "e.type === 'conveyor-moved' && board.cells[e.from.q + ',' + e.from.r].kind === 'water'", 300, 1200, 130),
 }
 
@@ -91,7 +93,7 @@ CLOCK = """(() => {
   };
 })();"""
 
-SETUP = """async ({ course, test, players, tv, before, staged }) => {
+SETUP = """async ({ course, test, players, tv, before, staged, deal }) => {
   document.body.innerHTML = '<div class="stage stage-meadow" style="position:fixed;inset:0;border-radius:0"><canvas id="c" style="width:100vw;height:100vh;display:block"></canvas></div>';
   document.documentElement.classList.add('hedgerow');
   if (tv) document.documentElement.classList.add('tv-mode');
@@ -102,7 +104,7 @@ SETUP = """async ({ course, test, players, tv, before, staged }) => {
   const { createHexScene } = await import('/src/hex/components/hexScene.ts');
   const board = HEX_BOARDS.find((b) => b.name.toLowerCase().replace(/ /g, '-') === course);
   if (!board) throw new Error('no course ' + course);
-  const wants = test && test !== 'opening' ? new Function('e', 'prev', 'board', 'return ' + test) : null;
+  const wants = test && test !== 'opening' && test !== 'facings' ? new Function('e', 'prev', 'board', 'return ' + test) : null;
   let found = null;
   for (let g = 0; g < 40 && !found; g++) {
     for (const turn of simulateRace(board, players, g).turns) {
@@ -119,7 +121,12 @@ SETUP = """async ({ course, test, players, tv, before, staged }) => {
     events = [{ type: 'turn-started', turn: prevState.turn }, ...new Function('a', 'b', 'return ' + staged)(up[1], up[2]), { type: 'turn-ended', turn: prevState.turn }];
     at = 1;
   }
+  if (test === 'facings') prevState = simulateRace(board, players, deal).turns[3].prevState;
   const initial = initialVisual(prevState);
+  if (test === 'facings') {
+    initial.racers.forEach((r, i) => { r.facing = (i * (deal % 2 ? 5 : 1) + deal) % 6; });
+    console.log('FACINGS', JSON.stringify(initial.racers.map((r) => [r.species, r.pos, r.facing, r.visible])));
+  }
   // When each event lands, as the replay plays them.
   const start = [];
   let t = 0;
@@ -198,7 +205,7 @@ def film(page, name, a) -> None:
         course, test, before, after, still_at = MOMENTS[name]
     began = time.time()
     page.goto(f"{a.base}?quality={a.quality}#/lab", wait_until="domcontentloaded")
-    info = page.evaluate(SETUP, {"course": a.course or course, "test": test, "players": a.players, "tv": not a.no_tv, "before": before, "staged": staged})
+    info = page.evaluate(SETUP, {"course": a.course or course, "test": test, "players": a.players, "tv": not a.no_tv, "before": before, "staged": staged, "deal": a.deal})
     box = page.evaluate("window.__lab.box()") if a.strips and test != "opening" else None
     path = f"{OUT}/{a.tag}-{name}"
     ms = 1000 / FPS
@@ -243,11 +250,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:5241/")
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--moments", default=",".join(m for m in MOMENTS if m != "full"))
+    ap.add_argument("--moments", default=",".join(m for m in MOMENTS if m not in ("full", "facings")))
     ap.add_argument("--course", default="", help="film every moment on this course instead")
+    ap.add_argument("--deal", type=int, default=0, help="which race and facings the `facings` picture shows")
     ap.add_argument("--players", type=int, default=6)
     ap.add_argument("--size", default="1516x916", help="the board's window on a 1080p TV")
     ap.add_argument("--quality", default="high")
+    ap.add_argument("--dpr", type=float, default=1, help="a phone's pixel density")
     ap.add_argument("--no-tv", action="store_true")
     ap.add_argument("--clips", action="store_true")
     ap.add_argument("--strips", action="store_true", help="ten cropped frames across each effect, in one picture")
@@ -261,9 +270,9 @@ def main() -> int:
     with sync_playwright() as pw:
         browser = launch(pw)
         for name in a.moments.split(","):
-            page = browser.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce" if a.still else None).new_page()
+            page = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=a.dpr, reduced_motion="reduce" if a.still else None).new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.on("console", lambda m: print("CONSOLE", m.text) if m.type == "error" else None)
+            page.on("console", lambda m: print("CONSOLE", m.text) if m.type == "error" or m.text.startswith("FACINGS") else None)
             page.add_init_script(CLOCK)
             try:
                 film(page, name, a)

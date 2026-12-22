@@ -13,7 +13,7 @@ import { FACINGS, hexKey, parseKey, step } from '../engine';
 import type { HexBoardDef, HexTileDef } from '../engine';
 import { HEX_SIZE, facingVector, hexCorners, hexToWorld } from './hexLayout';
 import { tileLook } from './hexBoardShared';
-import { hash01 } from './woodlandLayout';
+import { hash01, nearPit } from './woodlandLayout';
 import { lump, part } from './woodlandGeometry';
 
 export interface Turf {
@@ -312,17 +312,22 @@ function bladeMaterial(uTime: { value: number }): THREE.MeshStandardMaterial {
   return mat;
 }
 
+/** Turf blades start this far from the middle of a pit. */
+const PIT_CLEAR = HEX_SIZE + 0.14;
+/** How thick the earth wall is behind a pit on the course's rim. */
+const PIT_WALL = 0.13;
+
 /** The faces of soil showing wherever a hex stands next to nothing, or next to a pit. */
 function cliffGeometry(board: HexBoardDef): { geom: THREE.BufferGeometry | null; faces: CliffFace[] } {
   const faces: CliffFace[] = [];
   for (const key of Object.keys(board.cells)) {
     const tile = board.cells[key];
-    if (tile.kind === 'pit') continue;
+    const pit = tile.kind === 'pit';
     const h = parseKey(key);
     const c = hexCorners(h);
     for (const f of FACINGS) {
       const next = board.cells[hexKey(step(h, f))];
-      if (next && next.kind !== 'pit') continue;
+      if (next && (pit || next.kind !== 'pit')) continue;
       const out = facingVector(f);
       const mid = hexToWorld(h);
       // The two corners of this side: the pair whose midpoint lies along `out`.
@@ -330,7 +335,17 @@ function cliffGeometry(board: HexBoardDef): { geom: THREE.BufferGeometry | null;
         const q = c[(k + 1) % 6];
         return ((p.x + q.x) / 2 - mid.x) * out.x + ((p.z + q.z) / 2 - mid.z) * out.z > 0.499 * 0.999;
       });
-      faces.push({ a: c[i], b: c[(i + 1) % 6], out, depth: next ? PIT_DEPTH : CLIFF, top: isDry(tile) ? -0.03 : -0.12, pit: !!next, grass: paintOf(tile) !== TRAIL && isDry(tile) });
+      const [a, b] = [c[i], c[(i + 1) % 6]];
+      if (pit) {
+        // Nothing stands behind this side, so a wall of earth does: a hole has to look like one all round.
+        const grow = 1 + PIT_WALL * 2; // out from the pit's middle, so its ends meet the walls next door
+        const off = (p: { x: number; z: number }) => ({ x: mid.x + (p.x - mid.x) * grow, z: mid.z + (p.z - mid.z) * grow });
+        faces.push({ a: b, b: a, out: { x: -out.x, z: -out.z }, depth: PIT_DEPTH, top: -0.03, pit: true, grass: false });
+        faces.push({ a: off(a), b: off(b), out, depth: CLIFF, top: -0.03, pit: false, grass: false, ledge: { a, b } });
+        continue;
+      }
+      // No grass over a pit: its edge is the one line on the course nobody may misread.
+      faces.push({ a, b, out, depth: next ? PIT_DEPTH : CLIFF, top: isDry(tile) ? -0.03 : -0.12, pit: !!next, grass: !next && paintOf(tile) !== TRAIL && isDry(tile) });
     }
   }
   if (!faces.length) return { geom: null, faces };
@@ -373,6 +388,17 @@ function cliffGeometry(board: HexBoardDef): { geom: THREE.BufferGeometry | null;
     g.computeVertexNormals();
     return g;
   });
+  // The tops of the walls behind the rim's pits.
+  for (const { a, b, ledge, top } of faces) {
+    if (!ledge) continue;
+    const g = new THREE.BufferGeometry();
+    const ring = [ledge.a, ledge.b, b, a];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(ring.flatMap((p) => [p.x, top, p.z]), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(ring.flatMap(() => strata[2].toArray()), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.computeVertexNormals();
+    parts.push(g);
+  }
   const geom = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return { geom, faces };
@@ -386,6 +412,8 @@ interface CliffFace {
   top: number;
   pit: boolean;
   grass: boolean;
+  /** The inner edge of the wall's top, when this is the back of a pit's wall. */
+  ledge?: { a: { x: number; z: number }; b: { x: number; z: number } };
 }
 
 /** A root hanging out of the soil, unit sized, curling down from the origin toward +z. */
@@ -444,6 +472,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
       }
     });
     geom.setAttribute('aTile', new THREE.InstancedBufferAttribute(info, 4));
+    tiles.name = 'tiles';
     tiles.receiveShadow = true;
     group.add(tiles);
   }
@@ -452,6 +481,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
   const { geom: cliff, faces } = cliffGeometry(board);
   if (cliff) {
     const soil = new THREE.Mesh(keep(cliff), keep(soilMaterial()));
+    soil.name = 'cliff';
     soil.receiveShadow = true;
     soil.castShadow = opts.high;
     group.add(soil);
@@ -459,8 +489,9 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
     const stones: THREE.Matrix4[] = [];
     const roots: THREE.Matrix4[] = [];
     faces.forEach((s, f) => {
+      if (s.pit) return;
       const along = Math.atan2(s.out.x, s.out.z);
-      for (let i = 0; i < (s.pit ? 3 : opts.high ? 6 : 4); i++) {
+      for (let i = 0; i < (opts.high ? 6 : 4); i++) {
         const u = hash01(f, i, 301);
         const v = 0.12 + hash01(f, i, 302) * 0.8;
         const r = 0.025 + hash01(f, i, 303) ** 2 * 0.075;
@@ -489,6 +520,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
         mesh.setMatrixAt(i, x);
         mesh.setColorAt(i, color.set(hues[Math.floor(hash01(i, 321) * hues.length)]));
       });
+      mesh.name = list === roots ? 'cliff roots' : 'cliff stones';
       mesh.receiveShadow = true;
       // Too small for contact shade to show on.
       mesh.userData.noAO = true;
@@ -508,6 +540,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
       const c = hexToWorld(parseKey(key));
       floor.setMatrixAt(i, m.makeTranslation(c.x, -PIT_DEPTH + 0.02, c.z));
     });
+    floor.name = 'pit floors';
     floor.userData.noAO = true;
     group.add(floor);
   }
@@ -526,6 +559,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
       if (hash01(seed, 343) > 0.92) c.lerp(straw, 0.7);
       spots.push({ m: new THREE.Matrix4().compose(at.set(x, y, z), quat, size.set(wide, tall, tall)), c: c.multiplyScalar(shade) });
     };
+    const pitBy = nearPit(board);
     let n = 0;
     for (const key of dry) {
       const tile = board.cells[key];
@@ -542,10 +576,11 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
         const edge = Math.max(Math.abs(z), Math.abs(x) * 0.8660254 + Math.abs(z) * 0.5) / 0.5;
         // Short, and shorter still toward the seam, so the hexes stay countable.
         if (edge > 0.9 || (mown && edge < 0.7)) continue;
+        if (pitBy({ x: c.x + x, z: c.z + z }, PIT_CLEAR)) continue;
         blade(c.x + x, -0.004, c.z + z, hash01(q, r, i, 333) * 6.283, hash01(q, r, i, 334) * 0.3, (0.05 + hash01(q, r, i, 335) * 0.045) * (edge > 0.76 ? 0.65 : 1), n);
       }
     }
-    // Long grass hanging over every edge of the course, and into the pits.
+    // Long grass hanging over every outer edge of the course.
     faces.forEach((s, f) => {
       if (!s.grass) return;
       const yaw = Math.atan2(s.out.x, s.out.z);
@@ -571,6 +606,7 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
         grass.setMatrixAt(i, b.m);
         grass.setColorAt(i, b.c);
       });
+      grass.name = 'turf grass';
       grass.receiveShadow = true;
       grass.frustumCulled = false;
       grass.userData.noAO = true;

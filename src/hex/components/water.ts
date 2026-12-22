@@ -721,12 +721,15 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
   };
 
   const surface = new THREE.Mesh(keep(surfaceGeometry(map, shore, high ? 5 : 3)), keep(surfaceMaterial(uniforms, high)));
+  surface.name = 'water';
   surface.receiveShadow = true;
   const bank = new THREE.Mesh(keep(bankGeometry(map, shore, high)), keep(bankMaterial(uniforms)));
+  bank.name = 'banks';
   bank.receiveShadow = true;
   group.add(bank, surface);
   if (map.mouths.length) {
     const fall = new THREE.Mesh(keep(fallGeometry(map.mouths)), keep(fallMaterial(uniforms)));
+    fall.name = 'waterfalls';
     fall.renderOrder = 1;
     fall.userData.noAO = true;
     group.add(fall);
