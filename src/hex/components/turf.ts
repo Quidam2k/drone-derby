@@ -77,7 +77,7 @@ const NOISE = /* glsl */ `
   }`;
 
 /** The turf's own colours, shared by the tile shader and the blades standing on it. */
-const GRASS = { sun: '#7d9446', deep: '#426631', dry: '#a3935a' } as const;
+const GRASS = { sun: '#88984e', deep: '#4e6f3a', dry: '#ab9a62' } as const;
 
 /** A hex tile: a level top that rounds off into a narrow mown seam, then a skirt into the soil. */
 function tileGeometry(): THREE.BufferGeometry {
@@ -205,7 +205,7 @@ function tileMaterial(uTime: { value: number }): THREE.MeshStandardMaterial {
           tCol = mix(tGrass, mix(tDeep, tSun, 0.35) * (0.8 + 0.3 * tBlade), smoothstep(0.96, 0.84, tRim));
         }
         // The seam between hexes: a thin worn line, broken up, never ruled.
-        float seam = smoothstep(0.93, 0.995, tRim + (tFine - 0.5) * 0.05);
+        float seam = smoothstep(0.915, 0.975, tRim + (tFine - 0.5) * 0.05);
         tCol = mix(tCol, tSoil * 0.55, seam * (vTile.x > 0.5 && vTile.x < 1.5 ? 0.4 : 0.8));
         // Down the skirt the turf turns to roots and soil.
         tCol = mix(tCol, tSoil * 0.7, smoothstep(-0.04, -0.09, vTurf.y));
@@ -532,8 +532,9 @@ export function buildTurf(board: HexBoardDef, opts: { high: boolean }): Turf {
         const x = (hash01(q, r, i, 331) * 2 - 1) * HEX_SIZE;
         const z = (hash01(q, r, i, 332) - 0.5) * 1;
         const edge = Math.max(Math.abs(z), Math.abs(x) * 0.8660254 + Math.abs(z) * 0.5) / 0.5;
-        if (edge > 0.97 || (mown && edge < 0.72)) continue;
-        blade(c.x + x, -0.004, c.z + z, hash01(q, r, i, 333) * 6.283, hash01(q, r, i, 334) * 0.3, 0.07 + hash01(q, r, i, 335) * 0.075, n);
+        // Short, and shorter still toward the seam, so the hexes stay countable.
+        if (edge > 0.9 || (mown && edge < 0.7)) continue;
+        blade(c.x + x, -0.004, c.z + z, hash01(q, r, i, 333) * 6.283, hash01(q, r, i, 334) * 0.3, (0.05 + hash01(q, r, i, 335) * 0.045) * (edge > 0.76 ? 0.65 : 1), n);
       }
     }
     // Long grass hanging over every edge of the course, and into the pits.

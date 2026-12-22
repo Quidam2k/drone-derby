@@ -34,18 +34,21 @@ import {
   type FollowMode,
 } from '../../services/viewSettings';
 import {
+  blend,
   frameFor,
-  NO_FLOURISH,
-  opening,
+  nextFlags,
+  openingLeft,
+  openingPose,
   OPENING_SECONDS,
   planFrame,
   registerPoints,
   spring,
-  startLine,
   WIN_SECONDS,
-  winning,
+  winPose,
+  winShare,
   type Frame,
   type Lens,
+  type Pose,
 } from './hexCamera';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, sameHex, step } from '../engine';
 import { stackIndex } from '../../components/replay/stacking';
@@ -114,6 +117,12 @@ const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 /** Shortest gap between frames while nothing but the ambience moves. */
 const AMBIENT_FRAME_MS = 30;
+/** The shared finishing pass, turned down for daylight: shade keeps its detail, greens stay calm. */
+const DAYLIGHT_GRADE = {
+  bloom: { strength: 0.28 },
+  grade: { saturation: 0.98, contrast: 0.35, vignette: 0.4 },
+  ao: { radius: 0.4, intensity: 0.9 },
+};
 const VIEW_TAU = 0.12;
 /** How quickly the play camera settles: about a second and a half, whatever the distance. */
 const CAMERA_RATE = 3.2;
@@ -601,7 +610,7 @@ export async function createHexScene(
   scene.add(marks.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
-  let post = postModule?.createPost(renderer, scene, camera) ?? null;
+  let post = postModule?.createPost(renderer, scene, camera, DAYLIGHT_GRADE) ?? null;
   /** The player's eased viewpoint (yaw, tilt, zoom). */
   const view: View = { ...getView() };
   /** The frame the camera is easing toward (or a pan put it on), and where it is now. */
@@ -711,12 +720,14 @@ export async function createHexScene(
       }
       // Knocked out, or no local player: watch the race instead of an empty hex.
     }
-    if (!current.events) {
+    // Choosing moves, or the turn is over: the whole course, starts and pads included.
+    if (!current.events || current.currentEvent?.type === 'turn-ended') {
       Object.assign(wanted, whole);
       return;
     }
-    const on = current.visual.racers.filter((r) => r.visible).map((r) => r.pos);
-    Object.assign(wanted, planFrame(registerPoints(board, on, current.events, current.cursor ?? 0), wanted, whole, lens()));
+    const on = current.visual.racers.filter((r) => r.visible);
+    const path = registerPoints(board, on.map((r) => r.pos), current.events, current.cursor ?? 0);
+    Object.assign(wanted, planFrame(path, nextFlags(board, on), wanted, whole, lens()));
   }
 
   /** Ease the camera. Returns true while moving. */
@@ -744,23 +755,18 @@ export async function createHexScene(
     cameraPlaced = true;
 
     // The opening and the win lie on top: the player's own view never moves.
-    let show = NO_FLOURISH;
-    subject.set(held.x, 0, held.z);
+    let pose: Pose = { ...held, distance: composeDistance(held.distance, view.zoom), y: 0, yaw: view.yaw, tilt: view.tilt };
     if (win) {
       win.t += dt;
-      show = winning(win.t, view.tilt);
-      subject.lerp(tmpTo.set(win.x, 0.35, win.z), show.pull);
+      pose = blend(pose, winPose(win), winShare(win.t));
     } else if (openT !== null) {
       openT += dt;
       if (still() || openT >= OPENING_SECONDS) openT = null;
-      else {
-        show = opening(openT, view.tilt);
-        const line = startLine(board, bounds);
-        subject.lerp(tmpTo.set(line.x, 0.3, line.z), show.pull);
-      }
+      else pose = blend(pose, openingPose(current.visual.racers.map((r) => hexToWorld(r.pos)), lens()), openingLeft(openT));
     }
-    distance = composeDistance(held.distance, view.zoom) * show.reach;
-    const off = cameraOffset(view.yaw + show.yaw, Math.min(TILT_MAX, view.tilt + show.tilt), distance);
+    subject.set(pose.x, pose.y, pose.z);
+    distance = pose.distance;
+    const off = cameraOffset(pose.yaw, Math.min(TILT_MAX, pose.tilt), distance);
     camera.position.set(subject.x + off.x, subject.y + off.y, subject.z + off.z);
     camera.lookAt(subject);
     return openT !== null || (win !== null && win.t < WIN_SECONDS) || turning || gliding || Math.abs(want.zoom - view.zoom) > 0.002;
@@ -1116,6 +1122,12 @@ export async function createHexScene(
     if (openT === null && !win) cameraPlaced = false;
     requestFrame();
   }
+  // Any tap or key ends the opening: nobody waits for it.
+  const skipOpening = () => {
+    if (openT !== null) openT = Math.max(openT, OPENING_SECONDS - 0.7);
+  };
+  window.addEventListener('pointerdown', skipOpening);
+  window.addEventListener('keydown', skipOpening);
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
 
@@ -1165,6 +1177,11 @@ export async function createHexScene(
     next.visual.racers.forEach((r, seat) => {
       const rig = rigFor(r.player, seat, r.pos, r.facing);
       place(rig, r.pos, r.facing);
+      // The winner turns to take its bow; the race is over, so its facing no longer matters.
+      if (r.player === next.visual.winner && !isStill) {
+        const at = hexToWorld(r.pos);
+        rig.setWorldTarget(at.x, at.z, Math.PI + THREE.MathUtils.degToRad(view.yaw + winPose(at).yaw + 24));
+      }
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true);
@@ -1232,6 +1249,8 @@ export async function createHexScene(
       unsubscribe();
       REDUCED_MOTION?.removeEventListener?.('change', requestFrame);
       observer.disconnect();
+      window.removeEventListener('pointerdown', skipOpening);
+      window.removeEventListener('keydown', skipOpening);
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();
