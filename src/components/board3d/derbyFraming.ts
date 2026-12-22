@@ -3,11 +3,13 @@
 
 import type { BoardDef, EngineEvent, Position } from '../../engine';
 import { checkpointPositions } from '../../engine';
+import { laserMuzzle } from './boardMesh';
+import { laserReach } from './laserLines';
 import type { RobotVisual } from '../replay/visualState';
-import { holds, planFrame, roomy, type Frame, type Ground, type Lens } from './playCamera';
+import { clearFloor, holds, planFrame, type Frame, type Ground, type Lens } from './playCamera';
 
-/** The margin is a square and a half beyond a robot's own tile; `nearest` suits the derby's 27 degree lens. */
-export const DERBY_FRAMING = { nearest: 11.5, fill: 0.98, margin: 2 };
+/** The margin is a full square and a bit beyond a robot's own tile; `nearest` suits the derby's 27 degree lens. */
+export const DERBY_FRAMING = { nearest: 11.5, fill: 0.98, margin: 1.7, stretch: 1.2, centre: true };
 /** Top of a flag on its pole. */
 const FLAG_TALL = 1.15;
 
@@ -38,6 +40,18 @@ export function nextFlags(board: BoardDef, robots: readonly RobotVisual[]): Grou
   return [...new Set(on.flatMap((r) => flags[r.checkpoints] ?? []))].sort((a, b) => reach(a) - reach(b)).map(flagGround);
 }
 
+/** Where the emitters stand whose beams cross the floor the robots are on: a beam must not come from nowhere. */
+export function emittersNear(board: BoardDef, path: readonly Ground[]): Ground[] {
+  const xs = path.map((p) => p.x);
+  const zs = path.map((p) => p.z);
+  const inside = (p: Position) =>
+    p.x + 0.5 >= Math.min(...xs) - 1 && p.x + 0.5 <= Math.max(...xs) + 1 && p.y + 0.5 >= Math.min(...zs) - 1 && p.y + 0.5 <= Math.max(...zs) + 1;
+  return board.lasers.filter((l) => laserReach(board, l, () => false).some(inside)).map((l) => {
+    const { x, z } = laserMuzzle(l);
+    return { x, z };
+  });
+}
+
 /** The frame to hold right now. Within a register it only ever opens up, and only if someone would leave it. */
 export function playFrameFor(
   board: BoardDef,
@@ -51,9 +65,11 @@ export function playFrameFor(
 ): Frame {
   const path = registerPath(robots, events, cursor);
   const fresh = newTurn || cursor === 0 || events[cursor - 1]?.type === 'register-started';
-  if (!fresh && (now.distance === whole.distance || holds(roomy(path, DERBY_FRAMING.margin), now, lens))) return now;
+  if (!fresh && (now.distance === whole.distance || holds(clearFloor(path, DERBY_FRAMING.margin, board), now, lens))) return now;
   return planFrame(path, nextFlags(board, robots), now, whole, lens, {
     ...DERBY_FRAMING,
+    bounds: board,
+    extras: emittersNear(board, path),
     things: checkpointPositions(board).map(flagGround),
   });
 }

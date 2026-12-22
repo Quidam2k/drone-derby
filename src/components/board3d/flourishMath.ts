@@ -127,3 +127,31 @@ export function tvSway(t: number): number {
   const fade = Math.min(1, t / SWAY_FADE_SECONDS);
   return SWAY_DEG * fade * Math.sin((2 * Math.PI * t) / SWAY_PERIOD);
 }
+
+// ---------------------------------------------------- the winner's dance (#8435)
+/** Seconds the winner celebrates before it stands still and the loop may sleep. */
+export const PARTY_SECONDS = 14;
+const HOP_SECONDS = 0.8;
+const HOP_TILES = 0.34;
+
+/**
+ * The winner hopping: height in tiles, extra turn in radians, and how tall it
+ * stands (1 is its own height). Every third hop is a full spin, which leaves it
+ * facing the way it was. Exactly at rest before the start and from the end on.
+ */
+export function victoryPose(t: number): { y: number; turn: number; tall: number } {
+  if (!(t > 0 && t < PARTY_SECONDS)) return { y: 0, turn: 0, tall: 1 };
+  const hop = Math.floor(t / HOP_SECONDS);
+  // The last hop would be cut off half way: stand still instead.
+  if ((hop + 1) * HOP_SECONDS > PARTY_SECONDS) return { y: 0, turn: 0, tall: 1 };
+  const u = t / HOP_SECONDS - hop;
+  // The first and last fifth of a hop are on the ground: crouch, then land.
+  const air = Math.min(1, Math.max(0, (u - 0.2) / 0.6));
+  const crouch = u < 0.2 ? Math.sin((u / 0.2) * Math.PI) : u > 0.8 ? Math.sin(((u - 0.8) / 0.2) * Math.PI) : 0;
+  const spin = hop % 3 === 2;
+  return {
+    y: HOP_TILES * (spin ? 1.5 : 1) * 4 * air * (1 - air),
+    turn: spin ? air * air * (3 - 2 * air) * Math.PI * 2 : 0,
+    tall: 1 - 0.16 * crouch + 0.1 * Math.sin(air * Math.PI),
+  };
+}

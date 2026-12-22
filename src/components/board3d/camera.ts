@@ -103,7 +103,7 @@ const OVERHANG = 1.5;
 const VIEW_TAU = 0.12;
 /** How briskly the play camera glides to a new frame, per second. About 1.3 s to arrive. */
 const PLAY_RATE = 3.4;
-/** The win looks the champion in the eye: degrees the camera drops, and how fast. */
+/** The win looks the champion in the eye: degrees the camera drops at most, and how fast. */
 export const HERO_TILT = -17;
 const HERO_RATE = 2.6;
 
@@ -227,7 +227,7 @@ export class CameraDirector {
     // — it would skip the re-centring the new board's dimensions need.
     this.shot = null;
     this.release();
-    this.setHero(false);
+    this.setHero(0);
     this.shotAt = now();
     this.wide = true;
     this.radius = MIN_RADIUS;
@@ -439,9 +439,9 @@ export class CameraDirector {
     this.glide.x = this.glide.z = this.glide.distance = 0;
   }
 
-  /** Drop to the winner's eye line, or come back up. */
-  setHero(on: boolean): void {
-    this.heroWanted = on && !this.still ? HERO_TILT : 0;
+  /** Tip toward the winner's eye line by this many degrees (negative is lower), or 0 to come back up. */
+  setHero(drop: number): void {
+    this.heroWanted = this.still ? 0 : drop;
   }
 
   /** The framed cell, in board coordinates. */

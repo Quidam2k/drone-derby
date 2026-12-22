@@ -93,6 +93,17 @@
 .tv-mode .replay-screen .card-in-play .card-art { width: 3.2rem; height: 3.2rem; }
 .tv-mode .replay-screen .card-in-play .card-priority { font-size: 1.1rem; }
 .tv-mode .replay-screen .caption { font-size: 1.6rem; font-weight: 600; }
+/* The board sets the height, never the cards: six of them pushed it off a 720p screen. */
+.tv-mode .replay-screen .game-layout:has(.robot-card) { grid-template-rows: minmax(0, 1fr); }
+.tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) { gap: min(0.7rem, 1vh); }
+.tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .robot-card { --art: min(5.6rem, 9vh); padding-block: min(0.55rem, 0.6vh); }
+.tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .card-in-play { width: min(4.8rem, 7.4vh); height: min(6rem, 9.2vh); }
+.tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .card-art { width: min(3.2rem, 4.8vh); height: min(3.2rem, 4.8vh); }
+.tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .card-priority { font-size: min(1.1rem, 2.1vh); }
+@media (max-height: 640px) {
+  .tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .player-name { font-size: 1rem; line-height: 1.25; }
+  .tv-mode .replay-screen .player-strip:has(.robot-card:nth-child(5)) .player-stats { font-size: 0.85rem; line-height: 1.25; margin: 0; }
+}
 
 /* The board key: two real columns once it gets long. */
 .tv-legend:has(.board-legend-rows li:nth-child(10)) .board-legend-rows {

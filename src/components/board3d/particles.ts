@@ -232,6 +232,14 @@ export class ParticleField {
     );
   }
 
+  /** A handful more over the winner, for as long as it dances. */
+  shower(at: THREE.Vector3): void {
+    this.burst(
+      { at: at.clone().setY(3.4), count: 9, speed: 0.4, up: 0.2, life: 3.2, size: [0.13, 0.11], color: FIRE, cover: 1, gravity: 1.7, drag: 1.1, paper: true, spread: 3 },
+      PAPER,
+    );
+  }
+
   /** A hurt robot's trail: a wisp of smoke, and a spit of sparks if `badly`. */
   wound(at: THREE.Vector3, badly: boolean): void {
     this.burst({ at, count: badly ? 2 : 1, speed: 0.12, up: 0.75, life: 1.6, size: [0.2, 0.8], color: SMOKE, cover: badly ? 0.7 : 0.5, gravity: -0.25, drag: 0.6, spread: 0.1 });

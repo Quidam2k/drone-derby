@@ -10,7 +10,7 @@
 // frame and then nothing.
 
 import * as THREE from 'three';
-import { createArena } from './arena';
+import { createArena, screenCorners } from './arena';
 import { hallEnvironment } from './hallEnv';
 import { detectQuality, QUALITY, qualityPinned } from './quality';
 import { FrameGovernor } from './frameGovernor';
@@ -29,7 +29,7 @@ import {
   subscribe,
 } from '../../services/viewSettings';
 import { buildBoard, laserMuzzle, type BoardMeshes } from './boardMesh';
-import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS } from './camera';
+import { CameraDirector, cellCentre, cellShot, HERO_TILT, ROBOT_RADIUS } from './camera';
 import { attachViewControls } from './controls';
 import {
   LOOKAHEAD,
@@ -70,14 +70,15 @@ import { createPhaseMarks } from './phaseMarks';
 import { createLaserLines } from './laserLines';
 import { ParticleField } from './particles';
 import { playFrameFor, registerPath } from './derbyFraming';
-import { planFrame } from './playCamera';
+import { framed, planFrame, type Frame } from './playCamera';
 import { Burns, Wreckage } from './aftermath';
 import { buildAstra } from './astra';
 import { Beacon } from './beacon';
 import { loadDeckPlates } from './surfaces';
-import { dressRobot, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
+import { dressRobot, oneCoat, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
+import { PARTY_SECONDS, victoryPose } from './flourishMath';
 import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
 import { bumpRingRiders } from '../replay/eventPresentation';
 
@@ -268,6 +269,8 @@ const MAX_DT = 0.05;
 const KEY_ANGLE = 0.56;
 /** The deck plates are darker than the lightMath numbers were tuned for. */
 const KEY_GAIN = 1.375;
+/** Seconds between handfuls of paper over the winner. */
+const SHOWER_EVERY = 0.25;
 /** How close the play camera comes to the champion. */
 const WIN_DISTANCE = 8.5;
 /**
@@ -492,6 +495,8 @@ export async function createBoardScene(
   let nudge: Nudge | null = null;
   /** The flamer currently flaring, and how far into its burst it is. */
   let flame: { pos: Position; t: number } | null = null;
+  /** The winner's dance: who, and how far into it. */
+  let party: { player: PlayerId; t: number } | null = null;
   /** Scratch, so dispatching an event allocates nothing. */
   const tmpPos = new THREE.Vector3();
   const tmpTo = new THREE.Vector3();
@@ -554,12 +559,20 @@ export async function createBoardScene(
     aimLights();
   }
 
+  /** Chassis ready for a dressed robot, built once per look. */
+  const coats = new Map<number, THREE.Group | null>();
+  function coated(look: number): THREE.Group | null {
+    const plain = chassis[look % chassis.length] ?? null;
+    if (!coats.has(look)) coats.set(look, plain && oneCoat(plain, look));
+    return coats.get(look) ?? null;
+  }
+
   function rigFor(r: RobotVisual, seat: number): RobotRig {
     let rig = rigs.get(r.player);
     if (!rig) {
       // The player's own robot (#8411): bot and colour follow what they were dealt.
       const look = colourOf(r, seat);
-      rig = new RobotRig(chassis[look % chassis.length] ?? null, look);
+      rig = new RobotRig(coated(look), look);
       rigs.set(r.player, rig);
       dresses.set(r.player, dressRobot(rig.object, look));
       scene.add(rig.object);
@@ -875,6 +888,7 @@ export async function createBoardScene(
         if (!still) nudge = startNudge('win');
         if (!still) arena.cheer(4);
         particles.celebrate(board.width, board.height);
+        if (!still) party = { player: e.player, t: 0 };
         // The one moment the camera gets to perform. Additive and short; see
         // ./flourishMath. `director` refuses it under reduced motion anyway,
         // but the guard keeps the three win reactions reading as one rule.
@@ -923,6 +937,27 @@ export async function createBoardScene(
     flare.intensity *= Math.exp(-dt * 7);
     if (flare.intensity < 0.05) flare.intensity = 0;
     return flare.intensity > 0;
+  }
+
+  /** Hops, spins and paper for the winner. Runs after the rigs, which put it back on the ground each frame. */
+  function stepParty(dt: number): boolean {
+    if (!party) return false;
+    const before = party.t;
+    party.t += dt;
+    const rig = rigs.get(party.player);
+    if (!rig) return false;
+    const { y, turn, tall } = victoryPose(party.t);
+    rig.object.position.y += y;
+    rig.object.rotation.y += turn;
+    rig.object.scale.set(ROBOT_SCALE * (2 - tall), ROBOT_SCALE * tall, ROBOT_SCALE * (2 - tall));
+    if (Math.floor(party.t / SHOWER_EVERY) !== Math.floor(before / SHOWER_EVERY)) particles.shower(rig.object.position);
+    if (party.t >= PARTY_SECONDS) party = null;
+    return true;
+  }
+
+  function endParty(): void {
+    if (party) rigs.get(party.player)?.object.scale.setScalar(ROBOT_SCALE);
+    party = null;
   }
 
   /** Seconds since hurt robots last puffed. */
@@ -1071,6 +1106,7 @@ export async function createBoardScene(
 
     let moving = director.step(dt);
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
+    moving = stepParty(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     // Effects, the beam punch and the key lift all keep the loop alive — without
     // this a Playwright screenshot lands mid-animation, and half an effect is
@@ -1165,6 +1201,20 @@ export async function createBoardScene(
     return Math.max(1, Math.min(LOOKAHEAD, reel.until - start));
   }
 
+  /** Low and close on the champion, as low as keeps the big screen whole or right out of the picture. */
+  function winFrame(champion: RobotVisual): Frame {
+    const at = registerPath([champion], [], 0);
+    const sign = screenCorners(board.width, board.height);
+    let frame: Frame | null = null;
+    for (let drop = HERO_TILT; drop <= 6 && !frame; drop++) {
+      director.setHero(drop);
+      const whole = director.wholeFrame();
+      const shot = planFrame(at, [], whole, whole, director.lens(), { nearest: WIN_DISTANCE, margin: 0.8 });
+      if (shot === whole || framed(sign, shot, director.lens()) !== 'cut') frame = shot;
+    }
+    return frame ?? director.wholeFrame();
+  }
+
   /**
    * Point the director at whatever the current follow mode says. Idempotent, so
    * it is safe to call on every update as well as on a mode change — and in
@@ -1211,24 +1261,22 @@ export async function createBoardScene(
     if (!reel && (tvMode || current.events) && !prefersReducedMotion()) {
       const { robots, winner } = current.visual;
       const champion = winner ? robots.find((r) => r.player === winner && r.visible) : undefined;
-      director.setHero(!!champion);
+      director.setHero(0);
       const whole = director.wholeFrame();
       // Choosing moves, or the turn is over: the whole board.
       if (!champion && (!current.events || current.currentEvent?.type === 'turn-ended')) {
         director.hold(whole);
         return;
       }
-      const now = director.playFrame() ?? whole;
-      const lens = director.lens();
-      director.hold(
-        champion
-          ? planFrame(registerPath([champion], [], 0), [], now, whole, lens, { nearest: WIN_DISTANCE, margin: 0.8 })
-          : playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, lens, current.events !== framedTurn),
-      );
+      if (champion) director.hold(winFrame(champion));
+      else {
+        const now = director.playFrame() ?? whole;
+        director.hold(playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, director.lens(), current.events !== framedTurn));
+      }
       framedTurn = current.events;
       return;
     }
-    director.setHero(false);
+    director.setHero(0);
     const window = current.events
       ? lookaheadWindow(current.events, current.cursor ?? 0, lookaheadSpan())
       : // Live views and any caller that hasn't opted into look-ahead: the
@@ -1309,6 +1357,7 @@ export async function createBoardScene(
       wreckage.clear();
       if (next.events && next.events === current.events) burns.clear();
       beacon.off();
+      endParty();
     }
     current = next;
     // Online, every query update brings a fresh copy of the same board. Only a
@@ -1515,6 +1564,7 @@ export async function createBoardScene(
       sheathMat.dispose();
       burns.dispose();
       wreckage.clear();
+      for (const bot of coats.values()) bot?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       for (const bot of broken.values()) {
         bot.traverse((o) => {
           const mesh = o as THREE.Mesh;

@@ -90,6 +90,14 @@ export function frameFor(points: readonly Ground[], lens: Lens, nearest = NEARES
   return f;
 }
 
+/** Where an upright rectangle (a sign) is in this frame, from its corners: all of it, none of it, or cut by an edge. */
+export function framed(corners: readonly { x: number; y: number; z: number }[], f: Frame, lens: Lens): 'whole' | 'cut' | 'out' {
+  const at = corners.map((c) => project(c, c.y, f, lens));
+  if (at.every((p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1)) return 'whole';
+  const past = (k: 'x' | 'y', side: 1 | -1) => at.every((p) => p[k] * side >= 1);
+  return past('x', 1) || past('x', -1) || past('y', 1) || past('y', -1) ? 'out' : 'cut';
+}
+
 /** Is every point comfortably inside this frame? */
 export function holds(points: readonly Ground[], f: Frame, lens: Lens): boolean {
   if (!points.length) return true;
@@ -100,6 +108,16 @@ export function holds(points: readonly Ground[], f: Frame, lens: Lens): boolean 
 /** A point with its clear margin round it. */
 export const roomy = (points: readonly Ground[], by = MARGIN): Ground[] =>
   points.flatMap(({ x, z, h }) => [{ x: x - by, z, h }, { x: x + by, z, h }, { x, z: z - by, h }, { x, z: z + by, h }]);
+
+/** How far past the board's edge a margin still counts. */
+const RIM_ROOM = 0.6;
+/** The floor every racer keeps round it, cut off just past the board's edge. */
+export function clearFloor(points: readonly Ground[], margin: number, bounds?: { width: number; height: number }): Ground[] {
+  const all = roomy(points, margin);
+  if (!bounds) return all;
+  const clip = (v: number, size: number) => Math.min(size + RIM_ROOM, Math.max(-RIM_ROOM, v));
+  return all.map((p) => ({ ...p, x: clip(p.x, bounds.width), z: clip(p.z, bounds.height) }));
+}
 
 /** Come in only for a clearly closer picture; a small difference is not worth moving for. */
 const WORTH_CLOSING = 0.75;
@@ -135,11 +153,40 @@ function tidy(f: Frame, must: readonly Ground[], things: readonly Ground[], lens
   return best;
 }
 
+/** Slide a frame toward having `points` in the middle, as far as `must` allows. */
+function centred(f: Frame, points: readonly Ground[], must: readonly Ground[], lens: Lens): Frame {
+  const e = extent(points, f, lens);
+  const tan = Math.tan((lens.fov * RAD) / 2);
+  const up = (((e.top + e.bottom) / 2) * f.distance * tan) / Math.sin(lens.tilt * RAD);
+  const yaw = lens.yaw * RAD;
+  for (let k = 1; k > 0; k -= 0.125) {
+    const at = { ...f, x: f.x - up * k * Math.sin(yaw), z: f.z - up * k * Math.cos(yaw) };
+    if (holds(must, at, lens)) return at;
+  }
+  return f;
+}
+
+export interface PlanOptions {
+  nearest?: number;
+  fill?: number;
+  margin?: number;
+  /** Flags, pads: kept whole or right out where there is room. */
+  things?: readonly Ground[];
+  /** Kept in the picture like flags, right after the nearest one, each only if it fits under `stretch`. */
+  extras?: readonly Ground[];
+  /** Flags and extras may push the camera back this many times as far as the racers alone need. */
+  stretch?: number;
+  /** Put the racers, not their margins, in the middle from top to bottom. */
+  centre?: boolean;
+  /** The board's size: a margin past its edge is not floor anyone needs to see. */
+  bounds?: { width: number; height: number };
+}
+
 /**
  * The frame to hold for this register. Keeps `now` when it already shows every
  * racer with room to spare and a new one would not be clearly closer; never
  * wider than `whole`. A screen taller than it is wide always gets the whole
- * board. `things` (flags, pads) are kept whole or right out where there is room.
+ * board.
  */
 export function planFrame(
   points: readonly Ground[],
@@ -147,21 +194,27 @@ export function planFrame(
   now: Frame,
   whole: Frame,
   lens: Lens,
-  { nearest = NEAREST, fill = FILL, margin = MARGIN, things = [] }: { nearest?: number; fill?: number; margin?: number; things?: readonly Ground[] } = {},
+  { nearest = NEAREST, fill = FILL, margin = MARGIN, things = [], extras = [], stretch = Infinity, centre = false, bounds }: PlanOptions = {},
 ): Frame {
   if (lens.aspect < 1) return whole;
-  const must = roomy(points, margin);
+  const must = clearFloor(points, margin, bounds);
   let next = frameFor(must, lens, nearest, fill);
   if (!next || next.distance >= whole.distance * 0.96) return whole;
+  const limit = Math.min(whole.distance * FLAG_LIMIT, next.distance * stretch);
   const kept = [...must];
-  for (const flag of flags) {
-    const wider = frameFor([...kept, ...roomy([flag], 0.6)], lens, nearest, fill);
-    if (!wider || wider.distance > whole.distance * FLAG_LIMIT) break;
-    kept.push(...roomy([flag], 0.6));
+  const keep = (thing: Ground): boolean => {
+    const wider = frameFor([...kept, ...roomy([thing], 0.6)], lens, nearest, fill);
+    if (!wider || wider.distance > limit) return false;
+    kept.push(...roomy([thing], 0.6));
     next = wider;
-  }
-  if (holds(must, now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
-  return tidy(next, kept, things, lens);
+    return true;
+  };
+  const [first, ...rest] = flags;
+  const more = !!first && keep(first);
+  const lamps = extras.filter(keep);
+  if (more) rest.every(keep);
+  if (holds([...must, ...lamps], now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
+  return tidy(centre ? centred(next, points, kept, lens) : next, kept, things, lens);
 }
 
 /** One step of a critically damped spring: leaves gently, lands gently, never overshoots. */

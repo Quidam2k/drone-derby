@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { BUILTIN_BOARDS, autoFillProgram, checkpointPositions, createGame, createRng, executeTurn, spawnPos } from '../../engine';
 import type { GameState, Program } from '../../engine';
 import { initialVisual, visualAt } from '../replay/visualState';
-import { DERBY_FRAMING, nextFlags, playFrameFor } from './derbyFraming';
-import { holds, roomy, type Frame, type Lens } from './playCamera';
+import { DERBY_FRAMING, emittersNear, nextFlags, playFrameFor } from './derbyFraming';
+import { clearFloor, holds, type Frame, type Lens } from './playCamera';
 import { FOV } from './camera';
 import { wholeBoardFit } from './viewMath';
 
@@ -47,7 +47,7 @@ describe("the derby's play camera (#8435)", () => {
             if (now === whole) continue;
             closer++;
             const on = robots.filter((r) => r.visible).map((r) => ({ x: r.pos.x + 0.5, z: r.pos.y + 0.5 }));
-            expect(holds(roomy(on, DERBY_FRAMING.margin), now, lens)).toBe(true);
+            expect(holds(clearFloor(on, DERBY_FRAMING.margin, board), now, lens)).toBe(true);
           }
           plans += events.length;
           expect(moves).toBeLessThanOrEqual(7);
@@ -59,6 +59,13 @@ describe("the derby's play camera (#8435)", () => {
     },
     60000,
   );
+
+  it('knows whose beams cross the floor the robots are on', () => {
+    const board = BUILTIN_BOARDS[Object.keys(BUILTIN_BOARDS)[0]].factory();
+    const [laser] = board.lasers;
+    expect(emittersNear(board, [{ x: laser.pos.x + 0.5, z: laser.pos.y + 0.5 }]).length).toBeGreaterThan(0);
+    expect(emittersNear({ ...board, lasers: [] }, [{ x: 1, z: 1 }])).toEqual([]);
+  });
 
   it('looks for the flag each robot needs next, and stops at the last', () => {
     const board = BUILTIN_BOARDS[Object.keys(BUILTIN_BOARDS)[0]].factory();

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNKS, ParticleField, SPECKS } from './particles';
-import { dressRobot, ROBOT_SCALE, sootLevel } from './robotDress';
-import { SEAT_COLORS } from './robots';
+import { dressRobot, oneCoat, ROBOT_SCALE, sootLevel } from './robotDress';
+import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
 
 const at = new THREE.Vector3(1.5, 0, 1.5);
 function run(field: ParticleField, seconds: number): boolean {
@@ -49,6 +49,23 @@ describe('particles', () => {
 });
 
 describe('robot dress', () => {
+  it('draws each moving part once, and keeps every part and triangle', async () => {
+    const meshes = (o: THREE.Object3D) => {
+      const found: THREE.Mesh[] = [];
+      o.traverse((m) => (m as THREE.Mesh).isMesh && found.push(m as THREE.Mesh));
+      return found;
+    };
+    const size = (o: THREE.Object3D) => meshes(o).reduce((n, m) => n + (m.geometry.index ?? m.geometry.getAttribute('position')).count, 0);
+    (await loadChassis()).forEach((plain, look) => {
+      const coat = oneCoat(plain!, look);
+      expect(size(coat)).toBe(size(plain!));
+      expect(meshes(coat).length).toBeLessThanOrEqual(8);
+      const [before, after] = [new RobotRig(plain, look), new RobotRig(coat, look)];
+      expect(after.animParts().map((p) => p.name)).toEqual(before.animParts().map((p) => p.name));
+      expect(after.headlightStart).toBeCloseTo(before.headlightStart, 5);
+    });
+  });
+
   it('soot builds with damage and comes off again with repairs', () => {
     expect(sootLevel(0)).toBe(0);
     expect(sootLevel(9)).toBe(1);

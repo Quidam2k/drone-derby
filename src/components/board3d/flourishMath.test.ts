@@ -5,8 +5,10 @@ import {
   FOV_WIDEN_DEG,
   ORBIT_PEAK_RAD,
   ORBIT_SECONDS,
+  PARTY_SECONDS,
   fovWiden,
   orbitYaw,
+  victoryPose,
 } from './flourishMath';
 
 describe('orbitYaw', () => {
@@ -51,6 +53,22 @@ describe('orbitYaw', () => {
   it('degrades to no orbit rather than a NaN camera matrix', () => {
     expect(orbitYaw(Number.NaN)).toBe(0);
     expect(orbitYaw(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe("the winner's dance", () => {
+  it('starts and ends exactly at rest, and never goes through the floor', () => {
+    const rest = { y: 0, turn: 0, tall: 1 };
+    for (const t of [-1, 0, PARTY_SECONDS, 99, Number.NaN]) expect(victoryPose(t)).toEqual(rest);
+    let before = victoryPose(0);
+    for (let t = 0; t < PARTY_SECONDS + 0.1; t += 1 / 60) {
+      const now = victoryPose(t);
+      expect(now.y).toBeGreaterThanOrEqual(0);
+      // No pops: a full turn counts as none.
+      expect(Math.abs(now.y - before.y)).toBeLessThan(0.12);
+      expect(Math.abs(Math.sin((now.turn - before.turn) / 2))).toBeLessThan(0.2);
+      before = now;
+    }
   });
 });
 

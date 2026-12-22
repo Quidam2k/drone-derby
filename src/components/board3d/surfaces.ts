@@ -254,14 +254,15 @@ const POOL = `
     return d + (ddNoise(ddWorld * 5.0) - 0.5) * 0.13;
   }`;
 
-const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughness: number }> = {
+const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughness: number; /** How strongly it mirrors the hall and how high its ripples stand; 1 when left out. */ calm?: number }> = {
   // Acid: dark and thick, bright veins, a hot rim, bubbles that swell and pop.
   waste: {
     shape: 'float ddD = ddPool(); if (ddD > 0.0) discard;',
     color: 'mix(vec3(0.003, 0.014, 0.004), vec3(0.028, 0.105, 0.012), ddFlow) * mix(1.0, 0.45, smoothstep(-0.05, -0.32, ddD))',
     glow: `vec3(0.24, 0.85, 0.05) * (0.05 * smoothstep(0.62, 0.9, ddFlow)
       + 0.3 * smoothstep(-0.05, -0.012, ddD) + 0.38 * ddBubbles())`,
-    roughness: 0.09,
+    roughness: 0.2,
+    calm: 0.4,
   },
   // Oil: near black, with a thin rainbow where the light slides over it.
   oil: {
@@ -282,6 +283,7 @@ const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughne
 
 export function liquidMaterial(kind: Liquid, time: Clock): THREE.Material {
   const look = LOOK[kind];
+  const calm = (look.calm ?? 1).toFixed(2);
   const base = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: 0 });
   const material = spliced(
     base,
@@ -307,7 +309,8 @@ export function liquidMaterial(kind: Liquid, time: Clock): THREE.Material {
         diffuseColor.rgb = ${look.color};`,
       normal_fragment_maps: `
         vec2 ddSlope = vec2(ddRipple(ddWorld + vec2(0.05, 0.0)), ddRipple(ddWorld + vec2(0.0, 0.05))) - ddFlow;
-        normal = normalize(normal - (viewMatrix * vec4(ddSlope.x, 0.0, ddSlope.y, 0.0)).xyz * 1.6);`,
+        normal = normalize(normal - (viewMatrix * vec4(ddSlope.x, 0.0, ddSlope.y, 0.0)).xyz * 1.6 * ${calm});`,
+      lights_fragment_maps: `radiance *= ${calm};`,
       emissivemap_fragment: `totalEmissiveRadiance += ${look.glow};`,
     },
   );
