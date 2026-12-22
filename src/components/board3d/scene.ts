@@ -69,6 +69,9 @@ import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
 import { createLaserLines } from './laserLines';
 import { ParticleField } from './particles';
+import { playFrameFor, registerPath } from './derbyFraming';
+import { planFrame } from './playCamera';
+import { loadDeckPlates } from './surfaces';
 import { dressRobot, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
@@ -258,6 +261,12 @@ export interface BoardScene {
 const DANGER = 0xf25c54;
 /** Longest a frame may advance the eases — a backgrounded tab must not jump. */
 const MAX_DT = 0.05;
+/** The key is one big lamp over the deck: its pool falls off to the corners. */
+const KEY_ANGLE = 0.56;
+/** The deck plates are darker than the lightMath numbers were tuned for. */
+const KEY_GAIN = 1.375;
+/** How close the play camera comes to the champion. */
+const WIN_DISTANCE = 8.5;
 /**
  * Seconds a beam spends fat and bright before settling to its steady width.
  * NUDGES.laser in ./lightMath is deliberately the same number — the beam's
@@ -367,7 +376,7 @@ export async function createBoardScene(
   // One hard key, very little fill: what the lamps miss goes dark, and the
   // reflections above are what keeps it from going black.
   scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x3a1c10, 0.16));
-  const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
+  const key = new THREE.SpotLight(KEY_REST.color, KEY_REST.intensity * KEY_GAIN, 0, KEY_ANGLE, 0.85, 0);
   key.castShadow = governor.step.shadows;
   // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
   const quality = detectQuality();
@@ -407,17 +416,18 @@ export async function createBoardScene(
 
   // Both fetches are in flight together: the kit is one file, and the board
   // can't be built until it has resolved either way.
-  const [chassis, kit, postModule] = await Promise.all([
+  const [chassis, kit, postModule, plates] = await Promise.all([
     loadChassis(),
     loadTileKit(),
     // No finishing pass is a plainer picture, never a missing board.
     quality === 'high' && governor.step.post ? import('./post').catch(() => null) : null,
+    quality === 'high' ? loadDeckPlates() : null,
   ]);
 
   let board = first.board;
   /** The last board object handed in; often a fresh copy of `board` (see update). */
   let boardSeen = board;
-  let meshes: BoardMeshes = buildBoard(board, kit, quality);
+  let meshes: BoardMeshes = buildBoard(board, kit, quality, plates);
   scene.add(meshes.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
   const marksFor = (b: BoardDef) =>
@@ -488,15 +498,9 @@ export async function createBoardScene(
     key.target.position.set(cx, 0, cz);
     // #7970: lower than the old 1.15 so pieces throw readable shadows.
     key.position.set(cx - span * 0.6, span * 0.78, cz + span * 0.5);
-    const half = span * 0.75;
-    const cam = key.shadow.camera;
-    cam.left = -half;
-    cam.right = half;
-    cam.top = half;
-    cam.bottom = -half;
-    cam.near = 0.5;
-    cam.far = span * 3;
-    cam.updateProjectionMatrix();
+    key.shadow.camera.near = span * 0.4;
+    key.shadow.camera.far = span * 2.2;
+    key.shadow.camera.updateProjectionMatrix();
     rim.target.position.set(cx, 0, cz);
     rim.position.set(cx + span * 0.7, span * 0.6, cz - span * 0.9);
     arena.fit(board.width, board.height);
@@ -524,7 +528,7 @@ export async function createBoardScene(
     scene.remove(meshes.group);
     meshes.dispose();
     board = next;
-    meshes = buildBoard(board, kit, quality);
+    meshes = buildBoard(board, kit, quality, plates);
     scene.add(meshes.group);
     scene.remove(phaseMarks.group);
     phaseMarks.dispose();
@@ -824,7 +828,8 @@ export async function createBoardScene(
         // The one moment the camera gets to perform. Additive and short; see
         // ./flourishMath. `director` refuses it under reduced motion anyway,
         // but the guard keeps the three win reactions reading as one rule.
-        if (!still) director.winFlourish();
+        // Live, the camera goes to the winner instead (see refocus)
+        if (!still && current.reel) director.winFlourish();
         break;
       }
       default:
@@ -897,7 +902,7 @@ export async function createBoardScene(
     if (!nudge) return false;
     if (!stepNudge(nudge, dt)) nudge = null;
     const lit = nudgeLight(nudge);
-    key.intensity = lit.intensity;
+    key.intensity = lit.intensity * KEY_GAIN;
     key.color.setHex(lit.color);
     return nudge !== null;
   }
@@ -1063,6 +1068,7 @@ export async function createBoardScene(
     renderer.setSize(w, h, false);
     post?.setSize(w, h, ratio);
     director.setAspect(w / h);
+    refocus();
     requestFrame();
   }
 
@@ -1141,14 +1147,29 @@ export async function createBoardScene(
       // Destroyed, eliminated, or no local player: fall back to the action
       // rather than freezing on an empty cell.
     }
-    // #8394: on the couch TV, Action keeps the WHOLE board (every robot) in
-    // view instead of zooming and panning to each event. Nobody drives the TV's
-    // camera, so a calm fixed framing beats a cinematic one.
-    if (tvMode && mode === 'action') {
-      director.focus(null);
+    const reel = current.reel;
+    // Todd's rule (msg 80404): every robot stays in the picture and the camera
+    // moves at most once a register (./playCamera). Only a reel chases moments.
+    if (!reel && (tvMode || current.events) && !prefersReducedMotion()) {
+      const { robots, winner } = current.visual;
+      const champion = winner ? robots.find((r) => r.player === winner && r.visible) : undefined;
+      director.setHero(!!champion);
+      const whole = director.wholeFrame();
+      // Choosing moves, or the turn is over: the whole board.
+      if (!champion && (!current.events || current.currentEvent?.type === 'turn-ended')) {
+        director.hold(whole);
+        return;
+      }
+      const now = director.playFrame() ?? whole;
+      const lens = director.lens();
+      director.hold(
+        champion
+          ? planFrame(registerPath([champion], [], 0), [], now, whole, lens, { nearest: WIN_DISTANCE, margin: 0.8 })
+          : playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, lens),
+      );
       return;
     }
-    const reel = current.reel;
+    director.setHero(false);
     const window = current.events
       ? lookaheadWindow(current.events, current.cursor ?? 0, lookaheadSpan())
       : // Live views and any caller that hasn't opted into look-ahead: the
@@ -1242,6 +1263,10 @@ export async function createBoardScene(
     next.visual.robots.forEach((r, seat) => {
       const rig = rigFor(r, seat);
       rig.setTarget(r.pos, r.facing);
+      // The winner turns to take its bow; the game is over, so its facing no longer matters.
+      if (r.player === next.visual.winner && !still && !next.reel) {
+        rig.setWorldTarget(r.pos.x + 0.5, r.pos.y + 0.5, Math.PI + THREE.MathUtils.degToRad(getView().yaw + 26));
+      }
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true); // #8405
@@ -1417,6 +1442,8 @@ export async function createBoardScene(
       laserLines.dispose();
       arena.dispose();
       kit?.dispose();
+      plates?.color.dispose();
+      plates?.relief.dispose();
       beamGeom.dispose();
       beamMat.dispose();
       envRT.dispose();
