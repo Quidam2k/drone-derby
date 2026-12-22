@@ -20,6 +20,9 @@ import type { Quality } from './quality';
 import {
   beltMaterial,
   deckMaterial,
+  plateGeometry,
+  platedDeckMaterial,
+  type DeckPlates,
   furnaceMaterial,
   liquidGeometry,
   liquidMask,
@@ -341,6 +344,7 @@ export function buildBoard(
   board: BoardDef,
   kit?: TileKit | null,
   quality: Quality = 'standard',
+  plates: DeckPlates | null = null,
 ): BoardMeshes {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -952,9 +956,9 @@ export function buildBoard(
   const deckPrimitive = () => new THREE.BoxGeometry(0.94, 0.05, 0.94);
   add(
     floorDecks.build(
-      pieceGeom(kit?.floor, deckPrimitive),
+      plates ? geom(plateGeometry()) : pieceGeom(kit?.floor, deckPrimitive),
       // The wear is noise per pixel over most of the screen, so phones skip it.
-      quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
+      plates ? mat(platedDeckMaterial(plates)) : quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
       { receive: true },
     ),
   );
