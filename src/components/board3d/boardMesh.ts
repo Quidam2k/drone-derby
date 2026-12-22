@@ -1293,6 +1293,9 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   }
 
   // Board rim, matching the DOM board's 3px --line border.
+  const deckRimMat = mat(
+    new THREE.MeshStandardMaterial({ color: 0x20283a, roughness: 0.42, metalness: 0.7 }),
+  );
   const rimGeoms: THREE.BufferGeometry[] = [];
   const t = 0.16;
   const hRim = SLAB + 0.14;
@@ -1306,10 +1309,23 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     rimGeoms.push(new THREE.BoxGeometry(w, hRim, h).translate(x, yRim, z));
   }
   for (const g of rimGeoms) {
-    const m = new THREE.Mesh(geom(g), lineMat);
+    const m = new THREE.Mesh(geom(g), deckRimMat);
     m.castShadow = true;
     m.receiveShadow = true;
     group.add(m);
+  }
+
+  // A running light under the lip, so the deck's edge reads against the drop.
+  const lipMat = mat(
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(C.accent).multiplyScalar(1.8) }),
+  );
+  for (const [w, h, x, z] of [
+    [board.width + t * 2 + 0.03, 0.05, board.width / 2, board.height + t],
+    [board.width + t * 2 + 0.03, 0.05, board.width / 2, -t],
+    [0.05, board.height + t * 2 + 0.03, -t, board.height / 2],
+    [0.05, board.height + t * 2 + 0.03, board.width + t, board.height / 2],
+  ]) {
+    group.add(new THREE.Mesh(geom(new THREE.BoxGeometry(w, 0.05, h).translate(x, -0.2, z)), lipMat));
   }
 
   // ------------------------------------------------------------------- tick

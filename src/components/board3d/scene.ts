@@ -10,7 +10,7 @@
 // frame and then nothing.
 
 import * as THREE from 'three';
-import { addGroundShadow } from './stage';
+import { createArena } from './arena';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { detectQuality, QUALITY } from './quality';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
@@ -372,13 +372,14 @@ export async function createBoardScene(
   pmrem.dispose();
   roomScene.dispose?.();
 
-  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.55));
-  const groundShadow = addGroundShadow(scene);
+  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.4));
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = true;
   // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
   const quality = detectQuality();
   const tier = QUALITY[quality];
+  const arena = createArena(quality);
+  scene.add(arena.group);
   key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
   key.shadow.radius = tier.shadowRadius;
   key.shadow.bias = -0.0015;
@@ -488,7 +489,7 @@ export async function createBoardScene(
     cam.updateProjectionMatrix();
     rim.target.position.set(cx, 0, cz);
     rim.position.set(cx + span * 0.7, span * 0.6, cz - span * 0.9);
-    groundShadow.fit(cx, cz, span, -0.66);
+    arena.fit(board.width, board.height);
   }
   aimLights();
 
@@ -767,6 +768,7 @@ export async function createBoardScene(
         rigs.get(e.player)?.explode();
         effects.blast(cellCentre(e.at, tmpPos));
         if (!still) nudge = startNudge('destroyed');
+        if (!still) arena.cheer(0.9);
         break;
       case 'robot-respawned':
         rigs.get(e.player)?.respawnAt(e.pos, e.facing, still);
@@ -777,12 +779,14 @@ export async function createBoardScene(
         if (cell) {
           effects.checkpointPop(cellCentre(cell, tmpPos), meshes.checkpointRing(cell.x, cell.y));
         }
+        if (!still) arena.cheer(1.4);
         break;
       }
       case 'game-won': {
         const winner = current.visual.robots.find((r) => r.player === e.player);
         if (winner) effects.winBurst(cellCentre(winner.pos, tmpPos));
         if (!still) nudge = startNudge('win');
+        if (!still) arena.cheer(4);
         // The one moment the camera gets to perform. Additive and short; see
         // ./flourishMath. `director` refuses it under reduced motion anyway,
         // but the guard keeps the three win reactions reading as one rule.
@@ -948,7 +952,11 @@ export async function createBoardScene(
     moving = stepElements(dt) || moving;
     moving = phaseMarks.step(dt) || moving;
     // Flags ride the same tick, so on the TV they wave even on a beltless board.
-    if (belts() || tvIdle()) meshes.tick(elapsed);
+    if (belts() || tvIdle()) {
+      meshes.tick(elapsed);
+      arena.tick(elapsed);
+    }
+    moving = arena.step(dt) || moving;
 
     renderer.render(scene, director.camera);
     reportAnchors();
@@ -1235,6 +1243,9 @@ export async function createBoardScene(
       dispatch(e, still);
     }
 
+    // From the visual, never the log: a replay's screen can't get ahead of it.
+    const { register, winner } = next.visual;
+    arena.setScreen(winner ? `${winner} WINS!` : register > 0 ? `REGISTER ${register}` : 'DRONE DERBY');
     phaseMarks.setRegister(liveRegister(next.visual.register, next.currentEvent), still);
     refocus();
     requestFrame();
@@ -1312,7 +1323,7 @@ export async function createBoardScene(
       effects.dispose();
       meshes.dispose();
       phaseMarks.dispose();
-      groundShadow.dispose();
+      arena.dispose();
       kit?.dispose();
       beamGeom.dispose();
       beamMat.dispose();
