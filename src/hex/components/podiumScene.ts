@@ -6,21 +6,22 @@
 import * as THREE from 'three';
 import { SEAT_COLORS } from '../../components/board3d/robots';
 import type { RacerId } from '../engine';
-import { detectQuality } from '../../components/board3d/quality';
-import type { CritterLife } from './critterLife';
-import { loadRacerModels, makeCritter } from './racerModels';
+import { loadRacerModels, tintScarf } from './racerModels';
 import {
   LEAF,
   PETAL_HUES,
+  bushGeometry,
+  firGeometry,
   flowerGeometry,
   lump,
   mushroomGeometry,
+  oakGeometry,
   part,
   petalGeometry,
   stumpGeometry,
+  tuftGeometry,
   type Geo,
 } from './woodlandGeometry';
-import { appleTreeGeometry, leafAtlas, leafMaterial, shrubGeometry, tuftGeometry } from './foliage';
 import { hash01 } from './woodlandLayout';
 
 /** A racer on the podium, best first. */
@@ -73,10 +74,8 @@ export async function createPodium(
   scene.add(sun);
 
   const matte = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
-  const wind = { time: { value: 0 } };
-  const leaf = keep(leafMaterial({ wind, atlas: keep(leafAtlas(256)) }));
-  const add = (geom: Geo, x: number, y: number, z: number, scale = 1, hue?: THREE.ColorRepresentation, base = matte) => {
-    let mat = base;
+  const add = (geom: Geo, x: number, y: number, z: number, scale = 1, hue?: THREE.ColorRepresentation) => {
+    let mat = matte;
     if (hue) {
       mat = keep(matte.clone());
       mat.color.set(hue);
@@ -85,53 +84,49 @@ export async function createPodium(
     mesh.position.set(x, y, z);
     mesh.scale.setScalar(scale);
     mesh.rotation.y = hash01(x, z) * 6;
-    // Leaves in each other's shadow go black in a scene this small.
-    mesh.castShadow = true;
-    mesh.receiveShadow = base === matte;
+    mesh.castShadow = mesh.receiveShadow = true;
     scene.add(mesh);
     return mesh;
   };
 
   // A grassy mound, and the wood behind it.
   add(part(lump(1, 3, 0.03, 5), LEAF, 0.2), 0, -0.62, -0.4, 1, '#6f9c49').scale.set(4.6, 0.62, 2.6);
-  const tree = appleTreeGeometry(24, true);
-  for (const [x, z, s] of [[-3.1, -2.6, 0.42], [2.6, -2.8, 0.46], [0.5, -3.6, 0.5], [-1.4, -3.2, 0.44], [4.2, -2.3, 0.4], [-4.8, -2.2, 0.4]] as const) {
-    add(tree, x, -0.35, z, s, undefined, leaf);
+  for (const [x, z, s, hue] of [[-3.1, -2.2, 1.15, '#6d9a3f'], [2.5, -2.5, 1.25, '#86ad48'], [0.9, -3, 1.1, '#c9a23f']] as const) {
+    add(oakGeometry(1), x, -0.25, z, s, hue);
   }
-  for (const [x, z, s, rose] of [[-2.7, -1.2, 0.7, '#ffc4d2'], [1.7, -1.6, 0.75, '#ffc4d2'], [3.2, -1, 0.65, '#fff2d8'], [-1.2, -1.7, 0.7, '#fff2d8'], [0.3, -1.9, 0.8, null]] as const) {
-    add(shrubGeometry(30, rose), x, -0.2, z, s, undefined, leaf);
-  }
+  for (const [x, z, s] of [[-1.6, -2.7, 1.2], [3.6, -1.9, 1], [-4.1, -1.6, 0.95]] as const) add(firGeometry(), x, -0.25, z, s, '#3f7050');
+  for (const [x, z, s] of [[-2.6, -1.1, 0.34], [1.8, -1.4, 0.3], [3.1, -0.9, 0.3]] as const) add(bushGeometry(1), x, -0.1, z, s, '#5f8f3f');
   for (let i = 0; i < 26; i++) {
     const x = (hash01(i, 1) - 0.5) * 5.6;
     const z = 0.35 + hash01(i, 2) * 0.95;
     const y = -0.02 - z * z * 0.09 - x * x * 0.018;
     if (i % 3 === 0) add(flowerGeometry(true), x, y, z, 1.4);
     else if (i % 11 === 1) add(mushroomGeometry('#d2453a'), x, y, z, 1.5);
-    else add(tuftGeometry(7, 0.2, i), x, y, z, 1, undefined, leaf);
+    else add(tuftGeometry(), x, y, z, 1.3, '#6b9440');
   }
 
-  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const bodies = shown.map((r, i) => {
     const place = PLACES[i];
     if (place.h) add(stumpGeometry(place.r, place.h), place.x, 0, place.z);
     const body = new THREE.Group();
     const model = models.get(r.species);
-    let life: CritterLife | null = null;
     if (model) {
-      const { object, critter } = makeCritter(model, { seat: r.seat, fur: detectQuality() === 'high', camera });
-      object.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) keep((o as THREE.Mesh).material as THREE.Material);
+      const animal = model.clone(true);
+      animal.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.material = keep((mesh.material as THREE.Material).clone());
+        mesh.castShadow = true;
       });
-      keep(critter);
-      life = critter.life;
-      body.add(object);
+      tintScarf(animal, r.seat);
+      body.add(animal);
     }
-    body.scale.setScalar(i === 0 ? 1.02 : 0.88);
+    body.scale.setScalar(i === 0 ? 1.5 : 1.2);
     body.position.set(place.x, place.h, place.z);
     // Turned to the camera, each a little toward the winner.
     body.rotation.y = Math.PI + (i === 0 ? -0.35 : place.x * 0.22);
     scene.add(body);
-    return { body, life, next: 0.3 + i * 0.4 };
+    return { body, y: place.h };
   });
 
   // The winner's own colour, as a rosette on the stump.
@@ -145,6 +140,7 @@ export async function createPodium(
   for (let i = 0; i < PETALS; i++) petals.setColorAt(i, color.set(PETAL_HUES[i % PETAL_HUES.length]));
   scene.add(petals);
 
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 60);
   const m = new THREE.Matrix4();
   const at = new THREE.Vector3();
   const quat = new THREE.Quaternion();
@@ -153,16 +149,13 @@ export async function createPodium(
 
   const still = () => motion?.matches ?? false;
 
-  function draw(t: number, dt = 0): void {
-    bodies.forEach((b, i) => {
-      if (!b.life) return;
-      b.life.setStill(still());
-      // The winner takes bow after bow; the others clap along now and then.
-      if (!still() && (b.next -= dt) <= 0) {
-        b.life.react(i === 0 || i % 2 ? 'cheer' : 'claim', i === 0 ? 5 : 1.6);
-        b.next = i === 0 ? 6.5 : 4 + i * 0.7;
-      }
-      b.life.step(still() ? 0 : dt);
+  function draw(t: number): void {
+    bodies.forEach(({ body, y }, i) => {
+      // The winner bounds; the others clap along with small hops.
+      const beat = i === 0 ? 0.62 : 0.8 + i * 0.07;
+      const hop = still() ? 0 : Math.abs(Math.sin((t / beat) * Math.PI)) * (i === 0 ? 0.34 : 0.07);
+      body.position.y = y + hop;
+      if (i === 0 && !still()) body.rotation.y = Math.PI - 0.35 + Math.sin(t * 0.9) * 0.5;
     });
     for (let i = 0; i < PETALS; i++) {
       const fall = (hash01(i, 11) * 3.4 + t * (0.32 + hash01(i, 12) * 0.25)) % 3.4;
@@ -171,7 +164,6 @@ export async function createPodium(
       petals.setMatrixAt(i, m.compose(at, quat.setFromEuler(euler), one));
     }
     petals.instanceMatrix.needsUpdate = true;
-    wind.time.value = still() ? 0 : t;
     renderer.render(scene, camera);
   }
 
@@ -197,10 +189,9 @@ export async function createPodium(
   observer.observe(canvas);
   resize();
   function frame(now: number): void {
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
-    clock += dt;
+    clock += last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
-    draw(clock, dt);
+    draw(clock);
     // A still podium draws this once and stops.
     raf = still() ? 0 : requestAnimationFrame(frame);
   }

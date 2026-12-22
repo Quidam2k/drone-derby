@@ -1429,8 +1429,6 @@ export const tvGame = query({
       status: game.status,
       inviteCode: game.inviteCode,
       currentTurn: game.currentTurn,
-      /** Last turn any TV finished replaying; a TV that opens mid-replay plays that turn too. */
-      tvPlayedThrough: game.tvPlayedThrough ?? null,
       winner: game.winner ?? null,
       players: players.map((p, i) => ({
         name: p.name,

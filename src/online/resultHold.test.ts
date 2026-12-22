@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdResult, minProgramMs, RESULT_HOLD_MIN_PROGRAM_MS, type ResultHoldInput, tvStartTurn, unseenTurns } from './resultHold';
+import { holdResult, minProgramMs, RESULT_HOLD_MIN_PROGRAM_MS, type ResultHoldInput, unseenTurns } from './resultHold';
 
 const base: ResultHoldInput = {
   controller: true,
@@ -87,28 +87,5 @@ describe('unseenTurns: what the lobby list may reveal', () => {
   });
   it('never goes negative', () => {
     expect(unseenTurns(1, 5)).toBe(0);
-  });
-});
-
-describe('tvStartTurn: a TV that opens or reloads', () => {
-  it('mid-replay of the newest turn, plays that turn and keeps the phones holding', () => {
-    // Turn 7 just ended; one TV is still on it (reported 6).
-    const start = tvStartTurn(8, 6);
-    expect(start).toBe(6);
-    expect(holdResult({ ...base, tvPlayedThrough: Math.max(6, start) })).toBe(true);
-  });
-  it('covers turn 1 too', () => {
-    expect(tvStartTurn(2, 0)).toBe(0);
-  });
-  it('skips the backlog when the newest turn has already played', () => {
-    expect(tvStartTurn(8, 7)).toBe(7);
-  });
-  it('skips the backlog on the first TV ever, and after a long gap', () => {
-    expect(tvStartTurn(8, null)).toBe(7);
-    expect(tvStartTurn(8, 3)).toBe(7);
-  });
-  it('a fresh game starts with nothing to play', () => {
-    expect(tvStartTurn(1, null)).toBe(0);
-    expect(tvStartTurn(1, 0)).toBe(0);
   });
 });

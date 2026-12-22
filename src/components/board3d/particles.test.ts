@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNKS, ParticleField, SPECKS } from './particles';
-import { dressRobot, oneCoat, ROBOT_SCALE, sootLevel } from './robotDress';
-import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
+import { dressRobot, ROBOT_SCALE, sootLevel } from './robotDress';
+import { SEAT_COLORS } from './robots';
 
 const at = new THREE.Vector3(1.5, 0, 1.5);
 function run(field: ParticleField, seconds: number): boolean {
@@ -49,23 +49,6 @@ describe('particles', () => {
 });
 
 describe('robot dress', () => {
-  it('draws each moving part once, and keeps every part and triangle', async () => {
-    const meshes = (o: THREE.Object3D) => {
-      const found: THREE.Mesh[] = [];
-      o.traverse((m) => (m as THREE.Mesh).isMesh && found.push(m as THREE.Mesh));
-      return found;
-    };
-    const size = (o: THREE.Object3D) => meshes(o).reduce((n, m) => n + (m.geometry.index ?? m.geometry.getAttribute('position')).count, 0);
-    (await loadChassis()).forEach((plain, look) => {
-      const coat = oneCoat(plain!, look);
-      expect(size(coat)).toBe(size(plain!));
-      expect(meshes(coat).length).toBeLessThanOrEqual(8);
-      const [before, after] = [new RobotRig(plain, look), new RobotRig(coat, look)];
-      expect(after.animParts().map((p) => p.name)).toEqual(before.animParts().map((p) => p.name));
-      expect(after.headlightStart).toBeCloseTo(before.headlightStart, 5);
-    });
-  });
-
   it('soot builds with damage and comes off again with repairs', () => {
     expect(sootLevel(0)).toBe(0);
     expect(sootLevel(9)).toBe(1);
@@ -73,9 +56,9 @@ describe('robot dress', () => {
     const robot = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(), paint));
     const dress = dressRobot(robot, 0);
     const clean = paint.color.getHex();
-    dress.update({ damage: 6, lit: true, facing: true });
+    dress.update({ damage: 6, lit: true });
     expect(paint.color.getHex()).not.toBe(clean);
-    dress.update({ damage: 0, lit: true, facing: true });
+    dress.update({ damage: 0, lit: true });
     expect(paint.color.getHex()).toBe(clean);
     expect(robot.scale.x).toBe(ROBOT_SCALE);
   });
@@ -83,7 +66,7 @@ describe('robot dress', () => {
   it('a sleeping robot loses its pool of light', () => {
     const robot = new THREE.Group();
     const dress = dressRobot(robot, 1);
-    dress.update({ damage: 0, lit: false, facing: true });
+    dress.update({ damage: 0, lit: false });
     expect(robot.children[0].visible).toBe(false);
   });
 });

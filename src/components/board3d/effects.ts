@@ -347,22 +347,25 @@ export class EffectField {
   }
 
   /**
-   * A layered shockwave: two faint rings, the second reaching further. Faint,
-   * because the fire, the pieces and the burn (./particles, ./aftermath) are the
-   * explosion; bright rings on top of them read as a target painted on the deck.
+   * A layered shockwave: three rings leaving at staggered starts, each reaching
+   * further and fading slower than the last.
+   *
+   * One ring (the pre-48 blast) read as a bubble — it left at a single speed
+   * and stopped. Three overlapping wavefronts is what gives an explosion a
+   * front and a tail without adding a particle system to do it.
    */
   shockwave(at: THREE.Vector3): void {
     const base = new THREE.Vector3(at.x, 0.09, at.z);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       this.start(this.take(this.rings), {
         // Each ring starts where the one before it was heading, so they never
         // sit on top of each other and z-fight on the deck.
         at: base.clone().setY(0.09 + i * 0.012),
-        life: 0.34 + i * 0.12,
+        life: 0.42 + i * 0.16,
         r0: 0.3 + i * 0.22,
         r1: 1.25 + i * 0.5,
         color: i === 1 ? COLOR.impact : COLOR.ember,
-        peak: 0.42 - i * 0.2,
+        peak: 1 - i * 0.26,
       });
     }
   }

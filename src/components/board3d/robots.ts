@@ -32,7 +32,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Direction, Position } from '../../engine';
 import { buildAstra } from './astra';
 import { DIR_YAW } from './boardMesh';
-import { clamp01, DIR_STEP, edgeFall, pitFall, vecToDir, type FallPose } from './effectMath';
+import { clamp01, DIR_STEP, edgeFall, pitFall, vecToDir } from './effectMath';
 import {
   blinkLevel,
   bodyHop,
@@ -418,8 +418,6 @@ export class RobotRig {
   private readonly fades: { material: THREE.Material; opacity: number; transparent: boolean }[] = [];
 
   private death: Death | null = null;
-  /** How it goes down a pit; the classic board's pits are deeper. */
-  pitPose: (t: number) => FallPose = pitFall;
   /** Seconds into a respawn drop, or -1. */
   private dropT = -1;
   /** Seconds into a bump recoil, or -1. */
@@ -465,7 +463,6 @@ export class RobotRig {
       // moving parts are known, below: see `headlightStart`.
       beam.position.y = 0.07;
       beam.renderOrder = 2;
-      beam.name = 'headlight';
       this.object.add(beam);
       this.beam = beam;
       this.fades.push({ material, opacity: beamOpacity, transparent: true });
@@ -740,11 +737,6 @@ export class RobotRig {
     this.object.visible = true;
   }
 
-  /** A fall is playing: the trajectory owns the transform. */
-  falling(): boolean {
-    return this.death !== null;
-  }
-
   /**
    * Blown up. The blast effect covers the disappearance, so the chassis goes on
    * the first frame rather than animating — this only makes sure no half-played
@@ -985,7 +977,7 @@ export class RobotRig {
     if (!d) return false;
     d.t += dt;
     const u = clamp01(d.life > 0 ? d.t / d.life : 1);
-    const pose = d.cause === 'pit' ? this.pitPose(u) : edgeFall(u);
+    const pose = d.cause === 'pit' ? pitFall(u) : edgeFall(u);
     this.object.position.set(
       d.base.x + d.dir.x * pose.out,
       pose.y,

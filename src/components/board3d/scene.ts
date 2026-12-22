@@ -10,8 +10,8 @@
 // frame and then nothing.
 
 import * as THREE from 'three';
-import { createArena, screenCorners } from './arena';
-import { hallEnvironment } from './hallEnv';
+import { createArena } from './arena';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { detectQuality, QUALITY, qualityPinned } from './quality';
 import { FrameGovernor } from './frameGovernor';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
@@ -29,7 +29,7 @@ import {
   subscribe,
 } from '../../services/viewSettings';
 import { buildBoard, laserMuzzle, type BoardMeshes } from './boardMesh';
-import { CameraDirector, cellCentre, cellShot, HERO_TILT, ROBOT_RADIUS } from './camera';
+import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS } from './camera';
 import { attachViewControls } from './controls';
 import {
   LOOKAHEAD,
@@ -46,7 +46,6 @@ import {
   clamp01,
   DIR_STEP,
   edgeFallDir,
-  shaftFall,
   projectToViewport,
   robotMuzzle,
   ROBOT_MUZZLE,
@@ -70,17 +69,9 @@ import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
 import { createLaserLines } from './laserLines';
 import { ParticleField } from './particles';
-import { playFrameFor, registerPath } from './derbyFraming';
-import { framed, frameFor, planFrame, roomy, type Frame } from './playCamera';
-import { Burns, Wreckage } from './aftermath';
-import { Heft, overPit, shovedAlong } from './heft';
-import { buildAstra } from './astra';
-import { Beacon } from './beacon';
-import { loadDeckPlates } from './surfaces';
-import { dressRobot, oneCoat, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
+import { dressRobot, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
-import { PARTY_SECONDS, victoryPose } from './flourishMath';
 import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
 import { bumpRingRiders } from '../replay/eventPresentation';
 
@@ -267,20 +258,6 @@ export interface BoardScene {
 const DANGER = 0xf25c54;
 /** Longest a frame may advance the eases — a backgrounded tab must not jump. */
 const MAX_DT = 0.05;
-/** The key is one big lamp over the deck: its pool falls off to the corners. */
-const KEY_ANGLE = 0.56;
-/** The deck plates are darker than the lightMath numbers were tuned for. */
-const KEY_GAIN = 2.35;
-/** Share of the big lamp that goes off for the winner. */
-const DIM_KEY = 0.72;
-/** How strongly everything mirrors the hall. */
-const HALL_LIGHT = 0.55;
-/** Seconds between handfuls of paper over the winner. */
-const SHOWER_EVERY = 0.25;
-/** Seconds from the start of a pit fall to the lava. */
-const SPLASH_AFTER = 0.24;
-/** How close the play camera comes to the champion. */
-const WIN_DISTANCE = 10;
 /**
  * Seconds a beam spends fat and bright before settling to its steady width.
  * NUDGES.laser in ./lightMath is deliberately the same number — the beam's
@@ -311,7 +288,6 @@ function bubbleMargin(width: number): { x: number; y: number } {
 }
 /** Local axis of the beam cylinder, which is built lying along +X. */
 const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
-const WHITE = new THREE.Color(0xffffff);
 
 // Queried on every update now that the director consults it too, so hold the
 // MediaQueryList rather than building one each time.
@@ -383,15 +359,25 @@ export async function createBoardScene(
 
   const scene = new THREE.Scene();
 
-  // Metal parts render black without something to reflect: the hall (./hallEnv).
-  const envRT = hallEnvironment(renderer);
+  // Metal parts render black without something to reflect. A generated room
+  // is cheaper than shipping an HDRI.
+  //
+  // The balance below is the tile kit's, not the flat panels': a metal
+  // surface has no diffuse response, so the environment — not the lamps —
+  // is what a deck plate actually shows you. Hence a much stronger env and a
+  // quieter hemisphere than the primitives were lit with. The key stays hot
+  // because it is doing two other jobs: specular streaks along the decking,
+  // and every shadow on the board.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomScene = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomScene, 0.04);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = HALL_LIGHT;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
+  roomScene.dispose?.();
 
-  // One hard key, very little fill: what the lamps miss goes dark, and the
-  // reflections above are what keeps it from going black.
-  scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x3a1c10, 0.16));
-  const key = new THREE.SpotLight(KEY_REST.color, KEY_REST.intensity * KEY_GAIN, 0, KEY_ANGLE, 0.85, 0);
+  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.4));
+  const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = governor.step.shadows;
   // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
   const quality = detectQuality();
@@ -403,11 +389,10 @@ export async function createBoardScene(
   key.shadow.bias = -0.0015;
   key.shadow.normalBias = 0.02;
   scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0x9fdcff, 2.1);
+  const rim = new THREE.DirectionalLight(0x7fd6ff, 0.75);
   scene.add(rim, rim.target);
 
-  // A thin hot wire in a faint sheath: it must never hide the robots it crosses.
-  const beamGeom = new THREE.CylinderGeometry(0.024, 0.024, 1, 8).rotateZ(Math.PI / 2);
+  const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
   const beamMat = new THREE.MeshBasicMaterial({
     color: DANGER,
     transparent: true,
@@ -417,9 +402,6 @@ export async function createBoardScene(
   });
   const beam = new THREE.Mesh(beamGeom, beamMat);
   beam.visible = false;
-  const sheathGeom = new THREE.CylinderGeometry(0.075, 0.075, 1, 12).rotateZ(Math.PI / 2);
-  const sheathMat = beamMat.clone();
-  beam.add(new THREE.Mesh(sheathGeom, sheathMat));
   scene.add(beam);
 
   // Every transient effect lives under one group, pooled and hidden rather than
@@ -429,28 +411,23 @@ export async function createBoardScene(
   const effects = new EffectField(fxGroup);
   const particles = new ParticleField();
   scene.add(particles.group);
-  const burns = new Burns();
-  const wreckage = new Wreckage((x, z) => (board.tiles[Math.floor(z)]?.[Math.floor(x)]?.kind ?? 'pit') !== 'pit');
-  const beacon = new Beacon();
-  scene.add(burns.mesh, wreckage.group, beacon.mesh);
   /** One lamp, thrown at whatever just went off. A light per pixel, so not on phones. */
   const flare = quality === 'high' ? new THREE.PointLight(0xffa860, 0, 9, 1.5) : null;
   if (flare) scene.add(flare);
 
   // Both fetches are in flight together: the kit is one file, and the board
   // can't be built until it has resolved either way.
-  const [chassis, kit, postModule, plates] = await Promise.all([
+  const [chassis, kit, postModule] = await Promise.all([
     loadChassis(),
     loadTileKit(),
     // No finishing pass is a plainer picture, never a missing board.
     quality === 'high' && governor.step.post ? import('./post').catch(() => null) : null,
-    quality === 'high' ? loadDeckPlates() : null,
   ]);
 
   let board = first.board;
   /** The last board object handed in; often a fresh copy of `board` (see update). */
   let boardSeen = board;
-  let meshes: BoardMeshes = buildBoard(board, kit, quality, plates);
+  let meshes: BoardMeshes = buildBoard(board, kit, quality);
   scene.add(meshes.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
   const marksFor = (b: BoardDef) =>
@@ -463,11 +440,10 @@ export async function createBoardScene(
   const director = new CameraDirector(board, aspect());
   // Every square of the board in frame, front row included, on any screen shape.
   director.setExactFit(true);
-  let post = postModule?.createPost(renderer, scene, director.camera, { ao: { sharedDepth: true } }) ?? null;
+  let post = postModule?.createPost(renderer, scene, director.camera) ?? null;
   const pinned = qualityPinned();
   const rigs = new Map<PlayerId, RobotRig>();
   const dresses = new Map<PlayerId, RobotDress>();
-  const hefts = new Map<PlayerId, Heft>();
   /** Preview ghosts, pooled by index; all rebuilt when the seat changes. */
   let ghostSlots: GhostSlot[] = [];
   let ghostSeat = -1;
@@ -504,12 +480,6 @@ export async function createBoardScene(
   let nudge: Nudge | null = null;
   /** The flamer currently flaring, and how far into its burst it is. */
   let flame: { pos: Position; t: number } | null = null;
-  /** The winner's dance: who, and how far into it. */
-  let party: { player: PlayerId; t: number } | null = null;
-  /** How far the hall has dimmed for the winner, 0 to 1. */
-  let dimmed = 0;
-  /** A robot on its way down a pit, and the seconds until it hits the lava. */
-  let splash: { at: Position; wait: number } | null = null;
   /** Scratch, so dispatching an event allocates nothing. */
   const tmpPos = new THREE.Vector3();
   const tmpTo = new THREE.Vector3();
@@ -527,12 +497,18 @@ export async function createBoardScene(
     const cz = board.height / 2;
     key.target.position.set(cx, 0, cz);
     // #7970: lower than the old 1.15 so pieces throw readable shadows.
-    key.position.set(cx - span * 0.6, span * 1.02, cz + span * 0.5);
-    key.shadow.camera.near = span * 0.4;
-    key.shadow.camera.far = span * 2.2;
-    key.shadow.camera.updateProjectionMatrix();
+    key.position.set(cx - span * 0.6, span * 0.78, cz + span * 0.5);
+    const half = span * 0.75;
+    const cam = key.shadow.camera;
+    cam.left = -half;
+    cam.right = half;
+    cam.top = half;
+    cam.bottom = -half;
+    cam.near = 0.5;
+    cam.far = span * 3;
+    cam.updateProjectionMatrix();
     rim.target.position.set(cx, 0, cz);
-    rim.position.set(cx + span * 0.7, span * 0.24, cz - span * 0.9);
+    rim.position.set(cx + span * 0.7, span * 0.6, cz - span * 0.9);
     arena.fit(board.width, board.height);
   }
   aimLights();
@@ -558,7 +534,7 @@ export async function createBoardScene(
     scene.remove(meshes.group);
     meshes.dispose();
     board = next;
-    meshes = buildBoard(board, kit, quality, plates);
+    meshes = buildBoard(board, kit, quality);
     scene.add(meshes.group);
     scene.remove(phaseMarks.group);
     phaseMarks.dispose();
@@ -572,48 +548,19 @@ export async function createBoardScene(
     aimLights();
   }
 
-  /** Chassis ready for a dressed robot, built once per look. */
-  const coats = new Map<number, THREE.Group | null>();
-  function coated(look: number): THREE.Group | null {
-    const plain = chassis[look % chassis.length] ?? null;
-    if (!coats.has(look)) coats.set(look, plain && oneCoat(plain, look));
-    return coats.get(look) ?? null;
-  }
-
   function rigFor(r: RobotVisual, seat: number): RobotRig {
     let rig = rigs.get(r.player);
     if (!rig) {
       // The player's own robot (#8411): bot and colour follow what they were dealt.
       const look = colourOf(r, seat);
-      rig = new RobotRig(coated(look), look);
+      rig = new RobotRig(chassis[look % chassis.length] ?? null, look);
       rigs.set(r.player, rig);
       dresses.set(r.player, dressRobot(rig.object, look));
-      rig.pitPose = shaftFall;
-      hefts.set(r.player, new Heft(rig.object, rig.object.children[0]));
       scene.add(rig.object);
       rig.setTarget(r.pos, r.facing);
       rig.snap();
     }
     return rig;
-  }
-
-  /** A bot in separate, charred parts for ./aftermath to throw about. Built once per look. */
-  const broken = new Map<number, THREE.Object3D>();
-  function brokenBot(look: number): THREE.Object3D {
-    let bot = broken.get(look);
-    if (!bot) {
-      bot = new THREE.Group().add(buildAstra(look, SEAT_COLORS[look % SEAT_COLORS.length]));
-      bot.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (!m?.isMeshStandardMaterial || m.userData.charred) return;
-        m.userData.charred = true;
-        m.color.multiplyScalar(0.6);
-        m.emissiveIntensity = 0;
-        m.roughness = 0.7;
-      });
-      broken.set(look, bot);
-    }
-    return bot;
   }
 
   // --------------------------------------------------------------- lasers
@@ -691,29 +638,21 @@ export async function createBoardScene(
     beam.scale.set(Math.max(s.length, 0.01), 1, 1);
     beam.quaternion.setFromUnitVectors(BEAM_AXIS, tmpDir.set(s.dir.x, s.dir.y, s.dir.z));
     // Hotter than white where ./post is there to make it glow.
-    // The wire is nearly white; the sheath carries whose shot it was.
-    beamMat.color.setHex(color).lerp(WHITE, 0.55).multiplyScalar(post ? 2.4 : 1);
-    sheathMat.color.setHex(color);
+    beamMat.color.setHex(color).multiplyScalar(post ? 4 : 1);
     beam.visible = true;
     beamAge = 0;
     flash(from, color, 5);
-    if (!prefersReducedMotion()) {
-      if (e.hit) hefts.get(e.hit)?.jolt(s.dir, e.source === 'robot' ? 1 : 0.8);
-      if (e.source === 'robot' && e.shooter) hefts.get(e.shooter)?.jolt({ x: -s.dir.x, z: -s.dir.z }, 0.6);
-    }
     if (e.hit) {
       effects.impact(to);
       particles.strike(to, { x: -s.dir.x, z: -s.dir.z });
-      // Scored into the deck just past whoever was hit.
-      burns.add(tmpPos.set(to.x + s.dir.x * 0.42, 0, to.z + s.dir.z * 0.42), 0.62, 1, s.dir);
       flash(to, color, 9);
     }
   }
 
   /** Light the deck round `at` for a moment (see stepFlare). */
-  function flash(at: THREE.Vector3, color: number, intensity: number, y = 0.9): void {
+  function flash(at: THREE.Vector3, color: number, intensity: number): void {
     if (!flare || prefersReducedMotion()) return;
-    flare.position.set(at.x, y, at.z);
+    flare.position.set(at.x, 0.9, at.z);
     flare.color.setHex(color);
     flare.intensity = intensity;
   }
@@ -772,18 +711,7 @@ export async function createBoardScene(
       }
       case 'robot-moved':
         // #7970: dust off a driven step (a push gets the pusher's own beat).
-        if (!still && e.pushed) {
-          const way = { x: Math.sign(e.to.x - e.from.x), z: Math.sign(e.to.y - e.from.y) };
-          hefts.get(e.player)?.jolt(way, 2);
-          for (const [player, to] of shovedAlong(current.events, current.cursor ?? 0)) {
-            hefts.get(player)?.jolt(way, -1);
-            effects.kick(tmpPos.set(to.x + 0.5 - way.x, 0, to.y + 0.5 - way.z), way);
-          }
-          cellCentre(e.from, tmpPos);
-          effects.sparks(tmpPos.set(tmpPos.x - way.x * 0.4, tmpPos.y, tmpPos.z - way.z * 0.4), way);
-        }
-        // The one that did the shoving has already made this step: see shovedAlong.
-        if (!still && !e.pushed && !shovedAlong(current.events, (current.cursor ?? 0) - 1).has(e.player)) {
+        if (!still && !e.pushed) {
           effects.kick(cellCentre(e.from, tmpPos), { x: Math.sign(e.to.x - e.from.x), z: Math.sign(e.to.y - e.from.y) });
         }
         break;
@@ -791,7 +719,6 @@ export async function createBoardScene(
         effects.bump(cellCentre(e.at, tmpPos), DIR_STEP[e.dir]);
         if (!still) effects.sparks(cellCentre(e.at, tmpPos), DIR_STEP[e.dir]);
         rigs.get(e.player)?.recoil(e.dir, still);
-        if (!still) hefts.get(e.player)?.jolt(DIR_STEP[e.dir], 1.1);
         break;
       case 'pusher-fired':
         // The piston slam reuses the wall-bump ring, kicked the way the shove
@@ -874,22 +801,12 @@ export async function createBoardScene(
               )
             : null;
         rig.fall(e.cause, dir, still);
-        if (e.cause === 'pit') {
-          splash = { at: e.at, wait: still ? 0 : SPLASH_AFTER };
-        }
+        if (e.cause === 'pit') particles.embers(cellCentre(e.at, tmpPos));
         break;
       }
       case 'robot-destroyed':
-        if (!still) {
-          const lost = rigs.get(e.player);
-          if (lost) {
-            lost.object.updateWorldMatrix(true, false);
-            wreckage.scatter(brokenBot(colourOfPlayer(e.player)), lost.object.matrixWorld);
-          }
-        }
         rigs.get(e.player)?.explode();
         effects.blast(cellCentre(e.at, tmpPos));
-        burns.add(tmpPos, 1.7);
         particles.explode(tmpPos, SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
         flash(tmpPos, 0xffa860, 40);
         if (!still) nudge = startNudge('destroyed');
@@ -904,29 +821,20 @@ export async function createBoardScene(
         if (cell) {
           effects.checkpointPop(cellCentre(cell, tmpPos), meshes.checkpointRing(cell.x, cell.y));
         }
-        if (cell) {
-          const color = SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length];
-          particles.confetti(cellCentre(cell, tmpPos), color);
-          if (!still) beacon.on(tmpPos, color, 1.5);
-        }
+        if (cell) particles.confetti(cellCentre(cell, tmpPos), SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
         if (!still) arena.cheer(1.4);
         break;
       }
       case 'game-won': {
         const winner = current.visual.robots.find((r) => r.player === e.player);
-        if (winner) {
-          effects.winBurst(cellCentre(winner.pos, tmpPos));
-          if (!still) beacon.on(tmpPos, 0xffd48a, Infinity, 0.22);
-        }
+        if (winner) effects.winBurst(cellCentre(winner.pos, tmpPos));
         if (!still) nudge = startNudge('win');
         if (!still) arena.cheer(4);
         particles.celebrate(board.width, board.height);
-        if (!still) party = { player: e.player, t: 0 };
         // The one moment the camera gets to perform. Additive and short; see
         // ./flourishMath. `director` refuses it under reduced motion anyway,
         // but the guard keeps the three win reactions reading as one rule.
-        // Live, the camera goes to the winner instead (see refocus)
-        if (!still && current.reel) director.winFlourish();
+        if (!still) director.winFlourish();
         break;
       }
       default:
@@ -955,70 +863,18 @@ export async function createBoardScene(
     const u = clamp01(beamAge / BEAM_PUNCH);
     // scale.x is the beam's LENGTH; y and z are its thickness.
     beam.scale.y = beam.scale.z = 1 + 0.85 * (1 - u);
-    // A short flash, then the line dies back so the hit itself can be seen.
-    const left = 1 - 0.8 * clamp01((beamAge - BEAM_PUNCH) / 0.34);
-    beamMat.opacity = left;
-    sheathMat.opacity = 0.3 * left;
-    if (left > 0.2) return true;
+    beamMat.opacity = 0.85 + 0.15 * (1 - u);
+    if (u < 1) return true;
     beamAge = -1;
     return false;
   }
 
   /** The thrown light dies away fast, to exactly 0 so the loop can sleep. */
   function stepFlare(dt: number): boolean {
-    if (!flare?.intensity || dimmed) return false; // it is on the winner
+    if (!flare?.intensity) return false;
     flare.intensity *= Math.exp(-dt * 7);
     if (flare.intensity < 0.05) flare.intensity = 0;
     return flare.intensity > 0;
-  }
-
-  /** Hops, spins and paper for the winner. Runs after the rigs, which put it back on the ground each frame. */
-  function stepParty(dt: number): boolean {
-    if (!party) return false;
-    const before = party.t;
-    party.t += dt;
-    const rig = rigs.get(party.player);
-    if (!rig) return false;
-    const { y, turn, tall } = victoryPose(party.t);
-    rig.object.position.y += y;
-    rig.object.rotation.y += turn;
-    rig.object.scale.set(ROBOT_SCALE * (2 - tall), ROBOT_SCALE * tall, ROBOT_SCALE * (2 - tall));
-    if (Math.floor(party.t / SHOWER_EVERY) !== Math.floor(before / SHOWER_EVERY)) particles.shower(rig.object.position);
-    dimHall(Math.min(1, party.t / 1.2), rig.object.position);
-    if (party.t >= PARTY_SECONDS) party = null;
-    return true;
-  }
-
-  /** Turn the hall down by `k` and the one free lamp onto the winner. Everything goes back at 0. */
-  function dimHall(k: number, at?: THREE.Vector3): void {
-    dimmed = k;
-    scene.environmentIntensity = HALL_LIGHT * (1 - 0.55 * k);
-    if (!nudge) key.intensity = KEY_REST.intensity * KEY_GAIN * (1 - DIM_KEY * k);
-    if (!flare) return;
-    flare.intensity = 7 * k;
-    flare.color.setHex(0xfff0d8);
-    if (at) flare.position.set(at.x + 0.5, 2.3, at.z + 1.3);
-  }
-
-  /** The furnace takes it: fire and light come back up the shaft, once the robot is down there. */
-  function stepSplash(dt: number): boolean {
-    if (!splash) return false;
-    splash.wait -= dt;
-    if (splash.wait > 0) return true;
-    particles.embers(cellCentre(splash.at, tmpPos));
-    flash(tmpPos, 0xff5a18, 45, 0.35);
-    if (!prefersReducedMotion()) {
-      beacon.on(tmpPos, 0xff5a18, 1.1, 1.1);
-      arena.cheer(0.9);
-    }
-    splash = null;
-    return true;
-  }
-
-  function endParty(): void {
-    if (dimmed) dimHall(0);
-    if (party) rigs.get(party.player)?.object.scale.setScalar(ROBOT_SCALE);
-    party = null;
   }
 
   /** Seconds since hurt robots last puffed. */
@@ -1051,7 +907,7 @@ export async function createBoardScene(
     if (!nudge) return false;
     if (!stepNudge(nudge, dt)) nudge = null;
     const lit = nudgeLight(nudge);
-    key.intensity = lit.intensity * KEY_GAIN * (1 - DIM_KEY * dimmed);
+    key.intensity = lit.intensity;
     key.color.setHex(lit.color);
     return nudge !== null;
   }
@@ -1166,12 +1022,7 @@ export async function createBoardScene(
     elapsed += dt;
 
     let moving = director.step(dt);
-    for (const [player, rig] of rigs) {
-      moving = rig.step(dt) || moving;
-      moving = hefts.get(player)?.step(dt, rig.falling(), prefersReducedMotion()) || moving;
-    }
-    moving = stepParty(dt) || moving;
-    moving = stepSplash(dt) || moving;
+    for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     // Effects, the beam punch and the key lift all keep the loop alive — without
     // this a Playwright screenshot lands mid-animation, and half an effect is
@@ -1182,9 +1033,6 @@ export async function createBoardScene(
     moving = stepFlare(dt) || moving;
     if (idleLife()) smokeFromTheHurt(dt);
     moving = particles.step(dt) || moving;
-    moving = burns.step(dt) || moving;
-    moving = wreckage.step(dt) || moving;
-    moving = beacon.step(dt) || moving;
     moving = stepFlame(dt, prefersReducedMotion()) || moving;
     moving = stepElements(dt) || moving;
     moving = phaseMarks.step(dt) || moving;
@@ -1225,7 +1073,6 @@ export async function createBoardScene(
     renderer.setSize(w, h, false);
     post?.setSize(w, h, ratio);
     director.setAspect(w / h);
-    refocus();
     requestFrame();
   }
 
@@ -1246,8 +1093,6 @@ export async function createBoardScene(
 
   /** So a follow-mode change can force a re-aim past the dwell rule. */
   let lastMode: FollowMode | null = null;
-  /** The turn the play camera last planned for; a new one is planned for even mid-register. */
-  let framedTurn: BoardSceneInput['events'];
   /** Beat index the reel camera is on, so a change can be seen as a cut. */
   let lastBeat: number | null = null;
 
@@ -1264,24 +1109,6 @@ export async function createBoardScene(
     if (!reel) return LOOKAHEAD;
     const start = Math.max(0, (current.cursor ?? 0) - 1);
     return Math.max(1, Math.min(LOOKAHEAD, reel.until - start));
-  }
-
-  /** Low and close on the champion, as low as keeps the big screen whole or right out of the picture. */
-  function winFrame(champion: RobotVisual): Frame {
-    const at = registerPath([champion], [], 0);
-    const sign = screenCorners(board.width, board.height);
-    let frame: Frame | null = null;
-    for (let drop = HERO_TILT; drop <= 6 && !frame; drop++) {
-      director.setHero(drop);
-      const whole = director.wholeFrame();
-      // A tall screen shows the whole board in play, but this moment is the winner's there too.
-      const shot =
-        director.lens().aspect < 1
-          ? frameFor(roomy(at, 2.6), director.lens(), WIN_DISTANCE)!
-          : planFrame(at, [], whole, whole, director.lens(), { nearest: WIN_DISTANCE, margin: 0.8 });
-      if (shot === whole || framed(sign, shot, director.lens()) !== 'cut') frame = shot;
-    }
-    return frame ?? director.wholeFrame();
   }
 
   /**
@@ -1324,28 +1151,14 @@ export async function createBoardScene(
       // Destroyed, eliminated, or no local player: fall back to the action
       // rather than freezing on an empty cell.
     }
-    const reel = current.reel;
-    // Todd's rule (msg 80404): every robot stays in the picture and the camera
-    // moves at most once a register (./playCamera). Only a reel chases moments.
-    if (!reel && (tvMode || current.events) && !prefersReducedMotion()) {
-      const { robots, winner } = current.visual;
-      const champion = winner ? robots.find((r) => r.player === winner && r.visible) : undefined;
-      director.setHero(0);
-      const whole = director.wholeFrame();
-      // Choosing moves, or the turn is over: the whole board.
-      if (!champion && (!current.events || current.currentEvent?.type === 'turn-ended')) {
-        director.hold(whole);
-        return;
-      }
-      if (champion) director.hold(winFrame(champion));
-      else {
-        const now = director.playFrame() ?? whole;
-        director.hold(playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, director.lens(), current.events !== framedTurn));
-      }
-      framedTurn = current.events;
+    // #8394: on the couch TV, Action keeps the WHOLE board (every robot) in
+    // view instead of zooming and panning to each event. Nobody drives the TV's
+    // camera, so a calm fixed framing beats a cinematic one.
+    if (tvMode && mode === 'action') {
+      director.focus(null);
       return;
     }
-    director.setHero(0);
+    const reel = current.reel;
     const window = current.events
       ? lookaheadWindow(current.events, current.cursor ?? 0, lookaheadSpan())
       : // Live views and any caller that hasn't opted into look-ahead: the
@@ -1421,14 +1234,6 @@ export async function createBoardScene(
   director.setView(getView());
 
   function update(next: BoardSceneInput): void {
-    // Another turn, or this one wound back: what the last one left is swept away.
-    if (next.events !== current.events || (next.cursor ?? 0) < (current.cursor ?? 0)) {
-      wreckage.clear();
-      if (next.events && next.events === current.events) burns.clear();
-      beacon.off();
-      splash = null;
-      endParty();
-    }
     current = next;
     // Online, every query update brings a fresh copy of the same board. Only a
     // board that reads differently is worth rebuilding the scene for.
@@ -1444,25 +1249,13 @@ export async function createBoardScene(
     // who wants it back; nothing turns it on.
     director.setSway(false);
 
-    const along = shovedAlong(next.events, next.cursor ?? 0);
-    const doomed = overPit(next.visual.robots, next.events, next.cursor ?? 0);
     next.visual.robots.forEach((r, seat) => {
       const rig = rigFor(r, seat);
-      rig.setTarget(along.get(r.player) ?? r.pos, r.facing);
-      // The winner turns to take its bow; the game is over, so its facing no longer matters.
-      if (r.player === next.visual.winner && !still && !next.reel) {
-        rig.setWorldTarget(r.pos.x + 0.5, r.pos.y + 0.5, Math.PI + THREE.MathUtils.degToRad(getView().yaw + 26));
-      }
+      rig.setTarget(r.pos, r.facing);
       rig.setVisible(r.visible);
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true); // #8405
-      dresses.get(r.player)?.update({
-        damage: r.damage,
-        lit: r.visible && !r.poweredDown && !r.virtual && !doomed.has(r.player),
-        facing: r.visible && !next.visual.winner && !doomed.has(r.player),
-      });
-      // Once it is falling the edge it went over is behind it, not gone.
-      if (r.visible) hefts.get(r.player)?.tip(doomed.has(r.player));
+      dresses.get(r.player)?.update({ damage: r.damage, lit: !r.poweredDown && !r.virtual });
       rig.setStack(stackIndex(next.visual.robots, seat, (a, b) => samePos(a.pos, b.pos))); // #8405
       rig.setBeamCovered(ghostCoversRobot(next.ghosts, seat, r.pos));
       // Treads, gait, wheels and the hover bob, or their rest poses.
@@ -1634,24 +1427,8 @@ export async function createBoardScene(
       laserLines.dispose();
       arena.dispose();
       kit?.dispose();
-      plates?.color.dispose();
-      plates?.relief.dispose();
       beamGeom.dispose();
       beamMat.dispose();
-      sheathGeom.dispose();
-      sheathMat.dispose();
-      burns.dispose();
-      wreckage.clear();
-      for (const bot of coats.values()) bot?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      for (const bot of broken.values()) {
-        bot.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.geometry.dispose();
-          (mesh.material as THREE.Material).dispose();
-        });
-      }
-      beacon.dispose();
       envRT.dispose();
       post?.dispose();
       renderer.dispose();

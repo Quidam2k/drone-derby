@@ -48,8 +48,6 @@ export default defineConfig({
         // robot meshes the 3D board loads — without it they'd silently miss
         // the precache and the board would come up empty offline.
         globPatterns: ['**/*.{js,css,html,svg,png,webp,mp3,glb}'],
-        // Only the TV/desktop tier draws these; without them it falls back to a painted deck.
-        globIgnores: ['textures/derby/**'],
       },
       manifest: {
         name: 'Drone Derby',

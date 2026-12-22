@@ -130,18 +130,6 @@ export function arenaPlan(w: number, h: number): ArenaPlan {
   return { apron: { hw, hd }, stands, towers, screen, props };
 }
 
-/** The big screen leans back so the tilted camera reads it. Relative to the board's centre. */
-const screenLean = (screen: ArenaBox) => new THREE.Matrix4().makeRotationX(-0.75).setPosition(screen.x, 0.2, screen.z);
-
-/** The four corners of the big screen, frame included, in board coordinates. */
-export function screenCorners(w: number, h: number): THREE.Vector3[] {
-  const { screen } = arenaPlan(w, h);
-  const lean = screenLean(screen);
-  const [x, y] = [screen.hw + 0.15, screen.hw * 0.25 + 0.15];
-  return [[-x, -y], [x, -y], [x, y], [-x, y]].map(([a, b]) =>
-    new THREE.Vector3(a, b, 0).applyMatrix4(lean).add(new THREE.Vector3(w / 2, 0, h / 2)));
-}
-
 // ----------------------------------------------------------------- the pieces
 
 const COL = {
@@ -159,55 +147,17 @@ const COL = {
 
 /** Lamp colours are above 1 so the bloom pass (./post) picks them out. */
 const LAMP = {
-  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(1.75),
+  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(3.4),
   warm: new THREE.Color(0xffd9a0).multiplyScalar(3.6),
   red: new THREE.Color(0xff4a3a).multiplyScalar(3.4),
-  amber: new THREE.Color(0xffa02e).multiplyScalar(1.7),
+  amber: new THREE.Color(0xffa02e).multiplyScalar(4.4),
 };
 
 /** The hall is lit less than the deck: the board is the brightest thing in it. */
-const HALL_DIM = 0xaab2c4;
+const HALL_DIM = 0x8a90a0;
 
 const CROWD_DUSK = 0x4a5878;
 const CROWD = [0xe4574f, 0xf0bf4c, 0x4fb596, 0x9a78e8, 0xd9dee8, 0x4d93f0, 0xf08c4a, 0x56c8d8];
-
-/** Spectators against the light: dark bodies with a cool edge, and a warm one from the stands' step lights. */
-function crowdMaterial(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 });
-  m.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-      float ddEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.2);
-      totalEmissiveRadiance += (diffuseColor.rgb * 1.6 + mix(vec3(0.12, 0.07, 0.03), vec3(0.05, 0.16, 0.24), saturate(normal.y * 0.5 + 0.5))) * ddEdge;`,
-    );
-  };
-  return m;
-}
-
-/** The kerbs' light, lying on the walkway beside them and, over the drop, on the first two tiles of the deck. */
-function spillGeometry(w: number, h: number): THREE.BufferGeometry {
-  const position: number[] = [];
-  const glow: number[] = [];
-  /** A frame `reach` wide, brightest at its outer edge. */
-  const ring = (x: number, z: number, reach: number, y: number, power: number) => {
-    const outer = [[-x, -z], [x, -z], [x, z], [-x, z]];
-    const inner = outer.map(([px, pz]) => [px - Math.sign(px) * reach, pz - Math.sign(pz) * reach]);
-    for (let i = 0; i < 4; i++) {
-      const j = (i + 1) % 4;
-      for (const [[px, pz], k] of [[outer[i], power], [inner[i], 0], [outer[j], power], [outer[j], power], [inner[i], 0], [inner[j], 0]] as [number[], number][]) {
-        position.push(px, y, pz);
-        glow.push(k);
-      }
-    }
-  };
-  ring(w / 2 + RIM, h / 2 + RIM, 1.9, 0.012, 1);
-  ring(w / 2 + RIM + MOAT + APRON - 0.1, h / 2 + RIM + MOAT + APRON - 0.1, APRON - 0.1, APRON_Y + 0.04, 1.2);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  g.setAttribute('aGlow', new THREE.Float32BufferAttribute(glow, 1));
-  return g;
-}
 
 /** Collects coloured geometry and bakes it into one mesh. */
 class Bag {
@@ -297,20 +247,12 @@ function paintFloor(plan: ArenaPlan, sizeX: number, sizeZ: number, px: number): 
     (plan.apron.hw + lane) * 2 * scale, (plan.apron.hd + lane) * 2 * scale,
   );
   ctx.setLineDash([]);
-  // The kerb's neon on the floor beside it.
-  ctx.globalCompositeOperation = 'lighter';
-  for (const [wide, light] of [[5, 0.05], [3, 0.07], [1.6, 0.1]]) {
-    ctx.strokeStyle = `rgba(60,170,220,${light})`;
-    ctx.lineWidth = wide * scale;
-    ctx.strokeRect(X(-plan.apron.hw), Z(-plan.apron.hd), plan.apron.hw * 2 * scale, plan.apron.hd * 2 * scale);
-  }
-  ctx.globalCompositeOperation = 'source-over';
   // Pools of light from the towers, cool at the back and warm at the front.
   ctx.globalCompositeOperation = 'lighter';
   for (const t of plan.towers) {
     const r = 5.5 * scale;
     const g = ctx.createRadialGradient(X(t.x), Z(t.z), 0, X(t.x), Z(t.z), r);
-    g.addColorStop(0, t.z < 0 ? 'rgba(80,140,200,0.6)' : 'rgba(190,130,70,0.6)');
+    g.addColorStop(0, t.z < 0 ? 'rgba(70,120,170,0.5)' : 'rgba(150,110,70,0.42)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.fillRect(X(t.x) - r, Z(t.z) - r, r * 2, r * 2);
@@ -345,7 +287,7 @@ function paintFloor(plan: ArenaPlan, sizeX: number, sizeZ: number, px: number): 
 function moatWalls(bw: number, bd: number, plan: ArenaPlan): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
-  const lo = new THREE.Color(0x5c2208);
+  const lo = new THREE.Color(0x8a2c0a);
   const hi = new THREE.Color(0x0b0e16);
   const quad = (x0: number, z0: number, x1: number, z1: number, yTop: number) => {
     const v = [
@@ -403,7 +345,7 @@ export function createArena(quality: Quality): Arena {
   const glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
   const wall = keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const furnace = keep(furnaceMaterial(time));
-  const crowdMat = keep(crowdMaterial());
+  const crowdMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }));
   const eyeMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xaef2ff).multiplyScalar(0.55) }));
   const floorMat = keep(new THREE.MeshStandardMaterial({ color: HALL_DIM, roughness: 0.62, metalness: 0.15 }));
   const beamMat = keep(
@@ -424,21 +366,9 @@ export function createArena(quality: Quality): Arena {
       fragmentShader: `
         varying float vT; varying vec3 vC; varying vec3 vN; varying vec3 vV;
         void main() {
-          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 3.0);
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
           gl_FragColor = vec4(vC * edge * vT * vT * 0.2, 1.0);
         }`,
-    }),
-  );
-
-  const spillMat = keep(
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute float aGlow; varying float vGlow; void main() { vGlow = aGlow; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying float vGlow; void main() { gl_FragColor = vec4(vec3(0.03, 0.115, 0.16) * vGlow * vGlow * vGlow, 1.0); }',
     }),
   );
 
@@ -543,14 +473,13 @@ export function createArena(quality: Quality): Arena {
     };
 
     // The drop.
-    const drop = [
-      new THREE.Mesh(moatWalls(bw, bd, plan), wall),
+    put(new THREE.Mesh(moatWalls(bw, bd, plan), wall));
+    put(
       new THREE.Mesh(
         new THREE.PlaneGeometry(apron.hw * 2, apron.hd * 2).rotateX(-Math.PI / 2).translate(0, MOAT_Y, 0),
         furnace,
       ),
-    ];
-    for (const mesh of drop) put(mesh);
+    );
     // Piers holding the deck up, seen down the drop.
     for (const [len, half, alongX] of [[w, bd, true], [h, bw, false]] as const) {
       const n = Math.max(2, Math.round(len / 3));
@@ -587,8 +516,6 @@ export function createArena(quality: Quality): Arena {
     };
     strip(apron.hw * 2, apron.hd, true);
     strip(apron.hd * 2 - APRON * 2, apron.hw, false);
-
-    put(new THREE.Mesh(spillGeometry(w, h), spillMat));
 
     // Stands.
     const seatGap = 0.62;
@@ -646,8 +573,10 @@ export function createArena(quality: Quality): Arena {
       group.add(beams);
     } else beams.dispose();
 
-    // The big screen.
-    const lean = screenLean(screen);
+    // The big screen, leaning back so the tilted camera reads it.
+    const lean = new THREE.Matrix4()
+      .makeRotationX(-0.75)
+      .setPosition(screen.x, 0.2, screen.z);
     solid.add(new THREE.BoxGeometry(screen.hw * 2 + 0.3, screen.hw * 0.5 + 0.3, 0.2).translate(0, 0, -0.12), COL.steelDark, lean);
     for (const sx of [-1, 1]) solid.box(sx * screen.hw * 0.7, -0.6, screen.z - 0.35, 0.18, 1.5, 0.18, COL.steelLight);
     put(new THREE.Mesh(new THREE.PlaneGeometry(screen.hw * 2, screen.hw * 0.5).applyMatrix4(lean), screenMat));
@@ -720,7 +649,7 @@ export function createArena(quality: Quality): Arena {
       const c = new THREE.Color();
       // Dim and greyed: the brightest colours in the hall belong to the robots.
       const dusk = new THREE.Color(CROWD_DUSK);
-      seats.forEach((_, i) => crowd!.setColorAt(i, c.setHex(colors[i]).lerp(dusk, 0.4).multiplyScalar(0.5)));
+      seats.forEach((_, i) => crowd!.setColorAt(i, c.setHex(colors[i]).lerp(dusk, 0.65).multiplyScalar(0.24)));
       for (const mesh of [crowd, eyes]) {
         mesh.frustumCulled = false;
         meshes.push(mesh);

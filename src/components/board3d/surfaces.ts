@@ -14,7 +14,7 @@ export interface Clock {
   value: number;
 }
 
-export const NOISE = `
+const NOISE = `
   float ddHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float ddNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -26,7 +26,7 @@ export const NOISE = `
 /** The furnace under the board: slow and dim. A pit is `close`: finer and hotter. */
 export function furnaceMaterial(time: Clock, close = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: time, uScale: { value: close ? 2.4 : 1 }, uHeat: { value: close ? 1.7 : 1.5 } },
+    uniforms: { uTime: time, uScale: { value: close ? 2.4 : 1 }, uHeat: { value: close ? 1.3 : 1 } },
     vertexShader: `
       varying vec2 vP;
       void main() {
@@ -123,104 +123,6 @@ export function deckMaterial(base: THREE.Material): THREE.Material {
 }
 
 /**
- * Paint that has taken knocks, for the pieces standing on the deck: grime in
- * patches, chips down to dark metal. Keeps each piece's own colour readable.
- */
-export function wornMaterial(base: THREE.Material): THREE.Material {
-  return spliced(base, 'dd-worn', { uTime: { value: 0 } }, '', '', {
-    color_fragment: `
-      vec2 ddAt = ddWorld + ddLocal.y * vec2(0.83, 0.57);
-      float ddGrime = ddNoise(ddAt * 3.1) * 0.6 + ddNoise(ddAt * 9.0 + 5.0) * 0.4;
-      diffuseColor.rgb *= 0.62 + 0.62 * ddGrime;
-      float ddChip = smoothstep(0.71, 0.76, ddNoise(ddAt * 11.0 + 17.0) * 0.6 + ddNoise(ddAt * 31.0) * 0.4);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.07, 0.066), 0.85 * ddChip);`,
-    roughnessmap_fragment: 'roughnessFactor = clamp(mix(0.62 - 0.4 * ddGrime, 0.42, ddChip), 0.1, 1.0);',
-    metalnessmap_fragment: 'metalnessFactor = mix(max(metalnessFactor, 0.3), 0.85, ddChip);',
-  });
-}
-
-/**
- * Paint laid on steel, for the arrows on belts and gears: scuffed to bare metal
- * in places. Worn in its own space, because the belts' arrows travel.
- */
-export function stencilMaterial(base: THREE.Material): THREE.Material {
-  return spliced(base, 'dd-stencil', { uTime: { value: 0 } }, '', '', {
-    color_fragment: `
-      float ddGrime = ddNoise(ddLocal.xz * 9.0) * 0.6 + ddNoise(ddLocal.xz * 23.0 + 5.0) * 0.4;
-      float ddChip = smoothstep(0.76, 0.84, ddNoise(ddLocal.xz * 27.0 + 17.0) * 0.65 + ddNoise(ddLocal.xz * 67.0) * 0.35);
-      diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + 0.45 * ddGrime), vec3(0.12, 0.12, 0.12), 0.7 * ddChip);`,
-    roughnessmap_fragment: 'roughnessFactor = mix(0.55, 0.3, ddChip);',
-    metalnessmap_fragment: 'metalnessFactor = mix(0.15, 0.9, ddChip);',
-    emissivemap_fragment: 'totalEmissiveRadiance *= (0.75 + 0.35 * ddGrime) * (1.0 - 0.8 * ddChip);',
-  });
-}
-
-export interface DeckPlates {
-  color: THREE.Texture;
-  relief: THREE.Texture;
-}
-
-/** The baked steel plates (scripts/art/deck_plates.py), or null for the painted deck above. */
-export async function loadDeckPlates(): Promise<DeckPlates | null> {
-  const loader = new THREE.TextureLoader();
-  const load = async (name: string) => {
-    const t = await loader.loadAsync(`/textures/derby/${name}.webp`);
-    t.flipY = false;
-    t.anisotropy = 8;
-    return t;
-  };
-  try {
-    const [color, relief] = await Promise.all([load('deck-color'), load('deck-relief')]);
-    color.colorSpace = THREE.SRGBColorSpace;
-    return { color, relief };
-  } catch {
-    return null;
-  }
-}
-
-/** A flat plate for `platedDeckMaterial`: its rivets and bevels are in the texture. */
-export const plateGeometry = () => new THREE.BoxGeometry(0.99, 0.05, 0.99);
-
-/**
- * Real worn steel. Each square picks one of the atlas's 64 plates and a quarter
- * turn from its own coordinates; slopes, bare metal and grease come with it.
- */
-export function platedDeckMaterial(plates: DeckPlates): THREE.Material {
-  const base = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.3 });
-  const material = spliced(
-    base,
-    'dd-plates',
-    { uTime: { value: 0 }, uPlate: { value: plates.color }, uRelief: { value: plates.relief } },
-    '',
-    'uniform sampler2D uPlate;\nuniform sampler2D uRelief;',
-    {
-      color_fragment: `
-        vec2 ddCell = floor(ddWorld);
-        float ddPick = ddHash(ddCell + 0.5);
-        float ddTurn = floor(fract(ddPick * 191.7) * 4.0) * 1.5707963;
-        mat2 ddSpin = mat2(cos(ddTurn), sin(ddTurn), -sin(ddTurn), cos(ddTurn));
-        vec2 ddFlat = ddLocal.xz;
-        float ddIndex = floor(ddPick * 64.0);
-        vec2 ddUv = (vec2(mod(ddIndex, 8.0), floor(ddIndex / 8.0)) + clamp(ddSpin * ddFlat + 0.5, 0.004, 0.996)) / 8.0;
-        vec2 ddDx = ddSpin * dFdx(ddFlat) / 8.0, ddDy = ddSpin * dFdy(ddFlat) / 8.0;
-        vec3 ddPlate = textureGrad(uPlate, ddUv, ddDx, ddDy).rgb;
-        vec3 ddRelief = textureGrad(uRelief, ddUv, ddDx, ddDy).rgb;
-        float ddWear = ddNoise(ddWorld * 0.42 + 7.0) * 0.65 + ddNoise(ddWorld * 1.6) * 0.35;
-        diffuseColor.rgb *= ddPlate * vec3(0.95, 1.0, 1.1) * (1.36 + 0.45 * ddWear);
-        float ddBare = smoothstep(0.09, 0.26, dot(ddPlate, vec3(0.333)));`,
-      roughnessmap_fragment: 'roughnessFactor = clamp(ddRelief.b + 0.16 * (ddWear - 0.5), 0.08, 1.0);',
-      metalnessmap_fragment: 'metalnessFactor = mix(0.12, 0.95, ddBare);',
-      normal_fragment_maps: `
-        vec2 ddSlope = (ddRelief.rg * 2.0 - 1.0) * ddSpin;
-        float ddTop = step(0.02, ddLocal.y);
-        normal = normalize(mix(normal, (viewMatrix * vec4(normalize(vec3(-ddSlope.x, 1.0, -ddSlope.y)), 0.0)).xyz, ddTop));`,
-    },
-  );
-  base.dispose();
-  return material;
-}
-
-/**
  * Black ribbed rubber in a belt's bed. `ddAttr` is the cell's signed speed in
  * tiles a second; on a curve the ribs run round the corner it turns about, and
  * a negative speed runs them the other way.
@@ -287,15 +189,14 @@ const POOL = `
     return d + (ddNoise(ddWorld * 5.0) - 0.5) * 0.13;
   }`;
 
-const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughness: number; /** How strongly it mirrors the hall and how high its ripples stand; 1 when left out. */ calm?: number }> = {
+const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughness: number }> = {
   // Acid: dark and thick, bright veins, a hot rim, bubbles that swell and pop.
   waste: {
     shape: 'float ddD = ddPool(); if (ddD > 0.0) discard;',
-    color: 'mix(vec3(0.006, 0.03, 0.006), vec3(0.05, 0.19, 0.016), ddFlow) * mix(1.0, 0.55, smoothstep(-0.05, -0.32, ddD))',
-    glow: `vec3(0.24, 0.85, 0.05) * (0.11 * smoothstep(0.55, 0.9, ddFlow)
-      + 0.3 * smoothstep(-0.05, -0.012, ddD) + 0.38 * ddBubbles())`,
-    roughness: 0.13,
-    calm: 0.7,
+    color: 'mix(vec3(0.012, 0.05, 0.008), vec3(0.09, 0.3, 0.025), ddFlow)',
+    glow: `vec3(0.3, 0.95, 0.06) * (0.2 * smoothstep(0.55, 0.85, ddFlow)
+      + 0.55 * smoothstep(-0.07, -0.015, ddD) + 0.7 * ddBubbles())`,
+    roughness: 0.16,
   },
   // Oil: near black, with a thin rainbow where the light slides over it.
   oil: {
@@ -316,7 +217,6 @@ const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughne
 
 export function liquidMaterial(kind: Liquid, time: Clock): THREE.Material {
   const look = LOOK[kind];
-  const calm = (look.calm ?? 1).toFixed(2);
   const base = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: 0 });
   const material = spliced(
     base,
@@ -342,8 +242,7 @@ export function liquidMaterial(kind: Liquid, time: Clock): THREE.Material {
         diffuseColor.rgb = ${look.color};`,
       normal_fragment_maps: `
         vec2 ddSlope = vec2(ddRipple(ddWorld + vec2(0.05, 0.0)), ddRipple(ddWorld + vec2(0.0, 0.05))) - ddFlow;
-        normal = normalize(normal - (viewMatrix * vec4(ddSlope.x, 0.0, ddSlope.y, 0.0)).xyz * 1.6 * ${calm});`,
-      lights_fragment_maps: `radiance *= ${calm};`,
+        normal = normalize(normal - (viewMatrix * vec4(ddSlope.x, 0.0, ddSlope.y, 0.0)).xyz * 1.6);`,
       emissivemap_fragment: `totalEmissiveRadiance += ${look.glow};`,
     },
   );
@@ -359,7 +258,7 @@ export function liquidGeometry(): THREE.BufferGeometry {
 // ---------------------------------------------------------------------- pits
 
 /** How far a pit drops. Well above the hall's own furnace (./arena). */
-const PIT_DEPTH = 1;
+const PIT_DEPTH = 1.9;
 
 const isPit = (t: TileDef | undefined): t is TileDef & { kind: 'pit' } => t?.kind === 'pit';
 
@@ -377,16 +276,15 @@ export function pitEdges(board: BoardDef, { x, y }: Position): { dx: number; dy:
     .map(([dx, dy]) => ({ dx, dy }));
 }
 
-/**
- * The lining, top to bottom: depth (0-1) and colour. A black lip, so it reads as
- * a hole, then embers, shallow enough that every pit shows them from the play camera.
- */
+/** The lining, top to bottom: depth (0-1) and colour. Steel bands, then the glow. */
 const LINING: [number, THREE.Color][] = [
-  [0, new THREE.Color(0x10131c)],
-  [0.3, new THREE.Color(0x05060a)],
-  [0.5, new THREE.Color(0x2a0c06)],
-  [0.75, new THREE.Color(0x8a2606)],
-  [1, new THREE.Color(0xe0560e)],
+  [0, new THREE.Color(0x2b3244)],
+  [0.16, new THREE.Color(0x1a1f2c)],
+  [0.17, new THREE.Color(0x06070c)],
+  [0.24, new THREE.Color(0x06070c)],
+  [0.25, new THREE.Color(0x202431)],
+  [0.55, new THREE.Color(0x1c0f10)],
+  [1, new THREE.Color(0x9c2f08)],
 ];
 const STRIPES = [new THREE.Color(0xf2b632), new THREE.Color(0x14161d)];
 

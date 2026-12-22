@@ -81,18 +81,17 @@ export function fovWiden(travel: number): number {
 }
 
 // --------------------------------------------------- opening flyover (#7970)
-// The first time a board appears on this page the camera opens low and further
-// back, with the lit sign and the hall in the picture, then rises onto the
-// player's own view. Straight on, never round the side: Todd asked for no
-// needless turning (msg 80404). Additive, like the win sweep: it never touches
-// the persisted view.
+// Glow-up 2 R4b: the first time a board appears on this page the camera swoops
+// in from high, wide and round to one side, and settles on the player's own
+// view. Additive, like the win sweep: it never touches the persisted view.
 
 /** Seconds the opening flyover takes. */
-export const FLYOVER_SECONDS = 2.4;
+export const FLYOVER_SECONDS = 2.6;
 /** Where it starts, as offsets from the player's view. */
-const FLY_TILT_DEG = -15;
+const FLY_YAW_DEG = -64;
+const FLY_TILT_DEG = 24;
 /** Extra pull-back at the start, as a fraction of the settled distance. */
-const FLY_PULL = 0.3;
+const FLY_PULL = 0.7;
 
 /**
  * How much of the flyover is left: 1 at the start, exactly 0 from
@@ -106,10 +105,10 @@ export function flyoverWeight(t: number): number {
   return 1 - e;
 }
 
-/** The flyover's offsets at `t`: tilt in DEGREES, pull as a distance fraction. */
-export function flyoverOffset(t: number): { tilt: number; pull: number } {
+/** The flyover's offsets at `t`: yaw and tilt in DEGREES, pull as a distance fraction. */
+export function flyoverOffset(t: number): { yaw: number; tilt: number; pull: number } {
   const w = flyoverWeight(t);
-  return { tilt: FLY_TILT_DEG * w, pull: FLY_PULL * w };
+  return { yaw: FLY_YAW_DEG * w, tilt: FLY_TILT_DEG * w, pull: FLY_PULL * w };
 }
 
 // ------------------------------------------------------ TV attract sway (#7970)
@@ -127,32 +126,4 @@ export function tvSway(t: number): number {
   if (!Number.isFinite(t) || t <= 0) return 0;
   const fade = Math.min(1, t / SWAY_FADE_SECONDS);
   return SWAY_DEG * fade * Math.sin((2 * Math.PI * t) / SWAY_PERIOD);
-}
-
-// ---------------------------------------------------- the winner's dance (#8435)
-/** Seconds the winner celebrates before it stands still and the loop may sleep. */
-export const PARTY_SECONDS = 14;
-const HOP_SECONDS = 0.8;
-const HOP_TILES = 0.34;
-
-/**
- * The winner hopping: height in tiles, extra turn in radians, and how tall it
- * stands (1 is its own height). Every third hop is a full spin, which leaves it
- * facing the way it was. Exactly at rest before the start and from the end on.
- */
-export function victoryPose(t: number): { y: number; turn: number; tall: number } {
-  if (!(t > 0 && t < PARTY_SECONDS)) return { y: 0, turn: 0, tall: 1 };
-  const hop = Math.floor(t / HOP_SECONDS);
-  // The last hop would be cut off half way: stand still instead.
-  if ((hop + 1) * HOP_SECONDS > PARTY_SECONDS) return { y: 0, turn: 0, tall: 1 };
-  const u = t / HOP_SECONDS - hop;
-  // The first and last fifth of a hop are on the ground: crouch, then land.
-  const air = Math.min(1, Math.max(0, (u - 0.2) / 0.6));
-  const crouch = u < 0.2 ? Math.sin((u / 0.2) * Math.PI) : u > 0.8 ? Math.sin(((u - 0.8) / 0.2) * Math.PI) : 0;
-  const spin = hop % 3 === 2;
-  return {
-    y: HOP_TILES * (spin ? 1.5 : 1) * 4 * air * (1 - air),
-    turn: spin ? air * air * (3 - 2 * air) * Math.PI * 2 : 0,
-    tall: 1 - 0.16 * crouch + 0.1 * Math.sin(air * Math.PI),
-  };
 }

@@ -13,7 +13,6 @@
 // is a game rule rather than art — belt speed class, checkpoint, laser.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BoardDef, Direction, Position, TileDef } from '../../engine';
 import { rotate } from '../../engine';
 import type { KitPiece, TileKit } from './tileKit';
@@ -21,11 +20,6 @@ import type { Quality } from './quality';
 import {
   beltMaterial,
   deckMaterial,
-  stencilMaterial,
-  wornMaterial,
-  plateGeometry,
-  platedDeckMaterial,
-  type DeckPlates,
   furnaceMaterial,
   liquidGeometry,
   liquidMask,
@@ -103,30 +97,16 @@ const BARREL_ALONG = -0.38;
 /** The lens, forward of the barrel's back plate. */
 const LENS_ALONG = BARREL_ALONG + 0.19;
 
+/** How far from a gear's centre its direction chevrons sit: the tile's corners (#8393). */
+const GEAR_ARROW_RADIUS = 0.44;
+
 /**
- * Which way a gear turns: two arrows bent round its rim, their heads out in the
- * tile's corners, where a robot standing on it can't hide them (#8393). They
- * were four bent bars, which said nothing about direction at a glance (#8435).
+ * Yaw that points a gear chevron along its turn at ring angle `t` (the chevron
+ * points north, -Z, at yaw 0; the ring position is (cos t, sin t) in x,z).
+ * Clockwise seen from above is (-sin t, cos t); counter-clockwise the opposite.
  */
-export function gearArrowGeometry(cw: boolean): THREE.BufferGeometry {
-  // The ring point at angle t is (cos t, sin t) in x,z: clockwise from above.
-  const at = (t: number, r: number) => new THREE.Vector2((cw ? 1 : -1) * r * Math.cos(t), -r * Math.sin(t));
-  const parts = [Math.PI / 4, (Math.PI * 5) / 4].map((corner) => {
-    const neck = corner - 0.2;
-    const tail = neck - 1.55;
-    const steps = Array.from({ length: 15 }, (_, i) => tail + ((neck - tail) * i) / 14);
-    const outline = [
-      ...steps.map((t) => at(t, 0.485)),
-      at(neck, 0.6),
-      at(corner + 0.26, 0.44),
-      at(neck, 0.29),
-      ...steps.reverse().map((t) => at(t, 0.395)),
-    ];
-    return new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: 0.02, bevelEnabled: false });
-  });
-  const both = mergeGeometries(parts)!;
-  for (const p of parts) p.dispose();
-  return both.rotateX(-Math.PI / 2);
+export function gearChevronYaw(cw: boolean, t: number): number {
+  return cw ? Math.PI - t : -t;
 }
 
 /**
@@ -272,13 +252,13 @@ interface Chevron {
   /** Tiles per second. Matches the DOM belt animation's px/s at a 52px tile. */
   speed: number;
   /**
-   * The way out of a curved belt: the chevron comes in along `dir` and swings
-   * round the inner corner onto this. Unset on straight belts.
+   * Second leg, for curved belts: the first half of the cycle rides `dir`
+   * (the entry travel axis) from the entry edge to the tile centre, the
+   * second half rides `dir2` (the exit axis) out, yaw switching at the
+   * midpoint. Unset on straight belts.
    */
   dir2?: THREE.Vector3;
-  /** No belt leads on from here, or into here: the chevron shrinks away at that edge instead of sliding over the floor. */
-  ends?: boolean;
-  starts?: boolean;
+  yaw2?: number;
 }
 
 /** Height of the flame cone over a flamer, and half its own height. */
@@ -361,7 +341,6 @@ export function buildBoard(
   board: BoardDef,
   kit?: TileKit | null,
   quality: Quality = 'standard',
-  plates: DeckPlates | null = null,
 ): BoardMeshes {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -413,10 +392,6 @@ export function buildBoard(
     return piece?.geometry ?? geom(fallback());
   }
 
-  const beltAt = (x: number, y: number) => {
-    const t = board.tiles[Math.round(y)]?.[Math.round(x)];
-    return t?.kind === 'conveyor' ? t : null;
-  };
   const centre = (x: number, y: number, h = 0) => new THREE.Vector3(x + 0.5, h, y + 0.5);
 
   // ---------------------------------------------------------------- batches
@@ -436,7 +411,6 @@ export function buildBoard(
   const gearDiscs = new Batch();
   const gearTeeth = new Batch();
   const gearArrows = new Batch();
-  const gearArrowsBack = new Batch();
   /**
    * Cell key -> the instance handles a gear's own wheel occupies, so a
    * `gear-rotated` event can turn THAT gear. The arrows are deliberately NOT
@@ -599,6 +573,8 @@ export function buildBoard(
       case 'conveyor': {
         const k = def.express ? 3 : 2;
         const speed = BELT_SPEED[def.express ? 'express' : 'normal'];
+        // On a curve the chevron rides in along the entry axis, out along the
+        // exit axis (see Chevron.dir2); a straight belt is one leg end to end.
         const entry = def.curve ? rotate(def.dir, def.curve === 'cw' ? -1 : 1) : def.dir;
         for (let i = 0; i < k; i++) {
           chevrons.push({
@@ -609,9 +585,7 @@ export function buildBoard(
             offset: i / k,
             speed,
             surge: 0,
-            ...(def.curve ? { dir2: DIR_VEC[def.dir] } : {}),
-            ends: !beltAt(x + DIR_VEC[def.dir].x, y + DIR_VEC[def.dir].z),
-            starts: beltAt(x - DIR_VEC[entry].x, y - DIR_VEC[entry].z)?.dir !== entry,
+            ...(def.curve ? { dir2: DIR_VEC[def.dir], yaw2: DIR_YAW[def.dir] } : {}),
           });
         }
         break;
@@ -641,7 +615,22 @@ export function buildBoard(
             color: tint,
           });
         }
-        (def.cw ? gearArrows : gearArrowsBack).add({ pos: centre(x, y, 0.115) });
+        // Four tangential chevrons in the tile's corners, outside the robot's
+        // footprint (#8393: the old ring sat under a robot standing on the gear
+        // and the turn direction vanished). A pinwheel that reads as the way
+        // this gear turns from any camera angle (see gearChevronYaw).
+        for (let k = 0; k < 4; k++) {
+          const t = Math.PI / 4 + (k * Math.PI) / 2;
+          gearArrows.add({
+            pos: new THREE.Vector3(
+              x + 0.5 + GEAR_ARROW_RADIUS * Math.cos(t),
+              0.12,
+              y + 0.5 + GEAR_ARROW_RADIUS * Math.sin(t),
+            ),
+            yaw: gearChevronYaw(def.cw, t),
+            scale: 0.8,
+          });
+        }
         break;
       }
       case 'checkpoint':
@@ -839,10 +828,22 @@ export function buildBoard(
   const wallMat = mat(
     new THREE.MeshStandardMaterial({ color: C.wall, roughness: 0.45, metalness: 0.35 }),
   );
-  const arrowPaint = (color: number, glow: number) =>
-    mat(stencilMaterial(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: glow })));
-  const beltMat = arrowPaint(C.belt, 0.45); // glow-up G1b (#7555), was 0.25
-  const beltExpressMat = arrowPaint(C.accent, 0.6); // glow-up G1b (#7555), was 0.45
+  const beltMat = mat(
+    new THREE.MeshStandardMaterial({
+      color: C.belt,
+      roughness: 0.5,
+      emissive: new THREE.Color(C.belt),
+      emissiveIntensity: 0.45, // glow-up G1b (#7555), was 0.25
+    }),
+  );
+  const beltExpressMat = mat(
+    new THREE.MeshStandardMaterial({
+      color: C.accent,
+      roughness: 0.45,
+      emissive: new THREE.Color(C.accent),
+      emissiveIntensity: 0.6, // glow-up G1b (#7555), was 0.45
+    }),
+  );
   // White, so the per-instance direction tint (GEAR_TINT) is the colour.
   const gearMat = mat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.5 }),
@@ -944,14 +945,6 @@ export function buildBoard(
     }),
   );
 
-  /** Scuffed paint on the TV and desktop, one copy per material; phones keep the plain one. */
-  const scuffed = new Map<THREE.Material, THREE.Material>();
-  const worn = (m: THREE.Material): THREE.Material => {
-    if (quality !== 'high') return m;
-    if (!scuffed.has(m)) scuffed.set(m, mat(wornMaterial(m)));
-    return scuffed.get(m)!;
-  };
-
   // ------------------------------------------------------------------ build
   // The slab under every tile is sized to the grid, not modelled, so it is
   // always the primitive — as is the board rim further down.
@@ -959,9 +952,9 @@ export function buildBoard(
   const deckPrimitive = () => new THREE.BoxGeometry(0.94, 0.05, 0.94);
   add(
     floorDecks.build(
-      plates ? geom(plateGeometry()) : pieceGeom(kit?.floor, deckPrimitive),
+      pieceGeom(kit?.floor, deckPrimitive),
       // The wear is noise per pixel over most of the screen, so phones skip it.
-      plates ? mat(platedDeckMaterial(plates)) : quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
+      quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
       { receive: true },
     ),
   );
@@ -983,10 +976,8 @@ export function buildBoard(
   add(curveDeckMesh);
   const pits = pitGeometry(board);
   if (pits) {
-    for (const mesh of [
-      new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))),
-      new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))),
-    ]) add(mesh);
+    add(new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))));
+    add(new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))));
     const kerbs = new THREE.Mesh(
       geom(pits.kerbs),
       mat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 })),
@@ -997,13 +988,13 @@ export function buildBoard(
   add(
     walls.build(
       pieceGeom(kit?.wall, () => new THREE.BoxGeometry(0.98, 0.34, 0.12)),
-      worn(kit?.wall?.material ?? wallMat),
+      kit?.wall?.material ?? wallMat,
       { cast: true, receive: true },
     ),
   );
   const gearDiscMesh = gearDiscs.build(
     pieceGeom(kit?.gear, () => new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20)),
-    worn(kit?.gear?.material ?? gearMat),
+    kit?.gear?.material ?? gearMat,
     { cast: true, receive: true },
   );
   add(gearDiscMesh);
@@ -1031,7 +1022,7 @@ export function buildBoard(
   add(
     wrenches.build(
       pieceGeom(kit?.wrench, () => new THREE.CylinderGeometry(0.36, 0.36, 0.04, 20)),
-      worn(kit?.wrench?.material ?? lineMat),
+      kit?.wrench?.material ?? lineMat,
       { receive: true },
     ),
   );
@@ -1042,7 +1033,7 @@ export function buildBoard(
   add(
     emitterBodies.build(
       pieceGeom(kit?.laser_body, () => new THREE.BoxGeometry(0.2, 0.16, 0.34)),
-      worn(kit?.laser_body?.material ?? emitterMat),
+      kit?.laser_body?.material ?? emitterMat,
       { cast: true },
     ),
   );
@@ -1055,7 +1046,7 @@ export function buildBoard(
   add(
     pusherHousings.build(
       pieceGeom(kit?.pusher_housing, () => new THREE.BoxGeometry(0.72, 0.2, 0.14)),
-      worn(kit?.pusher_housing?.material ?? emitterMat),
+      kit?.pusher_housing?.material ?? emitterMat,
       { cast: true },
     ),
   );
@@ -1137,7 +1128,7 @@ export function buildBoard(
   add(
     trapdoorPlates.build(
       pieceGeom(kit?.trapdoor_hatch, () => new THREE.BoxGeometry(0.82, 0.06, 0.82)),
-      worn(kit?.trapdoor_hatch?.material ?? hatchMat),
+      kit?.trapdoor_hatch?.material ?? hatchMat,
       { cast: true, receive: true },
     ),
   );
@@ -1209,20 +1200,20 @@ export function buildBoard(
   add(
     crusherPosts.build(
       pieceGeom(kit?.crusher_post, () => new THREE.BoxGeometry(0.1, 0.52, 0.1)),
-      worn(kit?.crusher_post?.material ?? emitterMat),
+      kit?.crusher_post?.material ?? emitterMat,
       { cast: true },
     ),
   );
   const crusherPlateMesh = crusherPlates.build(
     pieceGeom(kit?.crusher_head, () => new THREE.BoxGeometry(0.72, 0.09, 0.72)),
-    worn(kit?.crusher_head?.material ?? crusherMat),
+    kit?.crusher_head?.material ?? crusherMat,
     { cast: true },
   );
   add(crusherPlateMesh);
   add(
     flamerNozzles.build(
       pieceGeom(kit?.flamer_nozzle, () => new THREE.CylinderGeometry(0.14, 0.18, 0.1, 10)),
-      worn(kit?.flamer_nozzle?.material ?? emitterMat),
+      kit?.flamer_nozzle?.material ?? emitterMat,
       { cast: true },
     ),
   );
@@ -1235,12 +1226,9 @@ export function buildBoard(
 
   // Chevrons: one instanced mesh per speed class so express keeps its accent
   // colour, both re-placed every frame by tick().
-  // Pressed nearly flat: a thick one looks like a loose plastic part.
-  const chevGeom = geom(pieceGeom(kit?.chevron, chevronGeometry).clone().scale(1, 0.4, 1));
-  // Pale: they have to read on an amber gear and a violet one.
-  const gearPaint = arrowPaint(0xe4e8f2, 0.18);
-  add(gearArrows.build(geom(gearArrowGeometry(true)), gearPaint));
-  add(gearArrowsBack.build(geom(gearArrowGeometry(false)), gearPaint));
+  const chevGeom = pieceGeom(kit?.chevron, chevronGeometry);
+  // Pale, unlit arrows: they have to read on an amber gear and a violet one.
+  add(gearArrows.build(chevGeom, mat(new THREE.MeshBasicMaterial({ color: 0xf3f5fb })), {}));
 
   const normal = chevrons.filter((c) => c.speed < 0.2);
   const express = chevrons.filter((c) => c.speed >= 0.2);
@@ -1358,18 +1346,15 @@ export function buildBoard(
         // Chevrons cycle within their own tile; neighbours share the phase, so
         // the belt reads as continuous across cell boundaries.
         const frac = (((c.offset + elapsed * c.speed + c.surge) % 1) + 1) % 1;
-        if (c.dir2) {
-          // Round the inner corner, as the ribs under it run.
-          const cos = Math.cos((frac * Math.PI) / 2);
-          const sin = Math.sin((frac * Math.PI) / 2);
-          p.copy(c.centre).addScaledVector(c.dir, (sin - 1) / 2).addScaledVector(c.dir2, (1 - cos) / 2);
-          q.setFromAxisAngle(up, Math.atan2(-(c.dir.x * cos + c.dir2.x * sin), -(c.dir.z * cos + c.dir2.z * sin)));
+        if (c.dir2 && frac >= 0.5) {
+          // Second leg of a curve: out from the centre along the exit axis.
+          p.copy(c.centre).addScaledVector(c.dir2, frac - 0.5);
+          q.setFromAxisAngle(up, c.yaw2 ?? c.yaw);
         } else {
           p.copy(c.centre).addScaledVector(c.dir, frac - 0.5);
           q.setFromAxisAngle(up, c.yaw);
         }
-        const size = Math.min(1, c.ends ? (1 - frac) / 0.2 : 1, c.starts ? frac / 0.15 : 1);
-        mesh.setMatrixAt(i, m4.compose(p, q, s3.setScalar(Math.max(size, 0.001))));
+        mesh.setMatrixAt(i, m4.compose(p, q, one));
       });
       mesh.instanceMatrix.needsUpdate = true;
     }

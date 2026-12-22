@@ -48,17 +48,6 @@ export function unseenTurns(currentTurn: number, seenThrough: number | null): nu
   return seenThrough === null ? 0 : Math.max(0, currentTurn - 1 - seenThrough);
 }
 
-/**
- * Where a TV that just opened (or reloaded) starts: the last turn it counts as
- * already played. It skips the backlog, except when the newest turn has not
- * finished on any TV yet: then it plays that turn itself, so its first report
- * never releases the phones while the replay is still running.
- */
-export function tvStartTurn(currentTurn: number, tvPlayedThrough: number | null): number {
-  const latest = currentTurn - 1;
-  return tvPlayedThrough === latest - 1 ? latest - 1 : latest;
-}
-
 /** True while the phone should show "that turn is playing on the TV" instead of its result. */
 export function holdResult(i: ResultHoldInput): boolean {
   if (!i.controller || i.status === 'lobby') return false;

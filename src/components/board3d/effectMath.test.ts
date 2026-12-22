@@ -8,7 +8,6 @@ import {
   edgeFallDir,
   flashCurve,
   pitFall,
-  shaftFall,
   projectToViewport,
   ROBOT_MUZZLE,
   robotMuzzle,
@@ -106,22 +105,6 @@ describe('vecToDir', () => {
     for (const [dir, step] of Object.entries(DIR_STEP)) {
       expect(vecToDir(step.x, step.z)).toBe(dir);
     }
-  });
-});
-
-describe('shaftFall (#8435)', () => {
-  it('leaves at once, only ever speeds up, and is under the lava well before it ends', () => {
-    expect(shaftFall(0)).toEqual({ out: 0, y: -0, spin: 0, tilt: -0, opacity: 1 });
-    let last = 0;
-    let step = 0;
-    for (let t = 0.1; t <= 1; t += 0.1) {
-      const { y, opacity } = shaftFall(t);
-      expect(last - y).toBeGreaterThan(step);
-      step = last - y;
-      last = y;
-      expect(opacity).toBe(1);
-    }
-    expect(shaftFall(0.85).y).toBeLessThan(-2);
   });
 });
 

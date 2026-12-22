@@ -14,9 +14,12 @@
 import * as THREE from 'three';
 import { FrameGovernor } from '../../components/board3d/frameGovernor';
 import { detectQuality, QUALITY, qualityPinned } from '../../components/board3d/quality';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
+import { EffectField } from '../../components/board3d/effects';
 import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
+  boardHalfExtents,
   cameraOffset,
   composeDistance,
   panOffset,
@@ -32,31 +35,21 @@ import {
   subscribe,
   type FollowMode,
 } from '../../services/viewSettings';
-import {
-  blend,
-  frameFor,
-  openingLeft,
-  openingPose,
-  OPENING_SECONDS,
-  playFrame,
-  registerPoints,
-  spring,
-  WIN_SECONDS,
-  winPose,
-  winShare,
-  type Frame,
-  type Lens,
-  type Pose,
-} from './hexCamera';
+import { easeTau, lookaheadWindow, shouldReplace } from '../../components/board3d/directorMath';
+import { ROBOT_RADIUS, TV_FRAME_LIFT } from '../../components/board3d/camera';
+import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, sameHex, step } from '../engine';
 import { stackIndex } from '../../components/replay/stacking';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor } from '../engine';
 import {
   DANGER_COLOR,
+  EARTH_TEXTURE,
+  HEX_SURFACES,
   hexTextureUrl,
   tileLook,
   tileSurface,
   type HexBoardProps,
+  type HexSurface,
 } from './hexBoardShared';
 import {
   ANTS_PER_LANE,
@@ -73,6 +66,7 @@ import { loadHexPieces, type HexPieces } from './hexPieces';
 import { createPhaseMarks } from '../../components/board3d/phaseMarks';
 import { hexPhasePieces, liveRegister } from '../../components/board/phaseTimed';
 import {
+  HEX_SIZE,
   boardBounds,
   facingVector,
   facingYaw,
@@ -80,29 +74,17 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
-import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
+import { loadRacerModels, tintScarf } from './racerModels';
 import { buildSpectators } from './spectators';
-import { buildWoodland, type Woodland } from './woodland';
-import { facingArrow } from '../../components/board3d/facingArrow';
-import { createDaylight } from './daylight';
-import { atTheStart, noteRace, opensNow } from './openingShot';
-import { HexFx } from './hexFx';
-import { buildTurf } from './turf';
-import { buildWater, type Water } from './water';
-
-/** On the phone setting the cards are already up, and choosing them needs the whole course: a quicker opening. */
-const PHONE_HURRY = 1.9;
-
-/** Six ways to face, not four: a slimmer head than the derby's, so its tip is never taken for a tail. */
-const ARROW = { from: 0.6, to: 1.2, halfWidth: 0.18, edge: 0.03, y: 0.11 };
-/** How much of an arrow shows through the racer standing in front of it: its own back comes first. */
-const ARROW_THROUGH = 0.6;
-/** The arrows bow out while a shot flies, and take this long to fade either way. */
-const ARROW_FADE = 0.16;
-const ARROW_HUSH = 0.75;
+import { flyoverOffset, FLYOVER_SECONDS } from '../../components/board3d/flourishMath';
+import { buildWoodland, CLIFF_DEPTH, type Woodland } from './woodland';
+import { bumpRingRiders } from '../../components/replay/eventPresentation';
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
+
+/** Courses that have already had their opening flyover on this page. */
+const flownCourses = new Set<string>();
 
 export type HexSceneInput = HexBoardProps;
 
@@ -119,28 +101,34 @@ export interface HexScene {
 }
 
 const FOV = 20;
+/** Late-afternoon sun: warmer and lower than the factory's lamp. */
+const SUN = { color: 0xffdba3, intensity: 3.1 } as const;
+const PADDING = 1.1;
+const RIM = 0.6;
+const TILE_HEIGHT = 0.14;
+/** Streams run a little below their banks. */
+const WATER_Y = -0.055;
+/** Deep enough that a pit reads as a drop, not a dark tile. */
+const PIT_FLOOR_Y = -0.85;
 const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 /** Shortest gap between frames while nothing but the ambience moves. */
 const AMBIENT_FRAME_MS = 30;
-/** The shared finishing pass, turned down for daylight: shade keeps its detail, greens stay calm. */
-const DAYLIGHT_GRADE = {
-  bloom: { strength: 0.28 },
-  grade: { saturation: 0.98, contrast: 0.35, vignette: 0.4 },
-  // Reads the main picture's own depth, so the scene is not drawn again for it.
-  ao: { radius: 0.4, intensity: 0.8, sharedDepth: true },
-};
 const VIEW_TAU = 0.12;
-/** How quickly the play camera settles: about a second and a half, whatever the distance. */
-const CAMERA_RATE = 3.2;
-/** How far back the follow-my-racer camera stands. */
-const ROBOT_DISTANCE = 24;
+/** Tiles the framed subject may sit past the rim (an edge fall), as in classic. */
+const OVERHANG = 1.5;
 const GHOST_BADGE_SIZE = 0.34;
+/** The soil slab under the hexes. Deep enough to show as the board's edge. */
+const EARTH_DEPTH = CLIFF_DEPTH - 0.14 + 0.1;
+const EARTH_COLOR = '#5a4330';
+const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
 /** The Trapdoor Spider's burrow: rim top (the lid's hinge height), lid radius. */
 const LID_HINGE_Y = 0.042;
 const LID_RADIUS = 0.3;
 /** The spider waits sunk in the tile, front legs just under the ajar lid. */
 const SPIDER_REST_Y = -0.07;
+/** Stream ripples drift this fast, texture repeats per second (one repeat ~ one hex). */
+const STREAM_SPEED = 0.22;
 
 const REDUCED_MOTION =
   typeof window !== 'undefined' && window.matchMedia
@@ -157,15 +145,10 @@ function markTexture(cache: Map<string, THREE.CanvasTexture>, text: string, colo
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Pale marks on sunny grass need an edge to be seen from the sofa.
-      ctx.strokeStyle = 'rgba(38, 26, 12, 0.85)';
-      ctx.lineWidth = 9;
-      ctx.lineJoin = 'round';
       ctx.fillStyle = color;
       ctx.font = `700 ${text.length > 2 ? 44 : 68}px 'Segoe UI Symbol', 'Segoe UI', system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.strokeText(text, size / 2, size / 2 + 4);
       ctx.fillText(text, size / 2, size / 2 + 4);
     }
     texture = new THREE.CanvasTexture(canvas);
@@ -205,8 +188,6 @@ function badgeTexture(label: string, alive: boolean): { texture: THREE.CanvasTex
 
 interface BoardMeshes {
   group: THREE.Group;
-  /** Streams, ponds and whirlpools (./water), if the course has any. */
-  water: Water | null;
   /** Advance the ambient motion by `dt` seconds. */
   tick(dt: number): void;
   /** A belt just carried someone: the ants hurry, then calm down. */
@@ -218,45 +199,80 @@ interface BoardMeshes {
   dispose(): void;
 }
 
-/** The outer lawn's grass. Missing, the lawn is flat-coloured. */
-async function loadGrass(renderer: THREE.WebGLRenderer): Promise<THREE.Texture | null> {
-  try {
-    const t = await new THREE.TextureLoader().loadAsync(hexTextureUrl('grass'));
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-    return t;
-  } catch (err) {
-    console.warn('[hex3d] texture grass failed to load', err);
-    return null;
-  }
+/** The woodland tile textures. A missing one leaves that surface flat-coloured. */
+interface BoardArt {
+  surfaces: Partial<Record<HexSurface, THREE.Texture>>;
+  earth: THREE.Texture | null;
 }
 
-/** Ants are drawn bigger than they are modelled, to be seen from the sofa. */
-const ANT_SIZE = 1.3;
-const CARGO = ['#8fbf3f', '#6fa83a', '#f2b8cf', '#a9cf5a', '#f6e27a', '#7fb544', '#ffffff'];
-
-/** A curled bit of leaf held up over an ant's back, in the ant's own frame (it faces -z). */
-function cargoGeometry(): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.045, 0);
-  shape.quadraticCurveTo(-0.11, 0.09, -0.02, 0.17);
-  shape.quadraticCurveTo(0.09, 0.15, 0.075, 0.05);
-  shape.quadraticCurveTo(0.05, 0.0, -0.045, 0);
-  const g = new THREE.ShapeGeometry(shape, 5);
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) pos.setZ(i, 9 * pos.getX(i) ** 2 - 0.3 * pos.getY(i));
-  g.rotateY(0.7).translate(0, 0.055, -0.03);
-  g.computeVertexNormals();
-  return g;
+async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
+  const loader = new THREE.TextureLoader();
+  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const load = (name: string) =>
+    loader
+      .loadAsync(hexTextureUrl(name))
+      .then((t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = anisotropy;
+        return t;
+      })
+      .catch((err) => {
+        console.warn(`[hex3d] texture ${name} failed to load`, err);
+        return null;
+      });
+  const [earth, ...maps] = await Promise.all([load(EARTH_TEXTURE), ...HEX_SURFACES.map(load)]);
+  const surfaces: BoardArt['surfaces'] = {};
+  HEX_SURFACES.forEach((s, i) => {
+    const t = maps[i];
+    if (t) surfaces[s] = t;
+  });
+  return { surfaces, earth };
 }
 
 /**
- * The board: dry ground from ./turf, streams and ponds from ./water, a flat
- * mark per special tile, and the pieces from hex-pieces.glb -- ant columns
- * marching the belts, Magic Missile stones, Trapdoor Spider burrows. A piece the kit
+ * Light streaks on transparent, tiling vertically: the ripple a current drags
+ * across its water. Deterministic -- the streaks are a fixed recipe, not noise.
+ */
+function streakTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const x = 6 + ((i * 47) % 116);
+      const y = (i * 71) % size;
+      const len = 16 + ((i * 29) % 26);
+      ctx.globalAlpha = 0.35 + ((i * 13) % 10) / 20;
+      ctx.lineWidth = 1.5 + (i % 3);
+      // Drawn twice, a tile apart, so a streak crossing the seam wraps.
+      for (const dy of [0, -size]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + dy);
+        ctx.lineTo(x, y + dy + len);
+        ctx.stroke();
+      }
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/** A whole-number hash of a hex, for picking each tile's texture turn. */
+const hexTurn = (pos: Hex) => ((((pos.q * 7 + pos.r * 13) % 6) + 6) % 6) * (Math.PI / 3);
+
+/**
+ * The board: one instanced prism per cell, sunk dark prisms for pits, a flat
+ * mark per special tile, flag poles, walls on edges, and the pieces from
+ * hex-pieces.glb -- ant columns marching the belts, ripples drifting down the
+ * streams, Magic Missile stones, Trapdoor Spider burrows. A piece the kit
  * lacks leaves what was drawn before it existed: the mark, the emitter box.
  */
-function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boolean): BoardMeshes {
+function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | null): BoardMeshes {
   const group = new THREE.Group();
   const owned: { dispose(): void }[] = [];
   const textures = new Map<string, THREE.CanvasTexture>();
@@ -265,15 +281,66 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
     return x;
   };
 
+  // CylinderGeometry puts a corner on +z; a twelfth-turn puts corners on ±x,
+  // which is flat-top with north up.
+  const prism = keep(
+    new THREE.CylinderGeometry(HEX_SIZE * 0.97, HEX_SIZE * 0.97, TILE_HEIGHT, 6).rotateY(Math.PI / 6),
+  );
   const keys = Object.keys(board.cells);
   const m = new THREE.Matrix4();
   const color = new THREE.Color();
-  const instanced: THREE.InstancedMesh[] = [];
 
-  const turf = keep(buildTurf(board, { high }));
-  group.add(turf.group);
-  const water = buildWater(board, { high });
-  if (water) group.add(water.group);
+  // One instanced mesh per surface texture. The rule colour rides in the
+  // instance colour and multiplies the near-white texture, so the art adds
+  // grain and never changes what a tile says.
+  const bySurface = new Map<HexSurface, string[]>();
+  for (const key of keys) {
+    const s = tileSurface(board.cells[key]);
+    const list = bySurface.get(s);
+    if (list) list.push(key);
+    else bySurface.set(s, [key]);
+  }
+  const instanced: THREE.InstancedMesh[] = [];
+  for (const [surface, list] of bySurface) {
+    const map = surface === 'none' ? null : (art.surfaces[surface] ?? null);
+    const mat = keep(new THREE.MeshStandardMaterial({ roughness: surface === 'water' ? 0.12 : 0.92, metalness: 0, map }));
+    const mesh = new THREE.InstancedMesh(prism, mat, list.length);
+    mesh.receiveShadow = true;
+    list.forEach((key, i) => {
+      const pos = parseKey(key);
+      const look = tileLook(board.cells[key], pos);
+      const c = hexToWorld(pos);
+      // Each hex turned by a multiple of 60 degrees: the same shape, a
+      // different face of the texture, so neighbours don't repeat.
+      m.makeRotationY(hexTurn(pos)).setPosition(c.x, look.sunk ? PIT_FLOOR_Y : (surface === 'water' ? WATER_Y : 0) - TILE_HEIGHT / 2, c.z);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, color.set(look.color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+    instanced.push(mesh);
+  }
+
+  // The soil the hexes sit in: a gapless prism under every non-pit cell, so
+  // the seams between tiles and the board's edge read as earth.
+  const solid = keys.filter((k) => board.cells[k].kind !== 'pit');
+  if (solid.length) {
+    const earthGeom = keep(new THREE.CylinderGeometry(HEX_SIZE, HEX_SIZE * 1.04, EARTH_DEPTH, 6).rotateY(Math.PI / 6));
+    const earthMat = keep(
+      new THREE.MeshStandardMaterial({ color: EARTH_COLOR, roughness: 1, metalness: 0, map: art.earth }),
+    );
+    const earth = new THREE.InstancedMesh(earthGeom, earthMat, solid.length);
+    earth.receiveShadow = true;
+    solid.forEach((key, i) => {
+      const c = hexToWorld(parseKey(key));
+      m.makeTranslation(c.x, -TILE_HEIGHT - EARTH_DEPTH / 2 - 0.004, c.z);
+      earth.setMatrixAt(i, m);
+    });
+    earth.instanceMatrix.needsUpdate = true;
+    group.add(earth);
+    instanced.push(earth);
+  }
 
   const markGeom = keep(new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2));
   const addMark = (pos: Hex, text: string, tint: string, dir: Facing | undefined, lift = 0.012) => {
@@ -298,9 +365,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
     // A burrow stands proud of the tile: its register numbers float above the lid.
     const burrow = tile.kind === 'trapdoor' && pieces?.trapdoor_rim;
     // A portal's swirl and mushroom ring (./woodland) say it better than a glyph.
-    // The trail's own chevrons, the millstone's turn, the water's foam and the banner's number say it better than a glyph.
-    const spoken = tileSurface(tile) === 'water' || tile.kind === 'portal' || tile.kind === 'conveyor' || tile.kind === 'checkpoint' || (tile.kind === 'trapdoor' && burrow);
-    if (look.mark && !spoken) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
+    if (look.mark && tile.kind !== 'portal') addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
   }
 
   for (const f of board.flags ?? []) {
@@ -331,7 +396,6 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       const at = (mesh: THREE.Mesh) => {
         mesh.position.set(c.x - v.x * 0.36, BEAM_HEIGHT, c.z - v.z * 0.36);
         mesh.rotation.y = facingYaw(l.facing);
-        mesh.name = 'missile stone';
         mesh.castShadow = true;
         group.add(mesh);
       };
@@ -371,19 +435,8 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
   if (ants) {
     // Instances wander over the whole board; the template's bounds don't.
     ants.frustumCulled = false;
-    ants.userData.noAO = true;
     group.add(ants);
     instanced.push(ants);
-  }
-  // Most of them carry a snipped leaf or petal overhead, like a sail: the part
-  // of an ant column that can be seen from a sofa.
-  const cargo = ants ? new THREE.InstancedMesh(keep(cargoGeometry()), keep(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide })), antCount) : null;
-  if (cargo) {
-    cargo.frustumCulled = false;
-    cargo.userData.noAO = true;
-    for (let i = 0; i < antCount; i++) cargo.setColorAt(i, color.set(CARGO[(i * 7) % CARGO.length]));
-    group.add(cargo);
-    instanced.push(cargo);
   }
   const antScale = new THREE.Vector3();
   let marched = 0;
@@ -400,19 +453,41 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
           // Right of the facing, seen from above: (-vz, vx).
           const x = col.x + col.vx * p.along - col.vz * p.across;
           const z = col.z + col.vz * p.along + col.vx * p.across;
-          m.makeRotationY(col.yaw + p.wiggle * 0.6).scale(antScale.setScalar(p.scale * ANT_SIZE)).setPosition(x, -0.015, z);
-          ants.setMatrixAt(i, m);
-          // One in four walks empty-handed.
-          if (i % 4 === 3) m.scale(antScale.setScalar(0));
-          cargo?.setMatrixAt(i, m);
-          i++;
+          m.makeRotationY(col.yaw + p.wiggle).scale(antScale.setScalar(p.scale)).setPosition(x, 0, z);
+          ants.setMatrixAt(i++, m);
         }
       }
     }
     ants.instanceMatrix.needsUpdate = true;
-    if (cargo) cargo.instanceMatrix.needsUpdate = true;
   };
   placeAnts();
+
+  // --------------------------------------------------------------- streams
+  // One ripple overlay per current hex, each turned to its current, so one
+  // texture scroll moves every stream its own way.
+  const currents: { key: string; dir: Facing }[] = [];
+  for (const key of keys) {
+    const t = board.cells[key];
+    if (t.kind === 'water' && t.current !== undefined) currents.push({ key, dir: t.current });
+  }
+  let streamTex: THREE.CanvasTexture | null = null;
+  if (currents.length) {
+    streamTex = keep(streakTexture());
+    const geom = keep(new THREE.CircleGeometry(HEX_SIZE * 0.94, 6).rotateX(-Math.PI / 2));
+    const mat = keep(
+      new THREE.MeshBasicMaterial({ map: streamTex, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    const ripples = new THREE.InstancedMesh(geom, mat, currents.length);
+    currents.forEach(({ key, dir }, i) => {
+      const c = hexToWorld(parseKey(key));
+      m.makeRotationY(facingYaw(dir)).setPosition(c.x, WATER_Y + 0.006, c.z);
+      ripples.setMatrixAt(i, m);
+    });
+    ripples.instanceMatrix.needsUpdate = true;
+    group.add(ripples);
+    instanced.push(ripples);
+  }
+  let rippled = 0;
 
   // ------------------------------------------------------ trapdoor spiders
   interface Burrow {
@@ -428,7 +503,6 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       if (board.cells[key].kind !== 'trapdoor') continue;
       const c = hexToWorld(parseKey(key));
       const rimMesh = new THREE.Mesh(rim.geometry, rim.material);
-      rimMesh.name = 'burrow';
       rimMesh.position.set(c.x, 0, c.z);
       rimMesh.receiveShadow = true;
       group.add(rimMesh);
@@ -436,7 +510,6 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       if (lidPiece) {
         // The lid's origin is its hinge, on the burrow's north edge.
         lid = new THREE.Mesh(lidPiece.geometry, lidPiece.material);
-        lid.name = 'burrow';
         lid.position.set(c.x, LID_HINGE_Y, c.z - LID_RADIUS);
         lid.rotation.x = -LID_REST;
         lid.castShadow = true;
@@ -462,13 +535,14 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
 
   return {
     group,
-    water,
     tick(dt) {
-      turf.tick(dt);
       sinceHurry += dt;
       marched += dt * ANT_SPEED * hurryFactor(sinceHurry);
       placeAnts();
-      water?.tick(dt);
+      if (streamTex) {
+        rippled = (rippled + dt * STREAM_SPEED) % 1;
+        streamTex.offset.y = -rippled;
+      }
     },
     hurry() {
       sinceHurry = 0;
@@ -478,7 +552,7 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       if (b) b.t = 0;
     },
     step(dt) {
-      let moving = water?.step(dt) ?? false;
+      let moving = false;
       for (const b of burrows.values()) {
         if (b.t < 0) continue;
         b.t += dt;
@@ -489,7 +563,6 @@ function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boole
       return moving;
     },
     dispose() {
-      water?.dispose();
       for (const o of owned) o.dispose();
       for (const t of textures.values()) t.dispose();
       for (const mesh of instanced) mesh.dispose();
@@ -520,50 +593,76 @@ export async function createHexScene(
     if (!teardown) event.preventDefault();
     logFlowEvent('webgl-context-lost', { deliberate: teardown, board: 'hex' });
   });
-  // Counted by hand: the finishing pass draws several times a frame.
-  renderer.info.autoReset = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMappingExposure = 1.35;
+  renderer.toneMappingExposure = 1.1; // glow-up G1 (#7555)
   // Redrawn by hand (see frame()): ants and ripples cast nothing, so frames
   // where only they move reuse the last shadow map instead of re-rendering it.
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
+  // The robot stand-ins are metal and render black with nothing to reflect.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const roomScene = new RoomEnvironment();
+  const envRT = pmrem.fromScene(roomScene, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
+  roomScene.dispose?.();
+
+  scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4a4a24, 0.7));
+  const key = new THREE.DirectionalLight(SUN.color, SUN.intensity);
+  key.castShadow = governor.step.shadows;
+  // #7970: the shared quality tier, as the classic scene uses it.
   const quality = detectQuality();
   const tier = QUALITY[quality];
-  const day = createDaylight(renderer, scene, { size: tier.shadowMapSize, radius: tier.shadowRadius });
-  const key = day.sun;
-  key.castShadow = governor.step.shadows;
+  key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
+  key.shadow.radius = tier.shadowRadius;
+  key.shadow.bias = -0.0015;
+  key.shadow.normalBias = 0.02;
+  scene.add(key, key.target);
 
-  const [chassis, racerModels, grass, pieces, postModule] = await Promise.all([
+  const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: DANGER_COLOR,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beam = new THREE.Mesh(beamGeom, beamMat);
+  beam.visible = false;
+  scene.add(beam);
+
+  const fxGroup = new THREE.Group();
+  scene.add(fxGroup);
+  const effects = new EffectField(fxGroup);
+
+  const [chassis, racerModels, art, pieces] = await Promise.all([
     loadChassis(),
-    loadRacerModels(RACER_IDS, quality !== 'high'),
-    loadGrass(renderer),
+    loadRacerModels(RACER_IDS),
+    loadBoardArt(renderer),
     loadHexPieces(),
-    // The finishing pass (bloom, grade) is for the TV and desktop only.
-    quality === 'high' && governor.step.post ? import('../../components/board3d/post').catch(() => null) : null,
   ]);
 
   /** A racer's body: its animal, or the robot chassis if that model is missing. */
   function makeRig(seat: number, ghost = false): RobotRig {
     const species = current.visual.racers[seat]?.species;
     const model = species ? racerModels.get(species) : undefined;
-    if (model) return new RacerRig(model, { seat, fur: quality === 'high' && governor.step.post, camera }, ghost);
-    const robot = new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
-    lightLantern(robot, quality === 'high');
-    return robot;
+    const rig = new RobotRig(model ?? chassis[seat % chassis.length] ?? null, seat, ghost);
+    if (model) tintScarf(rig.object, seat);
+    return rig;
   }
 
   let board = first.board;
   let boardJson = JSON.stringify(board);
   let bounds: BoardBounds = boardBounds(board);
-  let meshes = buildHexBoard(board, pieces, quality === 'high');
+  let meshes = buildHexBoard(board, art, pieces);
   scene.add(meshes.group);
   const woodlandFor = (b: HexBoardDef): Woodland =>
     buildWoodland(b, {
-      grass,
+      grass: art.surfaces.grass ?? null,
       high: quality === 'high',
       portalColor: (c) => tileLook({ kind: 'portal', color: c as PortalColor }, { q: 0, r: 0 }).color,
     });
@@ -595,36 +694,24 @@ export async function createHexScene(
   scene.add(marks.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
-  let post = postModule?.createPost(renderer, scene, camera, DAYLIGHT_GRADE) ?? null;
   /** The player's eased viewpoint (yaw, tilt, zoom). */
   const view: View = { ...getView() };
-  /** The frame the camera is easing toward (or a pan put it on), and where it is now. */
-  const wanted: Frame = { x: bounds.centre.x, z: bounds.centre.z, distance: 30 };
-  const held: Frame = { ...wanted };
-  const drift: Frame = { x: 0, z: 0, distance: 0 };
-  /** The point looked at, flourishes included. */
+  /** Where the camera looks now, and where the director (or a pan) wants it. */
   const subject = new THREE.Vector3();
-  let distance = 30;
+  const wanted = { x: bounds.centre.x, z: bounds.centre.z };
+  /** The director's pull-back before the player's zoom, and the composed one. */
+  let base = 12;
+  let distance = 12;
   let cameraPlaced = false;
-  /** Seconds into the opening, or null when it is not playing. */
-  let openT: number | null = null;
-  /** When its clock started: it runs on real time, so slow frames never make it longer. */
-  let openFrom: number | null = null;
-  /** The win: how long ago, and where. */
-  let win: { t: number; x: number; z: number } | null = null;
-  /** So a follow-mode change re-aims even when the frame would do. */
+  /** Seconds into the opening flyover, or null when it is not playing. */
+  let flyT: number | null = null;
+  /** The shot being held (null = whole board), and when it was taken. */
+  let shot: HexShot | null = null;
+  let shotAt = 0;
+  /** So a follow-mode change re-aims past the dwell rule. */
   let lastMode: FollowMode | null = null;
 
   const rigs = new Map<PlayerId, RobotRig>();
-  const arrows: { plain: THREE.Material; through: THREE.Material }[] = [];
-  /** How much of the arrows shows, 0 to 1, and how much longer a shot keeps them down. */
-  let arrowShow = 0;
-  let arrowHush = 0;
-  /** The animal inside a rig, to tell it what just happened. */
-  const lifeOf = (player: PlayerId) => {
-    const rig = rigs.get(player);
-    return rig instanceof RacerRig ? rig.life : undefined;
-  };
   let ghostSlots: GhostSlot[] = [];
   let ghostSeat = -1;
   let ghostTrail: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial> | null = null;
@@ -633,6 +720,7 @@ export async function createHexScene(
   let lastEvent: HexEvent | null | undefined;
   let settled = false;
   const tmp = new THREE.Vector3();
+  const tmpTo = new THREE.Vector3();
 
   const still = () => REDUCED_MOTION?.matches ?? false;
   const ground = (h: Hex, out = tmp) => {
@@ -640,15 +728,30 @@ export async function createHexScene(
     return out.set(c.x, 0, c.z);
   };
 
-  day.aim(bounds);
+  function aimLights(): void {
+    const span = Math.max(bounds.width, bounds.depth);
+    const { x: cx, z: cz } = bounds.centre;
+    key.target.position.set(cx, 0, cz);
+    key.position.set(cx - span * 0.95, span * 0.95, cz + span * 0.35);
+    const half = span * 0.8;
+    const cam = key.shadow.camera;
+    cam.left = -half;
+    cam.right = half;
+    cam.top = half;
+    cam.bottom = -half;
+    cam.near = 0.5;
+    cam.far = span * 3;
+    cam.updateProjectionMatrix();
+  }
+  aimLights();
 
   function rebuildBoard(next: HexBoardDef): void {
-    fx.reset();
+    effects.reset();
     scene.remove(meshes.group);
     meshes.dispose();
     board = next;
     bounds = boardBounds(board);
-    meshes = buildHexBoard(board, pieces, quality === 'high');
+    meshes = buildHexBoard(board, art, pieces);
     scene.add(meshes.group);
     scene.remove(woodland.group);
     woodland.dispose();
@@ -662,75 +765,132 @@ export async function createHexScene(
     marks.dispose();
     marks = marksFor(board);
     scene.add(marks.group);
+    focus(null, true);
     cameraPlaced = false;
-    lastMode = null;
-    win = null;
-    day.aim(bounds);
+    aimLights();
     flyIfNew();
   }
 
-  /** Open low in the grass at the start of a game, and at no other time. */
+  /** Swoop in the first time a course appears on this page. */
   function flyIfNew(): void {
-    openT = opensNow(current) && !still() ? 0 : null;
-    // On the phone setting a slow first frame comes out of the opening, never on top of it.
-    openFrom = quality === 'high' ? null : performance.now();
+    if (still() || flownCourses.has(board.name)) return;
+    flownCourses.add(board.name);
+    flyT = 0;
   }
 
   // ---------------------------------------------------------------- camera
-  // The PLAYER owns yaw, tilt and a zoom multiplier; ./hexCamera decides what
-  // is framed. Only a pan takes that away, which flips the follow mode to `free`.
+  // The classic split (board3d/camera.ts): the DIRECTOR owns the subject and
+  // how close the action wants to be, the PLAYER owns yaw, tilt and a zoom
+  // multiplier on top. Only a pan takes the subject away, which flips the
+  // follow mode to `free`. Decisions are pure, in ./hexDirectorMath.
 
-  const lens = (): Lens => ({ yaw: view.yaw, tilt: view.tilt, fov: FOV, aspect: camera.aspect });
-
-  /** The whole course, with its cliff in front. */
-  function wholeFrame(): Frame {
-    const points = Object.keys(board.cells).flatMap((k) => {
-      const c = hexToWorld(parseKey(k));
-      return [{ x: c.x - 0.5, z: c.z - 0.3 }, { x: c.x + 0.5, z: c.z - 0.3 }, { x: c.x, z: c.z + 0.85 }];
-    });
-    return frameFor(points, lens()) ?? wanted;
+  /** Distance at which a halfW x halfH slab around the subject just fits. */
+  function fit(halfW: number, halfH: number): number {
+    const vHalf = THREE.MathUtils.degToRad(FOV) / 2;
+    const hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
+    return Math.max(halfH / Math.tan(vHalf), halfW / Math.tan(hHalf)) * PADDING;
   }
 
-  /** Point the camera where the follow mode says. Runs on every update, and rarely moves. */
-  function refocus(): void {
-    const mode = getView().follow;
-    const changed = mode !== lastMode;
-    lastMode = mode;
-    if (mode === 'free' && !changed) return;
-    const whole = wholeFrame();
-    // Every plan starts from the whole course, never from wherever the lens happened to be.
-    if (changed && mode !== 'free') Object.assign(wanted, whole);
-    if (mode === 'free') {
-      if (!cameraPlaced) Object.assign(wanted, whole);
+  function wholeBoardDistance(): number {
+    const { halfW, halfH } = boardHalfExtents(bounds.width, bounds.depth, view.yaw, view.tilt);
+    return fit(halfW, halfH + RIM);
+  }
+
+  /** What the director wants, before the player's zoom. */
+  function baseDistance(): number {
+    const whole = wholeBoardDistance();
+    // Never closer than the whole board on a board smaller than the shot.
+    return shot ? Math.min(fit(shot.radius, shot.radius), whole) : whole;
+  }
+
+  const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  /**
+   * Take a shot; null frames the whole board. Idempotent (re-handing the same
+   * shot keeps the dwell clock) unless `force`, which a mode change and a new
+   * board use to drop whatever a pan left behind.
+   */
+  function focus(next: HexShot | null, force = false): void {
+    if (still()) next = null;
+    const same =
+      (!shot && !next) ||
+      (!!shot &&
+        !!next &&
+        Math.abs(shot.x - next.x) < 1e-3 &&
+        Math.abs(shot.y - next.y) < 1e-3 &&
+        Math.abs(shot.radius - next.radius) < 1e-3);
+    if (same && !force) return;
+    shot = next ? { ...next } : null;
+    shotAt = clock();
+    if (!next) {
+      wanted.x = bounds.centre.x;
+      wanted.z = bounds.centre.z;
       return;
     }
+    // Keep the framing over the board, with OVERHANG of give so an edge fall
+    // is not clamped back onto the board it left.
+    const mx = Math.min(next.radius, bounds.width / 2);
+    const mz = Math.min(next.radius, bounds.depth / 2);
+    wanted.x = THREE.MathUtils.clamp(next.x, bounds.minX + mx - OVERHANG, bounds.maxX - mx + OVERHANG);
+    wanted.z = THREE.MathUtils.clamp(next.y, bounds.minZ + mz - OVERHANG, bounds.maxZ - mz + OVERHANG);
+  }
+
+  const directorCtx: HexDirectorContext = {
+    get board() {
+      return board;
+    },
+    racerAt: (player) => {
+      const r = current.visual.racers.find((x) => x.player === player);
+      return r && r.visible ? r.pos : null;
+    },
+  };
+
+  /**
+   * Point the camera where the follow mode says: `action` plans over the
+   * replay's look-ahead window and lets the dwell rule decide whether to move;
+   * `robot` locks onto the local racer's area; `free` leaves it where the
+   * player put it.
+   */
+  function refocus(): void {
+    const mode = getView().follow;
+    const modeChanged = mode !== lastMode;
+    lastMode = mode;
     if (still()) {
-      Object.assign(wanted, whole);
+      // Forced only when leaving Free: a pan's own switch to Free must not
+      // re-centre away the drag that caused it.
+      focus(null, modeChanged && mode !== 'free');
+      return;
+    }
+    if (mode === 'free') return;
+    // #8394: on the TV, Action keeps every racer in view instead of zooming and panning.
+    if (tvMode && mode === 'action') {
+      focus(null, modeChanged);
       return;
     }
     if (mode === 'robot') {
       const me = getFocusPlayer();
       const racer = me ? current.visual.racers.find((r) => r.player === me) : undefined;
       if (racer?.visible) {
-        Object.assign(wanted, frameFor([hexToWorld(racer.pos)], lens(), Math.min(ROBOT_DISTANCE, whole.distance)));
+        const g = hexToWorld(racer.pos);
+        const lock: HexShot = { x: g.x, y: g.z, radius: ROBOT_RADIUS, content: 0, interest: 1, reason: 'robot' };
+        focus(lock, modeChanged);
         return;
       }
-      // Knocked out, or no local player: watch the race instead of an empty hex.
+      // Knocked out, or no local player: follow the action instead of an empty hex.
     }
-    // Choosing moves, or the turn is over: the whole course, starts and pads included.
-    if (!current.events || current.currentEvent?.type === 'turn-ended') {
-      Object.assign(wanted, whole);
-      return;
+    const window = current.events
+      ? lookaheadWindow(current.events, current.cursor ?? 0)
+      : current.currentEvent
+        ? [current.currentEvent]
+        : [];
+    const next = planHexShot(window, directorCtx);
+    if (modeChanged || shouldReplace(shot, next, (clock() - shotAt) / 1000)) {
+      focus(next, modeChanged);
     }
-    const on = current.visual.racers.filter((r) => r.visible);
-    // Flags and numbered pads are shown whole or not at all, wherever there is room to choose.
-    const pads = hexPhasePieces(board).map((p) => hexToWorld(p.at));
-    const path = registerPoints(board, on.map((r) => r.pos), current.events, current.cursor ?? 0);
-    Object.assign(wanted, playFrame(board, on, path, pads, wanted, whole, lens()));
   }
 
   /** Ease the camera. Returns true while moving. */
-  function stepCamera(dt: number, now: number): boolean {
+  function stepCamera(dt: number): boolean {
     const want = getView();
     const kv = cameraPlaced ? 1 - Math.exp(-dt / VIEW_TAU) : 1;
     // Yaw wraps: take the short way round.
@@ -739,51 +899,35 @@ export async function createHexScene(
     view.yaw += dYaw * kv;
     view.tilt += (want.tilt - view.tilt) * kv;
     view.zoom += (want.zoom - view.zoom) * kv;
-    const turning = Math.abs(dYaw) > 0.02 || Math.abs(want.tilt - view.tilt) > 0.02;
-    // The best frame depends on the angle it is seen from.
-    if (turning && want.follow !== 'free') refocus();
 
-    let gliding = false;
-    for (const k of ['x', 'z', 'distance'] as const) {
-      const s = cameraPlaced ? spring(held[k], drift[k], wanted[k], CAMERA_RATE, dt) : { value: wanted[k], speed: 0 };
-      const near = Math.abs(s.value - wanted[k]) < 2e-3 && Math.abs(s.speed) < 2e-3;
-      held[k] = near ? wanted[k] : s.value;
-      drift[k] = near ? 0 : s.speed;
-      if (!near) gliding = true;
-    }
+    // The director's half eases slower, and whips on a long re-aim.
+    const travel = Math.hypot(wanted.x - subject.x, wanted.z - subject.z);
+    const k = cameraPlaced ? 1 - Math.exp(-dt / easeTau(travel)) : 1;
+    const wantBase = baseDistance();
+    subject.x += (wanted.x - subject.x) * k;
+    subject.z += (wanted.z - subject.z) * k;
+    subject.y = 0;
+    base += (wantBase - base) * k;
+    distance = composeDistance(base, view.zoom);
     cameraPlaced = true;
 
-    // The opening and the win lie on top: the player's own view never moves.
-    let pose: Pose = { ...held, distance: composeDistance(held.distance, view.zoom), y: 0, yaw: view.yaw, tilt: view.tilt };
-    if (win) {
-      win.t += dt;
-      pose = blend(pose, winPose(win), winShare(win.t));
-    } else if (openT !== null) {
-      // The first frame stands still: it is a slow one, with everything to compile.
-      openFrom ??= openT > 0 ? now : null;
-      openT = openFrom === null ? 1e-3 : Math.max(1e-3, ((now - openFrom) / 1000) * (quality === 'high' ? 1 : PHONE_HURRY));
-      if (still() || openT >= OPENING_SECONDS) openT = null;
-      else pose = blend(pose, openingPose(current.visual.racers.map((r) => hexToWorld(r.pos)), lens()), openingLeft(openT));
+    // The opening flyover is a layer on top: the player's own view never moves.
+    if (flyT !== null) {
+      flyT += dt;
+      if (still() || flyT >= FLYOVER_SECONDS) flyT = null;
     }
-    subject.set(pose.x, pose.y, pose.z);
-    distance = pose.distance;
-    const off = cameraOffset(pose.yaw, Math.min(TILT_MAX, pose.tilt), distance);
-    camera.position.set(subject.x + off.x, subject.y + off.y, subject.z + off.z);
+    const fly = flyoverOffset(flyT ?? FLYOVER_SECONDS);
+    const off = cameraOffset(view.yaw + fly.yaw, Math.min(TILT_MAX, view.tilt + fly.tilt), distance * (1 + fly.pull));
+    camera.position.set(subject.x + off.x, off.y, subject.z + off.z);
     camera.lookAt(subject);
-    return openT !== null || (win !== null && win.t < WIN_SECONDS) || turning || gliding || Math.abs(want.zoom - view.zoom) > 0.002;
-  }
-
-  /** Fade the arrows toward where they should be. Returns true while they change. */
-  function stepArrows(dt: number): boolean {
-    arrowHush = Math.max(0, arrowHush - dt);
-    // Seen from down in the grass they are slivers hanging in the air, so the opening has none.
-    const want = openT !== null || arrowHush > 0 ? 0 : 1;
-    if (arrowShow !== want) arrowShow += THREE.MathUtils.clamp(want - arrowShow, -dt / ARROW_FADE, dt / ARROW_FADE);
-    for (const { plain, through } of arrows) {
-      plain.opacity = arrowShow;
-      through.opacity = arrowShow * ARROW_THROUGH;
-    }
-    return arrowShow !== want || arrowHush > 0;
+    return (
+      flyT !== null ||
+      Math.abs(dYaw) > 0.02 ||
+      Math.abs(want.tilt - view.tilt) > 0.02 ||
+      Math.abs(want.zoom - view.zoom) > 0.002 ||
+      Math.hypot(wanted.x - subject.x, wanted.z - subject.z) > 1e-3 ||
+      Math.abs(wantBase - base) > 0.005
+    );
   }
 
   // ---------------------------------------------------------------- racers
@@ -797,14 +941,6 @@ export async function createHexScene(
     if (!rig) {
       rig = makeRig(seat);
       rigs.set(player, rig);
-      const arrow = facingArrow(SEAT_COLORS[seat % SEAT_COLORS.length], ARROW);
-      // The player's colour as it is on the cards, not as the evening sun would tone it.
-      const [plain, through] = (arrow.children as THREE.Mesh[]).map((part) => part.material as THREE.Material);
-      plain.toneMapped = through.toneMapped = false;
-      // The shared one shows through strongly; these animals are worth seeing whole.
-      (arrow.children[1] as THREE.Mesh).onBeforeRender = () => {};
-      arrows.push({ plain, through });
-      rig.object.add(arrow);
       scene.add(rig.object);
       place(rig, pos, facing);
       rig.snap();
@@ -825,61 +961,104 @@ export async function createHexScene(
     return FACINGS.find(off) ?? null;
   }
 
-  /** Every event's burst of leaves, dust and light. */
-  const fx = new HexFx({ board: () => board, racers: () => current.visual.racers, edge: edgeDirection }, quality === 'high');
-  scene.add(fx.group);
-
-  const inWater = (h: Hex) => {
-    const tile = board.cells[hexKey(h)];
-    return !!tile && tileSurface(tile) === 'water';
-  };
+  function updateBeam(e: HexEvent | null | undefined): void {
+    if (!e || e.type !== 'laser-fired' || e.path.length === 0) {
+      beam.visible = false;
+      return;
+    }
+    const v = facingVector(e.facing);
+    const from = ground(e.origin).setY(BEAM_HEIGHT);
+    let color: THREE.ColorRepresentation = DANGER_COLOR;
+    if (e.source === 'racer') {
+      const seat = Math.max(0, current.visual.racers.findIndex((r) => r.player === e.shooter));
+      color = SEAT_COLORS[seat % SEAT_COLORS.length];
+      // Start at the muzzle, not the middle of the shooter.
+      from.x += v.x * 0.3;
+      from.z += v.z * 0.3;
+    }
+    const to = ground(e.path[e.path.length - 1], tmpTo).setY(BEAM_HEIGHT);
+    if (!e.hit) {
+      // Nothing stopped it: carry on to the far side of the last hex.
+      to.x += v.x * 0.45;
+      to.z += v.z * 0.45;
+    }
+    const length = from.distanceTo(to);
+    if (length < 0.01) {
+      beam.visible = false;
+      return;
+    }
+    beam.position.copy(from).lerp(to, 0.5);
+    beam.scale.set(length, 1, 1);
+    beam.quaternion.setFromUnitVectors(BEAM_AXIS, to.clone().sub(from).normalize());
+    beamMat.color.set(color);
+    beam.visible = true;
+    if (e.hit) effects.impact(to);
+  }
 
   /** One new event → its visible consequence. All fixed-length, all cosmetic. */
   function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
+    updateBeam(e);
     if (!e) return;
-    fx.play(e, isStill);
-    if (e.type === 'laser-fired' && !isStill) arrowHush = ARROW_HUSH;
-    if (e.type === 'racer-fell' || e.type === 'racer-destroyed') {
-      const arrow = rigs.get(e.player)?.object.getObjectByName('facing-arrow');
-      if (arrow) arrow.visible = false;
-    }
     switch (e.type) {
-      case 'damage':
+      case 'damage': {
         rigs.get(e.player)?.hit();
+        const hurt = racerOf(e.player);
+        // Spines and bully are racer-on-racer: the hit flinch above is enough.
+        if (hurt && e.source && e.source !== 'spines' && e.source !== 'bully') {
+          effects.hazardPulse(ground(hurt.pos), e.source);
+        }
         break;
-      case 'racer-blocked':
-        rigs.get(e.player)?.recoilWorld(facingVector(e.dir), isStill);
+      }
+      case 'repair': {
+        const fixed = racerOf(e.player);
+        if (fixed) effects.repair(ground(fixed.pos));
         break;
+      }
+      case 'racer-blocked': {
+        const v = facingVector(e.dir);
+        effects.bump(ground(e.at), v);
+        rigs.get(e.player)?.recoilWorld(v, isStill);
+        break;
+      }
       case 'pusher-fired':
+        effects.bump(ground(e.at), facingVector(e.dir));
         if (!isStill) woodland.ram(e.at);
         break;
       case 'conveyor-moved':
-        lifeOf(e.player)?.react('carried');
         // Currents carry racers through this event too; only a belt has ants.
         if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
-        else if (!isStill) {
-          meshes.water?.splash(hexToWorld(e.from), 0.4);
-          if (inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), 0.55, 0.2);
-        }
-        break;
-      case 'racer-moved':
-        if (e.pushed) lifeOf(e.player)?.react('carried');
-        if (!isStill && inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), inWater(e.from) ? 0.6 : 1, 0.16);
         break;
       case 'conveyor-bumped': {
         // #8413: every rider lunges toward the hex it couldn't have and slides
-        // back, together.
+        // back, together. The ring marks where they met: the contested hex for
+        // a clash, the shared edge otherwise (one ring for a swap).
         for (const r of e.riders) {
           const from = hexToWorld(r.from);
           const to = hexToWorld(r.to);
           const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
           rigs.get(r.player)?.lungeWorld({ x: (to.x - from.x) / len, z: (to.z - from.z) / len }, isStill);
         }
+        for (const r of bumpRingRiders(e)) {
+          const from = hexToWorld(r.from);
+          const to = hexToWorld(r.to);
+          if (e.reason === 'clash') effects.bump(ground(r.to), null);
+          else effects.bump(tmpTo.set((from.x + to.x) / 2, 0, (from.z + to.z) / 2), null);
+        }
         if (e.riders.some((r) => board.cells[hexKey(r.from)]?.kind === 'conveyor')) meshes.hurry();
         break;
       }
+      case 'crusher-crushed':
+        effects.slam(ground(e.at));
+        effects.impact(ground(e.at));
+        break;
       case 'racer-teleported':
         rigs.get(e.player)?.snap();
+        effects.repair(ground(e.from));
+        effects.land(ground(e.to, tmpTo));
+        effects.teleport(ground(e.from), tmpTo);
+        break;
+      case 'repulsed':
+        effects.bump(ground(e.from), null);
         break;
       case 'racer-fell': {
         const rig = rigs.get(e.player);
@@ -891,29 +1070,33 @@ export async function createHexScene(
       }
       case 'racer-destroyed':
         rigs.get(e.player)?.explode();
+        effects.blast(ground(e.at));
         break;
       case 'racer-respawned': {
         const c = hexToWorld(e.pos);
         rigs.get(e.player)?.respawnAtWorld(c.x, c.z, facingYaw(e.facing), isStill);
+        effects.land(ground(e.pos));
         break;
       }
       case 'checkpoint-claimed': {
         const at = racerOf(e.player);
-        if (at && !isStill) {
-          woodland.celebrate(at.pos, false);
-          crowd.cheer(1.6);
-          lifeOf(e.player)?.react('claim');
+        if (at) {
+          effects.checkpointPop(ground(at.pos), null);
+          if (!isStill) {
+            woodland.celebrate(at.pos, false);
+            crowd.cheer(1.6);
+          }
         }
         break;
       }
       case 'game-won': {
         const winner = racerOf(e.player);
-        if (winner && !isStill) {
-          const at = hexToWorld(winner.pos);
-          win = { t: 0, x: at.x, z: at.z };
-          woodland.celebrate(winner.pos, true);
-          crowd.cheer(4);
-          lifeOf(e.player)?.react('cheer', 9);
+        if (winner) {
+          effects.winBurst(ground(winner.pos));
+          if (!isStill) {
+            woodland.celebrate(winner.pos, true);
+            crowd.cheer(4);
+          }
         }
         break;
       }
@@ -1019,18 +1202,16 @@ export async function createHexScene(
     if (!settled && last && !pinned && governor.sample(now - last)) stepDown();
     const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
     last = now;
-    let moving = stepCamera(dt, now);
-    moving = stepArrows(dt) || moving;
+    let moving = stepCamera(dt);
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
-    moving = fx.step(dt) || moving;
+    moving = effects.step(dt, camera.quaternion) || moving;
     moving = meshes.step(dt) || moving;
     moving = woodland.step(dt) || moving;
     woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
     const standing = [...rigs.values()].map((r) => r.object).filter((o) => o.visible).map((o) => o.position);
     moving = woodland.unveil(dt, camera.position, standing) || moving;
-    meshes.water?.wade(standing);
-    moving = crowd.step(still() ? 0 : dt) || moving;
+    moving = crowd.step(dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
     if (alive) {
@@ -1041,11 +1222,7 @@ export async function createHexScene(
     // still frame (or after requestFrame) so they land on the final poses.
     renderer.shadowMap.needsUpdate = moving || !shadowsFresh;
     shadowsFresh = !moving;
-    camera.updateMatrixWorld();
-    day.tick(alive ? dt : 0, camera);
-    renderer.info.reset();
-    if (post) post.render();
-    else renderer.render(scene, camera);
+    renderer.render(scene, camera);
     settled = !moving;
     if (moving || alive) raf = requestAnimationFrame(frame);
     else last = 0;
@@ -1054,11 +1231,6 @@ export async function createHexScene(
   /** One notch cheaper, after a run of slow frames. */
   function stepDown(): void {
     key.castShadow = governor.step.shadows;
-    if (!governor.step.post) {
-      post?.dispose();
-      post = null;
-      for (const rig of rigs.values()) if (rig instanceof RacerRig) rig.critter.shave();
-    }
     logFlowEvent('render-step-down', { level: governor.level, quality, board: 'hex' });
     resize();
   }
@@ -1076,24 +1248,13 @@ export async function createHexScene(
     const h = canvas.clientHeight || 1;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, governor.step.maxPixelRatio));
     renderer.setSize(w, h, false);
-    post?.setSize(w, h, renderer.getPixelRatio());
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    // A new shape of window needs a new frame, taken at once.
-    lastMode = null;
-    refocus();
-    if (openT === null && !win) cameraPlaced = false;
+    // #8388: lift the picture so the near rim is not clipped on the TV frame
+    // (the same balance the classic scene's setFrameLift makes).
+    if (tvMode) camera.setViewOffset(1000 * camera.aspect, 1000, 0, TV_FRAME_LIFT * 1000, 1000 * camera.aspect, 1000);
+    else camera.updateProjectionMatrix();
     requestFrame();
   }
-  // Any tap or key ends the opening: nobody waits for it.
-  const skipOpening = () => {
-    if (openT === null) return;
-    openT = null;
-    requestFrame();
-  };
-  // In the capture phase, so a card that keeps its taps to itself still ends it.
-  window.addEventListener('pointerdown', skipOpening, true);
-  window.addEventListener('keydown', skipOpening, true);
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
 
@@ -1143,37 +1304,24 @@ export async function createHexScene(
     next.visual.racers.forEach((r, seat) => {
       const rig = rigFor(r.player, seat, r.pos, r.facing);
       place(rig, r.pos, r.facing);
-      // The winner turns to take its bow; the race is over, so its facing no longer matters.
-      if (r.player === next.visual.winner && !isStill) {
-        const at = hexToWorld(r.pos);
-        rig.setWorldTarget(at.x, at.z, Math.PI + THREE.MathUtils.degToRad(view.yaw + winPose(at).yaw + 24));
-      }
       rig.setVisible(r.visible);
-      // Once the race is over there is no way forward to show.
-      const arrow = rig.object.getObjectByName('facing-arrow');
-      if (arrow) arrow.visible = next.visual.winner === null;
       rig.setPoweredDown(r.poweredDown === true);
       rig.setVirtual(r.virtual === true);
       rig.setStack(stackIndex(next.visual.racers, seat, (a, b) => sameHex(a.pos, b.pos)));
       rig.setStill(isStill);
     });
     updateGhosts(next, isStill);
-    // The race moves on without waiting for the opening.
-    if (next.events || !atTheStart(next)) openT = null;
-    noteRace(next);
     refocus();
 
     const e = next.currentEvent;
     if (e !== lastEvent) {
       lastEvent = e;
+      effects.still = isStill;
       // The visual state is always the truth: finish whatever was playing
       // before starting the next thing, so a scrub can never strand a rig.
       for (const rig of rigs.values()) rig.finishAnim();
-      // Stepping back from the win gives the course its camera back.
-      if (e?.type !== 'game-won' && e?.type !== 'turn-ended') win = null;
       dispatch(e, isStill);
     }
-    day.bless(scene);
     marks.setRegister(liveRegister(next.visual.register, next.currentEvent), isStill);
     requestFrame();
   }
@@ -1220,20 +1368,20 @@ export async function createHexScene(
       unsubscribe();
       REDUCED_MOTION?.removeEventListener?.('change', requestFrame);
       observer.disconnect();
-      window.removeEventListener('pointerdown', skipOpening, true);
-      window.removeEventListener('keydown', skipOpening, true);
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();
-      fx.dispose();
+      effects.dispose();
       meshes.dispose();
       woodland.dispose();
       crowd.dispose();
       marks.dispose();
       pieces?.dispose();
-      grass?.dispose();
-      post?.dispose();
-      day.dispose();
+      for (const t of Object.values(art.surfaces)) t.dispose();
+      art.earth?.dispose();
+      beamGeom.dispose();
+      beamMat.dispose();
+      envRT.dispose();
       renderer.dispose();
       // Hand the context back: browsers cap live contexts, and the board
       // remounts on every screen change.

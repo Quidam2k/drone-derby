@@ -24,7 +24,6 @@ import { CenterNote } from '../online/common';
 import { timerLabel, TurnTimer } from '../online/TurnTimer';
 import { HexTvScreen } from '../../hex/components/online/HexTvScreen';
 import { QrCode } from './QrCode';
-import { tvStartTurn } from '../../online/resultHold';
 import { ROBOT_COLOURS } from '../../online/robotColours';
 import { RobotPortrait } from '../RobotPortrait';
 
@@ -46,7 +45,7 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
 
   useEffect(() => {
     if (played === null && g && g.status !== 'lobby') {
-      setPlayed(tvStartTurn(g.currentTurn, g.tvPlayedThrough));
+      setPlayed(g.currentTurn - 1);
     }
   }, [g, played]);
 
@@ -57,10 +56,7 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
     if (played !== null) void reportPlayed({ inviteCode: code, turn: played });
   }, [played, code, reportPlayed]);
 
-  // Until the cursor is set, a TV reloaded mid-replay would flash the turn's result.
-  if (g === undefined || (g && g.status !== 'lobby' && played === null)) {
-    return <CenterNote>Connecting to the game…</CenterNote>;
-  }
+  if (g === undefined) return <CenterNote>Connecting to the game…</CenterNote>;
   if (g === null) {
     return (
       <div className="screen center-screen">
