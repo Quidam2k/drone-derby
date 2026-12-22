@@ -34,13 +34,11 @@ import {
 } from '../../services/viewSettings';
 import {
   blend,
-  flagPoints,
   frameFor,
-  nextFlags,
   openingLeft,
   openingPose,
   OPENING_SECONDS,
-  planFrame,
+  playFrame,
   registerPoints,
   spring,
   WIN_SECONDS,
@@ -119,7 +117,8 @@ const AMBIENT_FRAME_MS = 30;
 const DAYLIGHT_GRADE = {
   bloom: { strength: 0.28 },
   grade: { saturation: 0.98, contrast: 0.35, vignette: 0.4 },
-  ao: { radius: 0.4, intensity: 0.9 },
+  // Reads the main picture's own depth, so the scene is not drawn again for it.
+  ao: { radius: 0.4, intensity: 0.8, sharedDepth: true },
 };
 const VIEW_TAU = 0.12;
 /** How quickly the play camera settles: about a second and a half, whatever the distance. */
@@ -669,6 +668,8 @@ export async function createHexScene(
     lastMode = mode;
     if (mode === 'free' && !changed) return;
     const whole = wholeFrame();
+    // Every plan starts from the whole course, never from wherever the lens happened to be.
+    if (changed && mode !== 'free') Object.assign(wanted, whole);
     if (mode === 'free') {
       if (!cameraPlaced) Object.assign(wanted, whole);
       return;
@@ -693,9 +694,9 @@ export async function createHexScene(
     }
     const on = current.visual.racers.filter((r) => r.visible);
     // Flags and numbered pads are shown whole or not at all, wherever there is room to choose.
-    const things = [...flagPoints(board).values(), ...hexPhasePieces(board).map((p) => hexToWorld(p.at))];
+    const pads = hexPhasePieces(board).map((p) => hexToWorld(p.at));
     const path = registerPoints(board, on.map((r) => r.pos), current.events, current.cursor ?? 0);
-    Object.assign(wanted, planFrame(path, nextFlags(board, on), wanted, whole, lens(), { things }));
+    Object.assign(wanted, playFrame(board, on, path, pads, wanted, whole, lens()));
   }
 
   /** Ease the camera. Returns true while moving. */

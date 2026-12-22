@@ -3,13 +3,12 @@ import { HEX_BOARDS } from '../engine';
 import { simulateRace } from '../engine/__tests__/courseSim';
 import {
   OPENING_SECONDS,
-  flagPoints,
   frameFor,
   holds,
-  nextFlags,
   openingLeft,
   openingPose,
   planFrame,
+  playFrame,
   registerPoints,
   roomy,
   spring,
@@ -55,7 +54,7 @@ describe('the play camera (#8436)', () => {
             for (let cursor = 0; cursor <= events.length; cursor++) {
               const on = visualAt(initial, events, cursor).racers.filter((r) => r.visible);
               const path = registerPoints(board, on.map((r) => r.pos), events, cursor);
-              const next = planFrame(path, nextFlags(board, on), now, whole, lens, { things: [...flagPoints(board).values()] });
+              const next = playFrame(board, on, path, [], now, whole, lens);
               if (next.x !== now.x || next.z !== now.z || next.distance !== now.distance) moves++;
               now = next;
               expect(holds(roomy(on.map((r) => hexToWorld(r.pos))), now, lens)).toBe(true);

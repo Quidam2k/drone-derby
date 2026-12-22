@@ -13,7 +13,7 @@
 
 import { FACINGS, hexKey, parseKey, step } from '../engine';
 import type { Hex, HexBoardDef, HexEvent } from '../engine';
-import { frameFor, roomy, type Lens, type Pose } from '../../components/board3d/playCamera';
+import { frameFor, holds, planFrame, roomy, type Frame, type Lens, type Pose } from '../../components/board3d/playCamera';
 import type { Ground } from '../../components/board3d/playCamera';
 import { facingVector, hexToWorld } from './hexLayout';
 
@@ -49,10 +49,48 @@ export function registerPoints(
 /** Every flag by number, as tall as its banner's pole. */
 export function flagPoints(board: HexBoardDef): Map<number, Ground> {
   const at = new Map<number, Ground>();
-  const add = (n: number, pos: Hex) => at.set(n, { ...hexToWorld(pos), h: 1.35 });
+  // The pole stands at the back corner of its hex (./woodland).
+  const add = (n: number, pos: Hex) => {
+    const c = hexToWorld(pos);
+    at.set(n, { x: c.x - 0.27, z: c.z - 0.33, h: 1.45 });
+  };
   for (const [key, tile] of Object.entries(board.cells)) if (tile.kind === 'checkpoint') add(tile.n, parseKey(key));
   for (const f of board.flags ?? []) add(f.n, f.pos);
   return at;
+}
+
+/** The frame to hold for a register: the shared plan, with no flag sliced by the edge. */
+export function playFrame(
+  board: HexBoardDef,
+  racers: readonly { pos: Hex; checkpoints: number }[],
+  path: readonly Ground[],
+  things: readonly Ground[],
+  now: Frame,
+  whole: Frame,
+  lens: Lens,
+): Frame {
+  const flags = [...flagPoints(board).values()];
+  const plan = planFrame(path, nextFlags(board, racers), now, whole, lens, { things: [...flags, ...things] });
+  if (plan === now) return now;
+  const next = clearFlags(plan, flags, whole, lens);
+  // Making room for a flag can undo what the move was for: then stay put.
+  return holds(roomy(path), now, lens) && next.distance > now.distance * 0.75 ? now : next;
+}
+
+/** Pull back, a little at a time, until no flag is sliced by the edge of the picture. */
+function clearFlags(f: Frame, flags: readonly Ground[], whole: Frame, lens: Lens): Frame {
+  // The banner flies to the right of its pole.
+  const sliced = (at: Frame) =>
+    flags.some((p) => {
+      const parts = [{ ...p, h: 0 }, p, { ...p, x: p.x + 0.9 }].map((q) => holds([q], at, lens));
+      return parts.includes(true) && parts.includes(false);
+    });
+  let out = f;
+  while (sliced(out)) {
+    out = { ...out, distance: out.distance * 1.04 };
+    if (out.distance >= whole.distance) return whole;
+  }
+  return out;
 }
 
 /** The flag each racer is running for, nearest the action first. */
