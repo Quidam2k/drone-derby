@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FACINGS, hexKey, step } from '../engine';
 import type { HexBoardDef } from '../engine';
-import { SKY_LOW, SKY_TOP } from './daylight';
+import { SKY_LOW, SKY_TOP, SUN_DIR } from './daylight';
 import { edgeMidpoint, facingVector, hexCorners, hexToWorld, type Ground } from './hexLayout';
 import { lump } from './woodlandGeometry';
 import { hash01 } from './woodlandLayout';
@@ -35,9 +35,9 @@ import {
 import { pebbleTexture, rippleTexture } from './waterTextures';
 
 /** The surface runs this far below the grass. */
-export const WATER_Y = -0.062;
-/** How deep a whirlpool's funnel goes. The soil under one is sunk to make room (hexScene). */
-export const FUNNEL_DEPTH = 0.34;
+const WATER_Y = -0.062;
+/** How deep a whirlpool's funnel goes. Nothing is drawn under the water, so there is room. */
+const FUNNEL_DEPTH = 0.34;
 /** Tiles a second a real current carries its foam. */
 const SPEED = 0.42;
 /** Seconds already on the clock, so a still picture has its foam and leaves in place. */
@@ -193,6 +193,21 @@ const MOSS_DARK = new THREE.Color('#3c5a1c');
 const LAWN = new THREE.Color('#557f2a');
 const STONES = ['#a39c90', '#8b8378', '#b5a58c', '#78756e', '#9c8a72'].map((c) => new THREE.Color(c));
 
+/** A stone without the underside, which is always sunk in the soil. */
+function topHalf(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = g.getAttribute('position');
+  const kept: number[] = [];
+  for (let i = 0; i < pos.count; i += 3) {
+    if (Math.max(pos.getY(i), pos.getY(i + 1), pos.getY(i + 2)) < -0.1) continue;
+    for (let n = i; n < i + 3; n++) kept.push(pos.getX(n), pos.getY(n), pos.getZ(n));
+  }
+  g.dispose();
+  const top = new THREE.BufferGeometry();
+  top.setAttribute('position', buffer(kept, 3));
+  top.setAttribute('normal', buffer(kept, 3));
+  return top;
+}
+
 function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferGeometry {
   const position: number[] = [];
   const normal: number[] = [];
@@ -219,7 +234,7 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
     paint(x, z, d);
   };
 
-  const m = high ? 9 : 5;
+  const m = high ? 7 : 4;
   const cells = new Set(map.hexes.keys());
   for (const e of map.banks) if (e.solid) cells.add(hexKey(step(e.hex.pos, e.side)));
   for (const key of cells) {
@@ -263,9 +278,8 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
   const spin = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   bankStones(map, shore).forEach((s, i) => {
-    if (!high && s.size < 0.03) return;
-    const g = lump(1, high && s.size > 0.045 ? 2 : 1, 0.26, i % 9);
-    g.deleteAttribute('uv');
+    if (s.size < (high ? 0.024 : 0.036)) return;
+    const g = topHalf(lump(1, 1, 0.26, i % 9));
     const pos = g.getAttribute('position');
     const nor = g.getAttribute('normal');
     const tint: number[] = [];
@@ -317,7 +331,7 @@ const SURFACE_VERTEX = /* glsl */ `
 const SURFACE_PARS = /* glsl */ `
   uniform sampler2D uRipple, uPebble;
   uniform float uTime;
-  uniform vec3 uSkyTop, uSkyLow;
+  uniform vec3 uSkyTop, uSkyLow, uSun;
   uniform vec4 uRing[${RIPPLES}];
   uniform vec3 uWader[${WADERS}];
   varying vec3 vPlace, vLocal, vWeight, vWet, vBank;
@@ -471,6 +485,10 @@ const SURFACE_COLOUR = /* glsl */ `
   float wBeyond = wShore + dot(vBank.yz, wSee.xz / max(wSee.y, 0.2)) * 0.13;
   wSky = mix(vec3(0.035, 0.055, 0.018), wSky, smoothstep(-0.07, 0.03, wBeyond));
 
+  // ---- the lip's own shadow on the water, worked out here rather than drawn into the shadow map
+  float wSunward = wShore + dot(vBank.yz, uSun.xz / max(uSun.y, 0.2)) * 0.085;
+  float wShade = 1.0 - 0.6 * smoothstep(0.025, -0.03, wSunward);
+
   // ---- where one hex ends and the next begins, only just
   vec2 wSeam = (vWeight.xx - vWeight.yz) * 0.5;
   float wEdge = max(vWet.y * smoothstep(0.013, 0.003, wSeam.x), vWet.z * smoothstep(0.013, 0.003, wSeam.y));
@@ -482,7 +500,7 @@ const SURFACE_COLOUR = /* glsl */ `
   wColour = mix(wColour, vec3(0.34, 0.46, 0.46), wEdge * 0.16);
   // Foam is a froth, not a mirror: it takes the light as if it lay flat.
   vec3 wLit = normalize(mix(wUp, vec3(0.0, 1.0, 0.0), 0.35 + 0.5 * wFoam));
-  diffuseColor.rgb = wColour;`;
+  diffuseColor.rgb = wColour * wShade;`;
 
 /** Sharp sparks of the low sun on the steepest ripples. `directLight` is the sun, already shaded. */
 const SURFACE_GLINT = /* glsl */ `
@@ -565,7 +583,7 @@ function fallGeometry(mouths: Mouth[]): THREE.BufferGeometry {
       const t = j / ny;
       for (let i = 0; i <= nx; i++) {
         const u = (i / nx) * 2 - 1;
-        const half = 0.25 * (1 - 0.12 * Math.sin(t * Math.PI));
+        const half = 0.285 * (1 - 0.12 * Math.sin(t * Math.PI));
         const bow = (1 - u * u) * 0.05 * t;
         const out = -0.06 + reach * t + bow;
         position.push(mouth.at.x + side.x * u * half + mouth.dir.x * out, WATER_Y + 0.004 + (floor - WATER_Y) * t * t, mouth.at.z + side.z * u * half + mouth.dir.z * out);
@@ -629,7 +647,7 @@ function fallMaterial(uniforms: Uniforms): THREE.MeshStandardMaterial {
           float n = texture2D(uRipple, vec2(vDrop.x * 0.42 + vDrop.w * 0.3, down * 0.55 - uTime * 0.62)).z * 0.6
                   + texture2D(uRipple, vec2(vDrop.x * 1.05, down * 0.9 - uTime * 0.95)).z * 0.4;
           float foam = smoothstep(0.46, 0.66, n + vDrop.y * 0.16);
-          float edge = 1.0 - smoothstep(0.72, 1.0, abs(vDrop.x) + (n - 0.5) * 0.5);
+          float edge = 1.0 - smoothstep(0.8, 1.0, abs(vDrop.x) + (n - 0.5) * 0.4);
           diffuseColor.rgb = mix(vec3(0.05, 0.17, 0.18), vec3(0.62, 0.66, 0.64), foam);
           diffuseColor.a = edge * mix(0.6, 0.95, foam) * smoothstep(0.0, 0.05, vDrop.y) * (1.0 - smoothstep(0.86, 1.0, vDrop.y));
         }`,
@@ -697,19 +715,20 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
     uPebble: { value: keep(pebbleTexture(high ? 512 : 256)) },
     uSkyTop: { value: SKY_TOP },
     uSkyLow: { value: SKY_LOW },
+    uSun: { value: SUN_DIR },
     uRing: { value: rings },
     uWader: { value: waders },
   };
 
-  const surface = new THREE.Mesh(keep(surfaceGeometry(map, shore, high ? 7 : 4)), keep(surfaceMaterial(uniforms, high)));
+  const surface = new THREE.Mesh(keep(surfaceGeometry(map, shore, high ? 5 : 3)), keep(surfaceMaterial(uniforms, high)));
   surface.receiveShadow = true;
   const bank = new THREE.Mesh(keep(bankGeometry(map, shore, high)), keep(bankMaterial(uniforms)));
   bank.receiveShadow = true;
-  bank.castShadow = high;
   group.add(bank, surface);
   if (map.mouths.length) {
     const fall = new THREE.Mesh(keep(fallGeometry(map.mouths)), keep(fallMaterial(uniforms)));
     fall.renderOrder = 1;
+    fall.userData.noAO = true;
     group.add(fall);
   }
 
@@ -742,6 +761,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       count,
     );
     leaves.frustumCulled = false;
+    leaves.userData.noAO = true;
     owned.push(leaves);
     group.add(leaves);
     for (let i = 0; i < count; i++) {
@@ -766,6 +786,8 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       }
       if (!hex || d.age >= d.life) launch(d, i, starts[Math.floor(hash01(i, d.turn, 58) * starts.length)]);
       const v = flowAt(map, d.x, d.z);
+      // Gone before it would hang over the edge of a fall.
+      if (!map.hexes.has(hexKeyAt(d.x + v.x * 0.14, d.z + v.z * 0.14))) d.age = Math.max(d.age, d.life - 0.4);
       d.x += v.x * SPEED * dt;
       d.z += v.z * SPEED * dt;
       const near = 0.1 - shore.line(d.x, d.z);
@@ -805,6 +827,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
     DROPS,
   );
   spray.frustumCulled = false;
+  spray.userData.noAO = true;
   spray.visible = false;
   owned.push(spray);
   group.add(spray);
