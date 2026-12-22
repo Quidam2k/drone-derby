@@ -10,8 +10,8 @@ export const ANT_SPEED = 0.3;
 export const ANT_EXPRESS_SPEED = 2;
 /** Ants per lane per hex. */
 export const ANTS_PER_LANE = { normal: 2, express: 3 } as const;
-/** Two lanes, either side of the belt's centre line, in world units. */
-export const ANT_LANES = [-0.13, 0.13] as const;
+/** Two lanes, down the verges: the middle is left clear for the trail's arrow. */
+export const ANT_LANES = [-0.31, 0.31] as const;
 /** Fraction of the walk spent shrinking in or out at the hex's edges. */
 const ANT_FADE = 0.12;
 
