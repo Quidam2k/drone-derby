@@ -70,7 +70,7 @@ const SPECK_VERTEX = /* glsl */ `
   uniform vec3 uSun;
   varying vec2 vUv;
   varying vec4 vCol;
-  varying vec3 vMix;     // how lit, how opaque, how far burnt away
+  varying vec4 vMix;     // how lit, how opaque, how far burnt away (-1: does not burn), is it fire
 
   mat3 turned(vec3 r) {
     vec3 s = sin(r), c = cos(r);
@@ -150,23 +150,25 @@ const SPECK_VERTEX = /* glsl */ `
     float show = smoothstep(0.0, max(aHow.z, 0.0001), u) * (1.0 - smoothstep(1.0 - max(aHow.w, 0.0001), 1.0, u));
     vCol = vec4(mix(aCol.rgb, aEnd.rgb, u), aCol.a);
     // Smoke and fire thin out from the edges instead of fading like a window.
-    vMix = vec3(lit, burns > 0.5 ? min(1.0, show * 3.0) : show, burns * (1.0 - show));
+    vMix = vec4(lit, burns > 0.5 ? min(1.0, show * 3.0) : show, burns > 0.5 ? 1.0 - show : -1.0, step(abs(cell - ${SHAPE.flame}.0), 0.5));
   }`;
 
 const SPECK_FRAGMENT = /* glsl */ `
   uniform sampler2D uAtlas;
   varying vec2 vUv;
   varying vec4 vCol;
-  varying vec3 vMix;
+  varying vec4 vMix;
   void main() {
     vec4 mask = texture2D(uAtlas, vUv);
     if (mask.a < 0.01) discard;
     vec3 m = mask.rgb / mask.a;
     float a = mask.a * vMix.y;
     vec3 own = vCol.rgb;
-    if (vMix.z > 0.0) a *= smoothstep(vMix.z * 0.98, vMix.z * 0.98 + 0.16, m.b);
+    if (vMix.z >= 0.0) a *= smoothstep(vMix.z * 0.98, vMix.z * 0.98 + 0.16, m.b);
     else if (m.b < 0.999) own = mix(vec3(1.0, 0.86, 0.5) * max(1.0, max(vCol.r, max(vCol.g, vCol.b))), own, m.b);
     vec3 c = mix(own * vec3(0.36, 0.4, 0.5), own * vMix.x, m.r);
+    // Fire has no shade: white-gold where it is thick, red where it licks out.
+    if (vMix.w > 0.5) c = own * mix(vec3(1.0, 0.2, 0.05), vec3(1.0, 0.95, 0.7), smoothstep(0.25, 0.85, m.b));
     c = mix(c, vec3(0.045, 0.03, 0.02) + own * 0.05, m.g);
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
@@ -216,6 +218,7 @@ export class Specks {
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
+    this.mesh.userData.noAO = true;
     this.mesh.visible = false;
   }
 
@@ -353,8 +356,8 @@ export class Ribbons {
           float a = vEdge.y * (1.0 - smoothstep(0.9, 1.0, off));
           if (a <= 0.004) discard;
           vec3 c = vCol.rgb * vEdge.z;
-          c = mix(c, vCore, (1.0 - smoothstep(0.16, 0.5, off)) * step(0.0, vCore.r));
-          c = mix(c, vec3(0.04, 0.028, 0.02) + vCol.rgb * 0.06, smoothstep(0.62, 0.78, off));
+          c = mix(c, vCore, (1.0 - smoothstep(0.1, 0.36, off)) * step(0.0, vCore.r));
+          c = mix(c, vec3(0.04, 0.028, 0.02) + vCol.rgb * 0.06, smoothstep(0.7, 0.84, off));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -364,6 +367,7 @@ export class Ribbons {
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+    this.mesh.userData.noAO = true;
     this.mesh.visible = false;
   }
 
@@ -441,6 +445,8 @@ export class Clods {
     const geometry = new THREE.DodecahedronGeometry(1, 0);
     this.mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), room);
     this.mesh.castShadow = shadow;
+    // Too small and quick for contact shade to be worth drawing them once more.
+    this.mesh.userData.noAO = true;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     // Give the mesh its colours before the first frame that needs them: adding them later rebuilds the shader.

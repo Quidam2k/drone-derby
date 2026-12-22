@@ -117,6 +117,14 @@ function billow(seed: number): [number, number, number][] {
   return lumps;
 }
 
+/** A lick of flame: circles shrinking up an S-bend. */
+function tongue(x: number, y: number, tall: number, wide: number, bend: 1 | -1): [number, number, number][] {
+  return Array.from({ length: 16 }, (_, i) => {
+    const u = i / 15;
+    return [x + bend * Math.sin(u * 4.4) * 0.15 * u ** 0.7, y - tall * u, wide * (1 - u) ** 0.8 + 0.02];
+  });
+}
+
 function spikes(ctx: Ctx, n: number, inner: number, outer: (i: number) => number, turn = 0): void {
   ctx.beginPath();
   for (let i = 0; i < n * 2; i++) {
@@ -131,7 +139,7 @@ const DRAW: Record<ShapeName, (ctx: Ctx) => void> = {
   puffA: (c) => cloud(c, billow(1)),
   puffB: (c) => cloud(c, billow(2)),
   puffC: (c) => cloud(c, billow(3)),
-  flame: (c) => cloud(c, [[0, 0.42, 0.5], [-0.06, 0.12, 0.42], [0.06, -0.16, 0.32], [-0.02, -0.42, 0.22], [0.03, -0.64, 0.14], [0.02, -0.8, 0.09], [-0.36, 0.22, 0.2], [-0.42, 0, 0.11], [0.38, 0.12, 0.18], [0.44, -0.1, 0.1]], true),
+  flame: (c) => cloud(c, [...tongue(0, 0.52, 1.45, 0.44, 1), ...tongue(-0.38, 0.5, 0.8, 0.25, -1), ...tongue(0.38, 0.5, 0.95, 0.26, 1)], true),
   leaf: (c) => {
     cut(c, () => {
       c.beginPath();
@@ -224,21 +232,20 @@ const DRAW: Record<ShapeName, (ctx: Ctx) => void> = {
     c.ellipse(64, 106, 7, 13, 0, 0, Math.PI * 2);
     c.fill();
   },
-  // A pinch of fluff: many fine hairs from one root, each with its own bend.
+  // A pinch of fluff: a wisp of fine hairs from one root, ragged at the tip.
   fur: (c) => {
-    for (const [fat, style] of [[13, ink(0, 0.9, 1)], [6.5, ink(0.62, 0, 1)], [3, ink(1, 0, 1)]] as const) {
-      c.strokeStyle = style;
-      c.lineWidth = fat;
-      c.lineCap = 'round';
-      c.beginPath();
-      for (let i = 0; i < 9; i++) {
-        const u = i / 8 - 0.5;
-        const long = 92 - Math.abs(u) * 60 + (i % 3) * 7;
-        c.moveTo(22, 66 + u * 14);
-        c.quadraticCurveTo(22 + long * 0.55, 62 + u * 46, 20 + long, 46 + u * 92 + (i % 2) * 6);
+    const d = dice(3);
+    const hairs = Array.from({ length: 34 }, (_, i) => ({ u: i / 33 - 0.5, long: 62 + d() * 40, bend: d() * 14 - 7 }));
+    for (const [fat, style] of [[12, () => ink(0, 0.9, 1)], [5, () => ink(0.35 + d() * 0.65, 0, 1)]] as const)
+      for (const { u, long, bend } of hairs) {
+        c.strokeStyle = style();
+        c.lineWidth = fat;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(16 + Math.abs(u) * 14, 70 + u * 12);
+        c.quadraticCurveTo(16 + long * 0.5, 66 + u * 52, 16 + long, 46 + u * 46 + bend);
+        c.stroke();
       }
-      c.stroke();
-    }
   },
   spark: (c) => {
     spikes(c, 8, 15, (i) => (i % 2 ? 36 : 61));
@@ -285,8 +292,8 @@ const DRAW: Record<ShapeName, (ctx: Ctx) => void> = {
     c.arc(64, 64, 51, 0, Math.PI * 2);
     c.stroke();
     const g = c.createRadialGradient(54, 50, 4, 64, 64, 52);
-    g.addColorStop(0, ink(1, 0, 1, 0.35));
-    g.addColorStop(0.7, ink(0.8, 0, 1, 0.6));
+    g.addColorStop(0, ink(1, 0, 1, 0.12));
+    g.addColorStop(0.7, ink(0.8, 0, 1, 0.38));
     g.addColorStop(1, ink(1, 0, 1, 1));
     c.fillStyle = g;
     c.beginPath();
@@ -306,9 +313,10 @@ const DRAW: Record<ShapeName, (ctx: Ctx) => void> = {
     }, 5),
   glow: (c) => {
     const g = c.createRadialGradient(64, 64, 2, 64, 64, 62);
-    g.addColorStop(0, ink(1, 0, 0.3, 1));
-    g.addColorStop(0.16, ink(1, 0, 0.6, 1));
-    g.addColorStop(0.3, ink(1, 0, 1, 0.55));
+    g.addColorStop(0, ink(1, 0, 0.2, 1));
+    g.addColorStop(0.09, ink(1, 0, 0.6, 1));
+    g.addColorStop(0.2, ink(1, 0, 1, 0.5));
+    g.addColorStop(0.45, ink(1, 0, 1, 0.14));
     g.addColorStop(1, ink(1, 0, 1, 0));
     c.fillStyle = g;
     c.fillRect(0, 0, CELL, CELL);
