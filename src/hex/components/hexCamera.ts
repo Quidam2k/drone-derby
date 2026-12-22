@@ -14,7 +14,8 @@
 import { FACINGS, hexKey, parseKey, step } from '../engine';
 import type { Hex, HexBoardDef, HexEvent } from '../engine';
 import { frameFor, roomy, type Lens, type Pose } from '../../components/board3d/playCamera';
-import { facingVector, hexToWorld, type Ground } from './hexLayout';
+import type { Ground } from '../../components/board3d/playCamera';
+import { facingVector, hexToWorld } from './hexLayout';
 
 export { MARGIN, blend, frameFor, holds, planFrame, roomy, spring, type Frame, type Lens, type Pose } from '../../components/board3d/playCamera';
 
@@ -45,11 +46,18 @@ export function registerPoints(
   return points;
 }
 
+/** Every flag by number, as tall as its banner's pole. */
+export function flagPoints(board: HexBoardDef): Map<number, Ground> {
+  const at = new Map<number, Ground>();
+  const add = (n: number, pos: Hex) => at.set(n, { ...hexToWorld(pos), h: 1.35 });
+  for (const [key, tile] of Object.entries(board.cells)) if (tile.kind === 'checkpoint') add(tile.n, parseKey(key));
+  for (const f of board.flags ?? []) add(f.n, f.pos);
+  return at;
+}
+
 /** The flag each racer is running for, nearest the action first. */
 export function nextFlags(board: HexBoardDef, racers: readonly { pos: Hex; checkpoints: number }[]): Ground[] {
-  const at = new Map<number, Ground>();
-  for (const [key, tile] of Object.entries(board.cells)) if (tile.kind === 'checkpoint') at.set(tile.n, hexToWorld(parseKey(key)));
-  for (const f of board.flags ?? []) at.set(f.n, hexToWorld(f.pos));
+  const at = flagPoints(board);
   const wanted = [...new Set(racers.map((r) => r.checkpoints + 1))].flatMap((n) => at.get(n) ?? []);
   const reach = (p: Ground) => Math.min(...racers.map((r) => Math.hypot(hexToWorld(r.pos).x - p.x, hexToWorld(r.pos).z - p.z)));
   return wanted.sort((a, b) => reach(a) - reach(b));
