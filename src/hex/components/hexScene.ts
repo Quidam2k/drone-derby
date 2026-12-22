@@ -14,7 +14,6 @@
 import * as THREE from 'three';
 import { FrameGovernor } from '../../components/board3d/frameGovernor';
 import { detectQuality, QUALITY, qualityPinned } from '../../components/board3d/quality';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
 import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
@@ -78,6 +77,7 @@ import { loadRacerModels, tintScarf } from './racerModels';
 import { buildSpectators } from './spectators';
 import { flyoverOffset, FLYOVER_SECONDS } from '../../components/board3d/flourishMath';
 import { buildWoodland, CLIFF_DEPTH, type Woodland } from './woodland';
+import { createDaylight } from './daylight';
 import { bumpRingRiders } from '../../components/replay/eventPresentation';
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
@@ -101,8 +101,6 @@ export interface HexScene {
 }
 
 const FOV = 20;
-/** Late-afternoon sun: warmer and lower than the factory's lamp. */
-const SUN = { color: 0xffdba3, intensity: 3.1 } as const;
 const PADDING = 1.1;
 const RIM = 0.6;
 const TILE_HEIGHT = 0.14;
@@ -593,35 +591,22 @@ export async function createHexScene(
     if (!teardown) event.preventDefault();
     logFlowEvent('webgl-context-lost', { deliberate: teardown, board: 'hex' });
   });
+  // Counted by hand: the finishing pass draws several times a frame.
+  renderer.info.autoReset = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.toneMappingExposure = 1.1; // glow-up G1 (#7555)
+  renderer.toneMappingExposure = 1.35;
   // Redrawn by hand (see frame()): ants and ripples cast nothing, so frames
   // where only they move reuse the last shadow map instead of re-rendering it.
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
-  // The robot stand-ins are metal and render black with nothing to reflect.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomScene = new RoomEnvironment();
-  const envRT = pmrem.fromScene(roomScene, 0.04);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.6;
-  pmrem.dispose();
-  roomScene.dispose?.();
-
-  scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4a4a24, 0.7));
-  const key = new THREE.DirectionalLight(SUN.color, SUN.intensity);
-  key.castShadow = governor.step.shadows;
-  // #7970: the shared quality tier, as the classic scene uses it.
   const quality = detectQuality();
   const tier = QUALITY[quality];
-  key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
-  key.shadow.radius = tier.shadowRadius;
-  key.shadow.bias = -0.0015;
-  key.shadow.normalBias = 0.02;
-  scene.add(key, key.target);
+  const day = createDaylight(renderer, scene, { size: tier.shadowMapSize, radius: tier.shadowRadius });
+  const key = day.sun;
+  key.castShadow = governor.step.shadows;
 
   const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
   const beamMat = new THREE.MeshBasicMaterial({
@@ -639,11 +624,13 @@ export async function createHexScene(
   scene.add(fxGroup);
   const effects = new EffectField(fxGroup);
 
-  const [chassis, racerModels, art, pieces] = await Promise.all([
+  const [chassis, racerModels, art, pieces, postModule] = await Promise.all([
     loadChassis(),
     loadRacerModels(RACER_IDS),
     loadBoardArt(renderer),
     loadHexPieces(),
+    // The finishing pass (bloom, grade) is for the TV and desktop only.
+    quality === 'high' && governor.step.post ? import('../../components/board3d/post').catch(() => null) : null,
   ]);
 
   /** A racer's body: its animal, or the robot chassis if that model is missing. */
@@ -694,6 +681,7 @@ export async function createHexScene(
   scene.add(marks.group);
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200);
+  let post = postModule?.createPost(renderer, scene, camera) ?? null;
   /** The player's eased viewpoint (yaw, tilt, zoom). */
   const view: View = { ...getView() };
   /** Where the camera looks now, and where the director (or a pan) wants it. */
@@ -728,22 +716,7 @@ export async function createHexScene(
     return out.set(c.x, 0, c.z);
   };
 
-  function aimLights(): void {
-    const span = Math.max(bounds.width, bounds.depth);
-    const { x: cx, z: cz } = bounds.centre;
-    key.target.position.set(cx, 0, cz);
-    key.position.set(cx - span * 0.95, span * 0.95, cz + span * 0.35);
-    const half = span * 0.8;
-    const cam = key.shadow.camera;
-    cam.left = -half;
-    cam.right = half;
-    cam.top = half;
-    cam.bottom = -half;
-    cam.near = 0.5;
-    cam.far = span * 3;
-    cam.updateProjectionMatrix();
-  }
-  aimLights();
+  day.aim(bounds);
 
   function rebuildBoard(next: HexBoardDef): void {
     effects.reset();
@@ -767,7 +740,7 @@ export async function createHexScene(
     scene.add(marks.group);
     focus(null, true);
     cameraPlaced = false;
-    aimLights();
+    day.aim(bounds);
     flyIfNew();
   }
 
@@ -1222,7 +1195,11 @@ export async function createHexScene(
     // still frame (or after requestFrame) so they land on the final poses.
     renderer.shadowMap.needsUpdate = moving || !shadowsFresh;
     shadowsFresh = !moving;
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld();
+    day.tick(alive ? dt : 0, camera);
+    renderer.info.reset();
+    if (post) post.render();
+    else renderer.render(scene, camera);
     settled = !moving;
     if (moving || alive) raf = requestAnimationFrame(frame);
     else last = 0;
@@ -1231,6 +1208,10 @@ export async function createHexScene(
   /** One notch cheaper, after a run of slow frames. */
   function stepDown(): void {
     key.castShadow = governor.step.shadows;
+    if (!governor.step.post) {
+      post?.dispose();
+      post = null;
+    }
     logFlowEvent('render-step-down', { level: governor.level, quality, board: 'hex' });
     resize();
   }
@@ -1248,6 +1229,7 @@ export async function createHexScene(
     const h = canvas.clientHeight || 1;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, governor.step.maxPixelRatio));
     renderer.setSize(w, h, false);
+    post?.setSize(w, h, renderer.getPixelRatio());
     camera.aspect = w / h;
     // #8388: lift the picture so the near rim is not clipped on the TV frame
     // (the same balance the classic scene's setFrameLift makes).
@@ -1322,6 +1304,7 @@ export async function createHexScene(
       for (const rig of rigs.values()) rig.finishAnim();
       dispatch(e, isStill);
     }
+    day.bless(scene);
     marks.setRegister(liveRegister(next.visual.register, next.currentEvent), isStill);
     requestFrame();
   }
@@ -1381,7 +1364,8 @@ export async function createHexScene(
       art.earth?.dispose();
       beamGeom.dispose();
       beamMat.dispose();
-      envRT.dispose();
+      post?.dispose();
+      day.dispose();
       renderer.dispose();
       // Hand the context back: browsers cap live contexts, and the board
       // remounts on every screen change.
