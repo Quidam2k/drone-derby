@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { createArena } from './arena';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { hallEnvironment } from './hallEnv';
 import { detectQuality, QUALITY, qualityPinned } from './quality';
 import { FrameGovernor } from './frameGovernor';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
@@ -359,24 +359,14 @@ export async function createBoardScene(
 
   const scene = new THREE.Scene();
 
-  // Metal parts render black without something to reflect. A generated room
-  // is cheaper than shipping an HDRI.
-  //
-  // The balance below is the tile kit's, not the flat panels': a metal
-  // surface has no diffuse response, so the environment — not the lamps —
-  // is what a deck plate actually shows you. Hence a much stronger env and a
-  // quieter hemisphere than the primitives were lit with. The key stays hot
-  // because it is doing two other jobs: specular streaks along the decking,
-  // and every shadow on the board.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomScene = new RoomEnvironment();
-  const envRT = pmrem.fromScene(roomScene, 0.04);
+  // Metal parts render black without something to reflect: the hall (./hallEnv).
+  const envRT = hallEnvironment(renderer);
   scene.environment = envRT.texture;
-  scene.environmentIntensity = 0.6;
-  pmrem.dispose();
-  roomScene.dispose?.();
+  scene.environmentIntensity = 0.85;
 
-  scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.4));
+  // One hard key, very little fill: what the lamps miss goes dark, and the
+  // reflections above are what keeps it from going black.
+  scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x3a1c10, 0.16));
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
   key.castShadow = governor.step.shadows;
   // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
