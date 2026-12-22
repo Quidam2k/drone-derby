@@ -49,7 +49,7 @@ const PIT_FLOOR = -0.8;
 const RIPPLES = 8;
 const WADERS = 6;
 const RIPPLE_LIFE = 1.5;
-const DROPS = 72;
+const DROPS = 96;
 const GRAVITY = 5.2;
 
 export interface WaterOptions {
@@ -382,7 +382,7 @@ const SURFACE_COLOUR = /* glsl */ `
     mark = max(mark, 0.55 * smoothstep(0.032, 0.004, abs(line + 0.115)) * ends);
     // It rides from hex to hex; where the current bends it melts and forms again.
     mark *= 1.0 - smoothstep(0.12, 0.5, length(wFlow - vFlowA.xy));
-    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.7 + 0.7 * wGrain.x);
+    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.42 + 0.5 * wGrain.x + 0.7 * smoothstep(0.34, 0.6, wStreak));
     // Clear water round it, so it stands out from the streaks.
     wFoam *= 1.0 - 0.65 * smoothstep(0.24, 0.05, abs(line)) * ends;
     wFoam = max(wFoam, mark * smoothstep(0.0, 0.08, wShore));
@@ -565,7 +565,7 @@ function fallGeometry(mouths: Mouth[]): THREE.BufferGeometry {
       const t = j / ny;
       for (let i = 0; i <= nx; i++) {
         const u = (i / nx) * 2 - 1;
-        const half = 0.235 * (1 - 0.12 * Math.sin(t * Math.PI));
+        const half = 0.25 * (1 - 0.12 * Math.sin(t * Math.PI));
         const bow = (1 - u * u) * 0.05 * t;
         const out = -0.06 + reach * t + bow;
         position.push(mouth.at.x + side.x * u * half + mouth.dir.x * out, WATER_Y + 0.004 + (floor - WATER_Y) * t * t, mouth.at.z + side.z * u * half + mouth.dir.z * out);
@@ -800,8 +800,8 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
   }
   const drops: Drop[] = Array.from({ length: DROPS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, wait: Infinity }));
   const spray = new THREE.InstancedMesh(
-    keep(new THREE.IcosahedronGeometry(1, 1)),
-    keep(new THREE.MeshStandardMaterial({ color: '#b9d6d8', roughness: 0.12, metalness: 0 })),
+    keep(new THREE.IcosahedronGeometry(1, 0)),
+    keep(new THREE.MeshStandardMaterial({ color: '#e8f2f0', emissive: '#7fa3a6', emissiveIntensity: 0.35, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.82 })),
     DROPS,
   );
   spray.frustumCulled = false;
@@ -832,7 +832,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       splashes++;
       ring(at, strength, delay);
       ring(at, strength * 0.6, delay + 0.16);
-      const n = Math.round(8 + 18 * strength);
+      const n = Math.round(12 + 24 * strength);
       for (let i = 0; i < n; i++) {
         const d = drops[nextDrop];
         nextDrop = (nextDrop + 1) % DROPS;
@@ -844,7 +844,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
         d.vx = Math.cos(a) * out * strength;
         d.vz = Math.sin(a) * out * strength;
         d.vy = (1.35 + hash01(splashes, i, 63) * 1.3) * Math.sqrt(Math.max(0, strength));
-        d.size = 0.013 + hash01(splashes, i, 64) ** 2 * 0.026;
+        d.size = 0.007 + hash01(splashes, i, 64) ** 2 * 0.016;
         d.wait = delay + hash01(splashes, i, 65) * 0.06;
       }
     },
@@ -891,7 +891,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
         heading.set(d.vx, d.vy, d.vz);
         const speed = heading.length();
         q.setFromUnitVectors(UP, speed > 1e-4 ? heading.divideScalar(speed) : UP);
-        m.compose(place.set(d.x, d.y, d.z), q, scale.set(size, size * (1 + Math.min(1.6, speed)), size));
+        m.compose(place.set(d.x, d.y, d.z), q, scale.set(size, size * (1.2 + Math.min(2.2, speed * 1.4)), size));
         spray.setMatrixAt(i, m);
       });
       spray.visible = flying;

@@ -296,9 +296,10 @@ export function shoreline(map: WaterMap): Shore {
     if (hex) around(hex.pos, (n) => n.spines.push([hex.centre, { x: hex.centre.x + m.dir.x, z: hex.centre.z + m.dir.z }]));
   }
 
-  const edgeOf = (x: number, z: number, key: string) => {
+  /** `verge` widens the bank where there is nothing beyond to hold it up. */
+  const edgeOf = (x: number, z: number, key: string, verge = 0) => {
     let min = 1;
-    for (const e of near.get(key)?.banks ?? []) min = Math.min(min, segmentDistance(x, z, e.a, e.b));
+    for (const e of near.get(key)?.banks ?? []) min = Math.min(min, segmentDistance(x, z, e.a, e.b) - (e.solid ? 0 : verge));
     return map.hexes.has(key) ? min : -min;
   };
   const memo = new Map<string, number>();
@@ -314,7 +315,7 @@ export function shoreline(map: WaterMap): Shore {
       if (n?.open.some((t) => inTriangle(x, z, t))) spine = 0;
       else for (const [a, b] of n?.spines ?? []) spine = Math.min(spine, segmentDistance(x, z, a, b));
       const wander = groundNoise(x * 2.7, z * 2.7, 71) * 0.03 + groundNoise(x * 7.5, z * 7.5, 72) * 0.013;
-      const d = softMin(edgeOf(x, z, key) - INSET, REACH - spine, 0.09) + wander;
+      const d = softMin(edgeOf(x, z, key, 0.05) - INSET, REACH - spine, 0.09) + wander;
       memo.set(place, d);
       return d;
     },
