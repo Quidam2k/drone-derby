@@ -73,9 +73,10 @@ export function HexBoard3D({ board, visual, currentEvent, ghosts, events, cursor
 
   // As wide as the viewport allows, as tall as the tilted board needs.
   const b = boardBounds(board);
-  const aspect = b.width / (b.depth * SQUASH + HEADROOM);
+  // A one-hex-wide course still gets a window you can see and steer in.
+  const aspect = Math.max(0.8, b.width / (b.depth * SQUASH + HEADROOM));
   const style: CSSProperties = {
-    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), calc(var(--hex-max-scale, 1) * ${Math.round(b.width * 62)}px))`,
+    width: `min(calc(100vw - var(--fit-w, 3rem)), calc((100dvh - var(--fit-h, 12rem)) * ${aspect.toFixed(3)}), calc(var(--hex-max-scale, 1) * ${Math.round(Math.max(b.width, 7) * 62)}px))`,
     aspectRatio: aspect.toFixed(3),
     overflow: 'hidden',
     position: 'relative',

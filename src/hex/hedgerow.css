@@ -190,3 +190,6 @@ html.hedgerow .tv-lobby .open-seat .racer-portrait { border-style: dashed; backg
 
 /* The key's "Board edge" swatch: turf, then the cliff, then the brambles below. */
 html.hedgerow .legend-edge { background: linear-gradient(135deg, #5e8f4c 0 46%, #7a4d31 46% 62%, #22301b 62%); }
+
+/* Sixteen capital Ws must wrap, not push a phone's page sideways. */
+html.hedgerow .programming-header h2 { min-width: 0; overflow-wrap: anywhere; }

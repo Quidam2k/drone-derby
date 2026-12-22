@@ -98,21 +98,29 @@ function save(s: Persisted): void {
 }
 
 /**
- * Restore a game in progress, or null for a clean start. A save taken mid
- * replay resumes at the next handoff (or game over): the turn was already
- * applied before the save, so only re-watching it is lost.
+ * The game a save resumes to, or null if it cannot be played on. A save taken
+ * mid replay resumes at the next handoff (or game over): the turn was already
+ * applied before the save, so only re-watching it is lost. One taken with a
+ * hand open goes back to the handoff too: whoever wakes the device next may
+ * not be the player whose cards those are.
  */
+export function resumeSave(saved: Persisted & { version: number }): Persisted | null {
+  const game = saved.game;
+  if (saved.version !== SAVE_VERSION || !game?.racers?.length || !game.board?.cells) return null;
+  if (!game.racers.every((r) => Array.isArray(game.hands?.[r.player]))) return null;
+  if (saved.screen === 'gameover' || isGameOver(game)) return { ...saved, screen: 'gameover' };
+  const midTurn = saved.screen === 'handoff' || saved.screen === 'programming';
+  const seat = midTurn ? saved.currentSeat : firstActiveSeat(game);
+  if (!game.racers[seat] || game.racers[seat].eliminated) return null;
+  return { ...saved, screen: 'handoff', currentSeat: seat };
+}
+
 function load(): Persisted | null {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as Persisted & { version: number };
-    if (saved.version !== SAVE_VERSION || !saved.game?.racers) return null;
-    if (saved.screen !== 'replay') return saved;
-    return isGameOver(saved.game)
-      ? { ...saved, screen: 'gameover' }
-      : { ...saved, screen: 'handoff', currentSeat: firstActiveSeat(saved.game) };
+    return resumeSave(JSON.parse(raw));
   } catch {
     // A corrupt save is worth exactly one clean start.
     try {
