@@ -463,6 +463,7 @@ export class RobotRig {
       // moving parts are known, below: see `headlightStart`.
       beam.position.y = 0.07;
       beam.renderOrder = 2;
+      beam.name = 'headlight';
       this.object.add(beam);
       this.beam = beam;
       this.fades.push({ material, opacity: beamOpacity, transparent: true });

@@ -47,6 +47,47 @@ function haloMaterial(color: number): THREE.ShaderMaterial {
   });
 }
 
+/** Light lying on the floor, not a sheet of paper over it: faint, soft on every side. */
+function headlightMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { opacity: { value: 1 } },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float opacity;
+      varying vec2 vUv;
+      void main() {
+        float wide = mix(0.3, 1.0, vUv.y);
+        float across = max(0.0, 1.0 - abs(vUv.x * 2.0 - 1.0) / wide);
+        float light = across * across * (3.0 - 2.0 * across) * pow(max(0.0, 1.0 - vUv.y), 1.3) * smoothstep(0.0, 0.12, vUv.y);
+        gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * light * 0.34 * opacity, 1.0);
+      }`,
+  });
+}
+
+/** A thin edge of the robot's own colour, so a dark one still stands off a dark floor. */
+function rimLight(material: THREE.MeshStandardMaterial, color: THREE.Color): void {
+  const uRim = { value: color.clone().lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.55) };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = uRim;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += uRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);`,
+      );
+  };
+  material.customProgramCacheKey = () => 'dd-rim';
+}
+
 export interface RobotDress {
   update(state: { damage: number; lit: boolean }): void;
 }
@@ -60,13 +101,18 @@ export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
     // The bodywork is whatever wears the seat's colour. ACES washes a pale
     // colour out, so it goes on deeper than it should read, under a gloss coat.
     if (material.color.getHex() === seat.getHex()) {
-      material.color.offsetHSL(0, 0.06, -0.13);
+      // The green is dark already, and the deck is darker: it goes the other way.
+      const { l } = seat.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+      material.color.offsetHSL(0, 0.06, l < 0.42 ? 0.06 : -0.13);
       material.metalness = 0.35;
       material.roughness = 0.26;
     }
+    rimLight(material, seat);
     coats.push({ material, clean: material.color.clone(), roughness: material.roughness });
   });
   const halo = new THREE.Mesh(HALO, haloMaterial(SEAT_COLORS[look % SEAT_COLORS.length]));
+  const headlight = robot.getObjectByName('headlight') as THREE.Mesh | undefined;
+  if (headlight) headlight.material = headlightMaterial();
   halo.position.y = 0.066;
   halo.renderOrder = 1;
   robot.add(halo);

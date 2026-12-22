@@ -35,8 +35,8 @@ export interface PostOptions {
     /** How far the corners sink, 0 to 1. */
     vignette?: number;
   };
-  /** Contact shade. Radius is in tiles. Off with `false`. */
-  ao?: { radius?: number; intensity?: number } | false;
+  /** Contact shade. Radius is in tiles; for `sharedDepth` see ContactPass. Off with `false`. */
+  ao?: { radius?: number; intensity?: number; sharedDepth?: boolean } | false;
   /** Extra passes between bloom and the tone map. createPost owns and disposes them. */
   beforeOutput?: Pass[];
 }
@@ -49,7 +49,7 @@ const GRADE = {
   highlightTint: [1.05, 1.0, 0.95],
   vignette: 0.55,
 } as const;
-const AO = { radius: 0.55, intensity: 1 };
+const AO = { radius: 0.55, intensity: 1, sharedDepth: false };
 
 /** The grade, in display space. */
 const gradeShader = (g: Required<NonNullable<PostOptions['grade']>>) => ({
@@ -101,6 +101,10 @@ function skipsAO(o: THREE.Object3D): boolean {
  * three's GTAO at half size. As shipped it treats every beam, glow and puff of
  * smoke as solid and rings it with a dark halo, so those are hidden while it
  * reads the scene's shape.
+ *
+ * With `sharedDepth` it reads the depth the picture itself just wrote instead of
+ * drawing the scene a second time, which halves the draw calls. See-through
+ * things write no depth, so they still cast no shade; `noAO` can't be honoured.
  */
 class ContactPass extends GTAOPass {
   private readonly hidden: THREE.Object3D[] = [];
@@ -116,6 +120,18 @@ class ContactPass extends GTAOPass {
   _restoreVisibility(): void {
     for (const o of this.hidden) o.visible = true;
     this.hidden.length = 0;
+  }
+
+  sharedDepth = false;
+
+  render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, dt: number, mask: boolean): void {
+    const depth = read.depthTexture;
+    if (this.sharedDepth && depth && this.depthTexture !== depth) {
+      const first = this.gtaoMaterial.defines.NORMAL_VECTOR_TYPE !== 0;
+      this.setGBuffer(depth, undefined);
+      if (first) this.gtaoMaterial.needsUpdate = this.pdMaterial.needsUpdate = true;
+    }
+    super.render(renderer, write, read, dt, mask);
   }
 
   setSize(width: number, height: number): void {
@@ -137,12 +153,17 @@ export function createPost(
 ): Post {
   const bloom = { ...BLOOM, ...options.bloom };
   const grade = { ...GRADE, ...options.grade } as Required<NonNullable<PostOptions['grade']>>;
-  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+    depthTexture: new THREE.DepthTexture(1, 1),
+  });
   const composer = new EffectComposer(renderer, target);
   const passes: Pass[] = [new RenderPass(scene, camera)];
   if (options.ao !== false) {
-    const { radius, intensity } = { ...AO, ...options.ao };
+    const { radius, intensity, sharedDepth } = { ...AO, ...options.ao };
     const ao = new ContactPass(scene, camera);
+    ao.sharedDepth = sharedDepth;
     ao.updateGtaoMaterial({
       radius,
       distanceExponent: 1.4,

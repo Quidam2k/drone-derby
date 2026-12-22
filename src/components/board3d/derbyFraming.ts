@@ -47,9 +47,10 @@ export function playFrameFor(
   now: Frame,
   whole: Frame,
   lens: Lens,
+  newTurn = false,
 ): Frame {
   const path = registerPath(robots, events, cursor);
-  const fresh = cursor === 0 || events[cursor - 1]?.type === 'register-started';
+  const fresh = newTurn || cursor === 0 || events[cursor - 1]?.type === 'register-started';
   if (!fresh && (now.distance === whole.distance || holds(roomy(path, DERBY_FRAMING.margin), now, lens))) return now;
   return planFrame(path, nextFlags(board, robots), now, whole, lens, {
     ...DERBY_FRAMING,

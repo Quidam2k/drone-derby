@@ -7,7 +7,7 @@ public/textures/derby/deck-relief.webp  R,G = slope across and down, B = roughne
 
 Each plate is a height map first; its slopes, edge wear and grime all come from
 that one height, so light, dirt and bare metal agree about where the rivets are.
-No arrows, digits or hazard stripes: on a board those mean something.
+No arrows, digits, stripes, grates or hatches: on a board those mean something.
 """
 import os
 
@@ -73,12 +73,6 @@ def tread(h):
     return h + 0.3 * bar * box(0.07, 0.07, 0.93, 0.93)
 
 
-def vent(h):
-    inside = box(0.2, 0.2, 0.8, 0.8)
-    slot = step(0.28, 0.36, abs((V * 11) % 1 - 0.5) + 0.0)
-    return rivets(h - 0.95 * inside * (1 - slot) + 0.15 * (box(0.17, 0.17, 0.83, 0.83) - inside), CORNERS)
-
-
 def patch(h):
     x, y = rng.uniform(0.2, 0.4, 2)
     w, t = rng.uniform(0.35, 0.45, 2)
@@ -93,15 +87,8 @@ def trench(h):
     return rivets(h, CORNERS + [(x, y) for x in (0.12, 0.37, 0.63, 0.88) for y in (0.41, 0.59)], 0.016)
 
 
-def hatch(h):
-    d = np.hypot(U - 0.5, V - 0.5)
-    h = h - 0.8 * step(0.02, 0.008, abs(d - 0.3)) + 0.2 * step(0.3, 0.29, d)
-    ring = [(0.5 + 0.25 * np.cos(t), 0.5 + 0.25 * np.sin(t)) for t in np.arange(8) * np.pi / 4]
-    return rivets(h, CORNERS + ring, 0.018)
-
-
 # Mostly quiet plates; the odd ones are what stops the floor reading as a pattern.
-MIX = [plain] * 26 + [halves] * 12 + [tread] * 10 + [patch] * 6 + [vent] * 3 + [trench] * 4 + [hatch] * 3
+MIX = [plain] * 30 + [halves] * 13 + [tread] * 10 + [patch] * 6 + [trench] * 5
 rng.shuffle(MIX)
 
 # Dark graphite paint in a few neighbouring greys, a little warm so the blue hall doesn't own it.
@@ -135,7 +122,7 @@ def plate(kind):
     base = PAINT[rng.integers(len(PAINT))] * rng.uniform(0.88, 1.12)
     col = base * (1 + 0.1 * noise(20, 5))[..., None]
     col = col * (1 - 0.6 * grime[..., None])
-    col += (RUST - col) * (0.45 * rust)[..., None]
+    col += (RUST - col) * (0.13 * rust)[..., None]
     metal = BARE * (1 + 0.12 * noise(3, 3, (0.4, 6)))[..., None]
     col += (metal - col) * bare[..., None]
     col *= (0.18 + 0.82 * step(0.0, 0.6, panel))[..., None]

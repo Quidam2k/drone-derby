@@ -71,6 +71,9 @@ import { createLaserLines } from './laserLines';
 import { ParticleField } from './particles';
 import { playFrameFor, registerPath } from './derbyFraming';
 import { planFrame } from './playCamera';
+import { Burns, Wreckage } from './aftermath';
+import { buildAstra } from './astra';
+import { Beacon } from './beacon';
 import { loadDeckPlates } from './surfaces';
 import { dressRobot, ROBOT_SCALE, SMOKES_AT, SPARKS_AT, type RobotDress } from './robotDress';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
@@ -297,6 +300,7 @@ function bubbleMargin(width: number): { x: number; y: number } {
 }
 /** Local axis of the beam cylinder, which is built lying along +X. */
 const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
+const WHITE = new THREE.Color(0xffffff);
 
 // Queried on every update now that the director consults it too, so hold the
 // MediaQueryList rather than building one each time.
@@ -391,7 +395,8 @@ export async function createBoardScene(
   const rim = new THREE.DirectionalLight(0x7fd6ff, 0.75);
   scene.add(rim, rim.target);
 
-  const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
+  // A thin hot wire in a faint sheath: it must never hide the robots it crosses.
+  const beamGeom = new THREE.CylinderGeometry(0.024, 0.024, 1, 8).rotateZ(Math.PI / 2);
   const beamMat = new THREE.MeshBasicMaterial({
     color: DANGER,
     transparent: true,
@@ -401,6 +406,9 @@ export async function createBoardScene(
   });
   const beam = new THREE.Mesh(beamGeom, beamMat);
   beam.visible = false;
+  const sheathGeom = new THREE.CylinderGeometry(0.075, 0.075, 1, 12).rotateZ(Math.PI / 2);
+  const sheathMat = beamMat.clone();
+  beam.add(new THREE.Mesh(sheathGeom, sheathMat));
   scene.add(beam);
 
   // Every transient effect lives under one group, pooled and hidden rather than
@@ -410,6 +418,10 @@ export async function createBoardScene(
   const effects = new EffectField(fxGroup);
   const particles = new ParticleField();
   scene.add(particles.group);
+  const burns = new Burns();
+  const wreckage = new Wreckage((x, z) => (board.tiles[Math.floor(z)]?.[Math.floor(x)]?.kind ?? 'pit') !== 'pit');
+  const beacon = new Beacon();
+  scene.add(burns.mesh, wreckage.group, beacon.mesh);
   /** One lamp, thrown at whatever just went off. A light per pixel, so not on phones. */
   const flare = quality === 'high' ? new THREE.PointLight(0xffa860, 0, 9, 1.5) : null;
   if (flare) scene.add(flare);
@@ -440,7 +452,7 @@ export async function createBoardScene(
   const director = new CameraDirector(board, aspect());
   // Every square of the board in frame, front row included, on any screen shape.
   director.setExactFit(true);
-  let post = postModule?.createPost(renderer, scene, director.camera) ?? null;
+  let post = postModule?.createPost(renderer, scene, director.camera, { ao: { sharedDepth: true } }) ?? null;
   const pinned = qualityPinned();
   const rigs = new Map<PlayerId, RobotRig>();
   const dresses = new Map<PlayerId, RobotDress>();
@@ -557,6 +569,25 @@ export async function createBoardScene(
     return rig;
   }
 
+  /** A bot in separate, charred parts for ./aftermath to throw about. Built once per look. */
+  const broken = new Map<number, THREE.Object3D>();
+  function brokenBot(look: number): THREE.Object3D {
+    let bot = broken.get(look);
+    if (!bot) {
+      bot = new THREE.Group().add(buildAstra(look, SEAT_COLORS[look % SEAT_COLORS.length]));
+      bot.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!m?.isMeshStandardMaterial || m.userData.charred) return;
+        m.userData.charred = true;
+        m.color.multiplyScalar(0.6);
+        m.emissiveIntensity = 0;
+        m.roughness = 0.7;
+      });
+      broken.set(look, bot);
+    }
+    return bot;
+  }
+
   // --------------------------------------------------------------- lasers
   /** A player's robot colour index (#8411: dealt, else their seat's). */
   function colourOfPlayer(player: PlayerId | undefined): number {
@@ -632,13 +663,17 @@ export async function createBoardScene(
     beam.scale.set(Math.max(s.length, 0.01), 1, 1);
     beam.quaternion.setFromUnitVectors(BEAM_AXIS, tmpDir.set(s.dir.x, s.dir.y, s.dir.z));
     // Hotter than white where ./post is there to make it glow.
-    beamMat.color.setHex(color).multiplyScalar(post ? 4 : 1);
+    // The wire is nearly white; the sheath carries whose shot it was.
+    beamMat.color.setHex(color).lerp(WHITE, 0.55).multiplyScalar(post ? 2.4 : 1);
+    sheathMat.color.setHex(color);
     beam.visible = true;
     beamAge = 0;
     flash(from, color, 5);
     if (e.hit) {
       effects.impact(to);
       particles.strike(to, { x: -s.dir.x, z: -s.dir.z });
+      // Scored into the deck just past whoever was hit.
+      burns.add(tmpPos.set(to.x + s.dir.x * 0.42, 0, to.z + s.dir.z * 0.42), 0.62, 1, s.dir);
       flash(to, color, 9);
     }
   }
@@ -799,8 +834,16 @@ export async function createBoardScene(
         break;
       }
       case 'robot-destroyed':
+        if (!still) {
+          const lost = rigs.get(e.player);
+          if (lost) {
+            lost.object.updateWorldMatrix(true, false);
+            wreckage.scatter(brokenBot(colourOfPlayer(e.player)), lost.object.matrixWorld);
+          }
+        }
         rigs.get(e.player)?.explode();
         effects.blast(cellCentre(e.at, tmpPos));
+        burns.add(tmpPos, 1.7);
         particles.explode(tmpPos, SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
         flash(tmpPos, 0xffa860, 40);
         if (!still) nudge = startNudge('destroyed');
@@ -815,13 +858,20 @@ export async function createBoardScene(
         if (cell) {
           effects.checkpointPop(cellCentre(cell, tmpPos), meshes.checkpointRing(cell.x, cell.y));
         }
-        if (cell) particles.confetti(cellCentre(cell, tmpPos), SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length]);
+        if (cell) {
+          const color = SEAT_COLORS[colourOfPlayer(e.player) % SEAT_COLORS.length];
+          particles.confetti(cellCentre(cell, tmpPos), color);
+          if (!still) beacon.on(tmpPos, color, 1.5);
+        }
         if (!still) arena.cheer(1.4);
         break;
       }
       case 'game-won': {
         const winner = current.visual.robots.find((r) => r.player === e.player);
-        if (winner) effects.winBurst(cellCentre(winner.pos, tmpPos));
+        if (winner) {
+          effects.winBurst(cellCentre(winner.pos, tmpPos));
+          if (!still) beacon.on(tmpPos, 0xffd48a, Infinity, 0.22);
+        }
         if (!still) nudge = startNudge('win');
         if (!still) arena.cheer(4);
         particles.celebrate(board.width, board.height);
@@ -858,8 +908,11 @@ export async function createBoardScene(
     const u = clamp01(beamAge / BEAM_PUNCH);
     // scale.x is the beam's LENGTH; y and z are its thickness.
     beam.scale.y = beam.scale.z = 1 + 0.85 * (1 - u);
-    beamMat.opacity = 0.85 + 0.15 * (1 - u);
-    if (u < 1) return true;
+    // A short flash, then the line dies back so the hit itself can be seen.
+    const left = 1 - 0.8 * clamp01((beamAge - BEAM_PUNCH) / 0.22);
+    beamMat.opacity = left;
+    sheathMat.opacity = 0.3 * left;
+    if (left > 0.2) return true;
     beamAge = -1;
     return false;
   }
@@ -1028,6 +1081,9 @@ export async function createBoardScene(
     moving = stepFlare(dt) || moving;
     if (idleLife()) smokeFromTheHurt(dt);
     moving = particles.step(dt) || moving;
+    moving = burns.step(dt) || moving;
+    moving = wreckage.step(dt) || moving;
+    moving = beacon.step(dt) || moving;
     moving = stepFlame(dt, prefersReducedMotion()) || moving;
     moving = stepElements(dt) || moving;
     moving = phaseMarks.step(dt) || moving;
@@ -1089,6 +1145,8 @@ export async function createBoardScene(
 
   /** So a follow-mode change can force a re-aim past the dwell rule. */
   let lastMode: FollowMode | null = null;
+  /** The turn the play camera last planned for; a new one is planned for even mid-register. */
+  let framedTurn: BoardSceneInput['events'];
   /** Beat index the reel camera is on, so a change can be seen as a cut. */
   let lastBeat: number | null = null;
 
@@ -1165,8 +1223,9 @@ export async function createBoardScene(
       director.hold(
         champion
           ? planFrame(registerPath([champion], [], 0), [], now, whole, lens, { nearest: WIN_DISTANCE, margin: 0.8 })
-          : playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, lens),
+          : playFrameFor(board, robots, current.events ?? [], current.cursor ?? 0, now, whole, lens, current.events !== framedTurn),
       );
+      framedTurn = current.events;
       return;
     }
     director.setHero(false);
@@ -1245,6 +1304,12 @@ export async function createBoardScene(
   director.setView(getView());
 
   function update(next: BoardSceneInput): void {
+    // Another turn, or this one wound back: what the last one left is swept away.
+    if (next.events !== current.events || (next.cursor ?? 0) < (current.cursor ?? 0)) {
+      wreckage.clear();
+      if (next.events && next.events === current.events) burns.clear();
+      beacon.off();
+    }
     current = next;
     // Online, every query update brings a fresh copy of the same board. Only a
     // board that reads differently is worth rebuilding the scene for.
@@ -1446,6 +1511,19 @@ export async function createBoardScene(
       plates?.relief.dispose();
       beamGeom.dispose();
       beamMat.dispose();
+      sheathGeom.dispose();
+      sheathMat.dispose();
+      burns.dispose();
+      wreckage.clear();
+      for (const bot of broken.values()) {
+        bot.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.geometry.dispose();
+          (mesh.material as THREE.Material).dispose();
+        });
+      }
+      beacon.dispose();
       envRT.dispose();
       post?.dispose();
       renderer.dispose();

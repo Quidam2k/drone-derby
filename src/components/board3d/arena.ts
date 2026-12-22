@@ -480,11 +480,7 @@ export function createArena(quality: Quality): Arena {
         furnace,
       ),
     ];
-    for (const mesh of drop) {
-      // Lit by its own fire: contact shade would turn it black.
-      mesh.userData.noAO = true;
-      put(mesh);
-    }
+    for (const mesh of drop) put(mesh);
     // Piers holding the deck up, seen down the drop.
     for (const [len, half, alongX] of [[w, bd, true], [h, bw, false]] as const) {
       const n = Math.max(2, Math.round(len / 3));

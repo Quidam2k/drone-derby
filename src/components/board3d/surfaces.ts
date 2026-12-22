@@ -258,10 +258,10 @@ const LOOK: Record<Liquid, { shape: string; color: string; glow: string; roughne
   // Acid: dark and thick, bright veins, a hot rim, bubbles that swell and pop.
   waste: {
     shape: 'float ddD = ddPool(); if (ddD > 0.0) discard;',
-    color: 'mix(vec3(0.012, 0.05, 0.008), vec3(0.09, 0.3, 0.025), ddFlow)',
-    glow: `vec3(0.3, 0.95, 0.06) * (0.2 * smoothstep(0.55, 0.85, ddFlow)
-      + 0.55 * smoothstep(-0.07, -0.015, ddD) + 0.7 * ddBubbles())`,
-    roughness: 0.16,
+    color: 'mix(vec3(0.003, 0.014, 0.004), vec3(0.028, 0.105, 0.012), ddFlow) * mix(1.0, 0.45, smoothstep(-0.05, -0.32, ddD))',
+    glow: `vec3(0.24, 0.85, 0.05) * (0.05 * smoothstep(0.62, 0.9, ddFlow)
+      + 0.3 * smoothstep(-0.05, -0.012, ddD) + 0.38 * ddBubbles())`,
+    roughness: 0.09,
   },
   // Oil: near black, with a thin rainbow where the light slides over it.
   oil: {
