@@ -639,7 +639,9 @@ function conveyorPulse(ctx: Ctx, expressOnly: boolean): void {
         changed = true;
         continue;
       }
-      const rival = live().find((q) => contend(p, q) && sameHex(q.to, p.to));
+      // Nobody contests a hex that isn't there: two riders carried over the same
+      // edge both fall, instead of holding each other on the board (#8418).
+      const rival = inBounds(s.board, p.to) && live().find((q) => contend(p, q) && sameHex(q.to, p.to));
       if (rival) {
         p.cancelled = true;
         rival.cancelled = true;

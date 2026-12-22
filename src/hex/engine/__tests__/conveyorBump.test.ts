@@ -48,6 +48,19 @@ describe('conveyor bumps (hex, #8413)', () => {
     expect(bumps[0]).toMatchObject({ reason: 'robot', riders: [{ player: 'a', to: H(5, 4) }] });
   });
 
+  it('two belts off the same edge drop both riders; an off-board hex is no contest (#8418)', () => {
+    const b = axialBoard(10, 10);
+    setTile(b, H(4, 0), belt(0));
+    setTile(b, H(3, 0), belt(1));
+    const r = run(makeState(b, [racer('a', 4, 0), racer('b', 3, 0)]));
+    expect(eventsOf(r.events, 'conveyor-bumped')).toHaveLength(0);
+    const falls = eventsOf(r.events, 'racer-fell');
+    expect(falls.slice(0, 2).map((f) => [f.player, f.cause, f.at])).toEqual([
+      ['a', 'edge', H(4, 0)],
+      ['b', 'edge', H(3, 0)],
+    ]);
+  });
+
   it('nothing bumps when nothing contends', () => {
     const b = axialBoard(10, 10);
     setTile(b, H(4, 4), belt(2));
