@@ -36,8 +36,6 @@ import {
   mushroomGeometry,
   oakGeometry,
   part,
-  petalGeometry,
-  PETAL_HUES,
   ramGeometry,
   reedGeometry,
   stileGeometry,
@@ -58,7 +56,7 @@ export interface Woodland {
   group: THREE.Group;
   /** Wind, swirling portals, fireflies, butterflies. */
   tick(dt: number): void;
-  /** A shower of petals, and the banner there leaps; `big` is the winner's. */
+  /** The banner there leaps; `big` (the winner's) sets off every banner. */
   celebrate(pos: Hex, big: boolean): void;
   /** Drive the pusher's log at `pos`, if there is one. */
   ram(pos: Hex): void;
@@ -206,9 +204,6 @@ const PETALS = ['#ffffff', '#ffd1e3', '#fff0a8', '#d9c6ff'];
 const pick = (list: string[], t: number) => list[Math.min(list.length - 1, Math.floor(t * list.length))];
 
 const RAM_SECONDS = 0.6;
-const PETALS_FLAG = 26;
-const PETALS_WIN = 90;
-const PETAL_SECONDS = 2.4;
 const BANNER_LEAP = 0.9;
 const { w: BANNER_W, h: BANNER_H, pole: POLE_H } = BANNER;
 /** How far a banner thins out while a racer is behind it, and how fast. */
@@ -520,32 +515,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     butterflies.push({ body, wings: [left, right], seed: i * 11.7 });
   });
 
-  // ------------------------------------------------------------------ petals
-  // One pool for the biggest shower; idle petals are scaled to nothing.
-  const petals = keep(new THREE.InstancedMesh(keep(petalGeometry()), matte, PETALS_WIN));
-  petals.frustumCulled = false;
-  petals.visible = false;
-  for (let i = 0; i < PETALS_WIN; i++) petals.setColorAt(i, color.set(PETAL_HUES[i % PETAL_HUES.length]));
-  group.add(petals);
-  const shower = { t: -1, count: 0, x: 0, z: 0, spread: 1 };
-  const tumble = new THREE.Euler();
-  /** Up and out from the flag, then a slow flutter down. */
-  const posePetals = () => {
-    const u = shower.t / PETAL_SECONDS;
-    for (let i = 0; i < PETALS_WIN; i++) {
-      const a = hash01(i, 120) * Math.PI * 2;
-      const reach = (0.25 + hash01(i, 121)) * shower.spread * (1 - (1 - u) ** 3);
-      const top = 0.9 + hash01(i, 122) * 0.9;
-      const y = 0.5 + top * 4 * u * (1 - u) * (1 - u * 0.4) - u * 0.5;
-      const flutter = Math.sin(shower.t * 6 + i) * 0.06;
-      tumble.set(shower.t * (2 + (i % 5)), a, shower.t * (3 - (i % 4)));
-      const k = i < shower.count && y > 0 ? 1 - u ** 4 : 0;
-      m.compose(at.set(shower.x + Math.cos(a) * reach + flutter, Math.max(0, y), shower.z + Math.sin(a) * reach), quat.setFromEuler(tumble), size.setScalar(k));
-      petals.setMatrixAt(i, m);
-    }
-    petals.instanceMatrix.needsUpdate = true;
-  };
-
   let time = 0;
   const pose = () => {
     wind.time.value = time;
@@ -580,9 +549,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       pose();
     },
     celebrate(pos, big) {
-      const c = hexToWorld(pos);
-      Object.assign(shower, { t: 0, count: big ? PETALS_WIN : PETALS_FLAG, x: c.x, z: c.z, spread: big ? 2.6 : 1.1 });
-      petals.visible = true;
       for (const b of banners) if (big || b.key === hexKey(pos)) b.t = 0;
     },
     ram(pos) {
@@ -591,16 +557,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     },
     step(dt) {
       let moving = false;
-      if (shower.t >= 0) {
-        shower.t += dt;
-        if (shower.t >= PETAL_SECONDS) {
-          shower.t = -1;
-          petals.visible = false;
-        } else {
-          moving = true;
-          posePetals();
-        }
-      }
       for (const b of banners) {
         if (b.t < 0) continue;
         b.t += dt;
