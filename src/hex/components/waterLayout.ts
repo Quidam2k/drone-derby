@@ -212,10 +212,10 @@ export function flowAt(map: WaterMap, x: number, z: number): Ground {
 // ------------------------------------------------------------------ banks
 /** The funnel's mouth. Inside the hex, so it never shows on the next one. */
 export const WHIRL_RADIUS = 0.46;
-/** How far the waterline stands inside the hex's edge, on average. */
-const INSET = 0.075;
-/** How tightly the waterline turns a hexagon's corner: higher = sharper. */
-const CORNER = 15;
+/** The waterline stands at least this far inside the hex's edge, give or take its wander. */
+const INSET = 0.046;
+/** Half the width of a stream: how far water spreads from the line between two hexes' centres. */
+const REACH = 0.4;
 
 /** Smooth noise in [-1, 1], fixed for a place. */
 export function groundNoise(x: number, z: number, salt: number): number {
@@ -234,50 +234,99 @@ export function groundNoise(x: number, z: number, salt: number): number {
 const segmentDistance = (x: number, z: number, a: Ground, b: Ground) => {
   const ex = b.x - a.x;
   const ez = b.z - a.z;
-  const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez)));
+  const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1)));
   return Math.hypot(x - a.x - ex * t, z - a.z - ez * t);
 };
 
-export type Shore = (x: number, z: number) => number;
+export interface Shore {
+  /** Distance from the waterline: positive over water, negative on land. */
+  line(x: number, z: number): number;
+  /** Distance from the edge of the water hexes themselves: positive inside them. */
+  edge(x: number, z: number): number;
+}
+
+/** The smaller of two distances, with the crease between them rounded off over `k`. */
+const softMin = (a: number, b: number, k: number) => {
+  const h = Math.max(0, k - Math.abs(a - b)) / k;
+  return Math.min(a, b) - h * h * k * 0.25;
+};
 
 /**
- * Distance from the waterline: positive over water, negative on land. The line
- * wanders and rounds off the hexagons' corners, but always stays inside the
- * water hexes, so what is wet on screen is what is wet in the rules.
+ * The waterline. Water spreads an even way out from the lines joining the
+ * hexes' centres, so a stream is a stream and not a string of beads, and it
+ * wanders a little. It always stays inside the water hexes: what is wet on
+ * screen is what is wet in the rules.
  */
 export function shoreline(map: WaterMap): Shore {
-  const near = new Map<string, BankEdge[]>();
-  for (const e of map.banks) {
-    // Every hex within two steps can feel this edge.
+  interface Near {
+    banks: BankEdge[];
+    /** Lines between the centres of touching hexes (a hex alone: a point). */
+    spines: [Ground, Ground][];
+    /** Three touching hexes: open water all the way between them. */
+    open: [Ground, Ground, Ground][];
+  }
+  const near = new Map<string, Near>();
+  /** Everything a point in this hex can feel: whatever belongs to a hex two steps away or less. */
+  const around = (pos: Hex, add: (n: Near) => void) => {
     for (let dq = -2; dq <= 2; dq++) {
       for (let dr = -2; dr <= 2; dr++) {
-        const k = `${e.hex.pos.q + dq},${e.hex.pos.r + dr}`;
-        const list = near.get(k);
-        if (list) list.push(e);
-        else near.set(k, [e]);
+        const k = `${pos.q + dq},${pos.r + dr}`;
+        let n = near.get(k);
+        if (!n) near.set(k, (n = { banks: [], spines: [], open: [] }));
+        add(n);
       }
     }
-  }
-  const memo = new Map<string, number>();
-  return (x, z) => {
-    const place = `${Math.round(x * 4096)},${Math.round(z * 4096)}`;
-    const known = memo.get(place);
-    if (known !== undefined) return known;
-    const key = hexKeyAt(x, z);
-    let min = 1;
-    let sum = Math.exp(-CORNER);
-    for (const e of near.get(key) ?? []) {
-      const d = segmentDistance(x, z, e.a, e.b);
-      if (d < min) min = d;
-      sum += Math.exp(-CORNER * d);
-    }
-    // How much a corner is rounded off: next to nothing beside one straight edge.
-    const round = Math.max(0, min + Math.log(sum) / CORNER);
-    const wander = groundNoise(x * 2.7, z * 2.7, 71) * 0.03 + groundNoise(x * 7.5, z * 7.5, 72) * 0.013;
-    const d = (map.hexes.has(key) ? min : -min) - round - INSET + wander;
-    memo.set(place, d);
-    return d;
   };
+  for (const e of map.banks) around(e.hex.pos, (n) => n.banks.push(e));
+  for (const h of map.hexes.values()) {
+    const beside = FACINGS.map((f) => map.hexes.get(hexKey(step(h.pos, f))));
+    around(h.pos, (n) => {
+      n.spines.push([h.centre, h.centre]);
+      for (const f of [0, 1, 2]) {
+        const a = beside[f];
+        const b = beside[f + 1];
+        if (a) n.spines.push([h.centre, a.centre]);
+        if (a && b) n.open.push([h.centre, a.centre, b.centre]);
+      }
+    });
+  }
+  for (const m of map.mouths) {
+    // A spilling stream runs at full width right over the edge.
+    const hex = map.hexes.get(hexKeyAt(m.at.x - m.dir.x * 0.5, m.at.z - m.dir.z * 0.5));
+    if (hex) around(hex.pos, (n) => n.spines.push([hex.centre, { x: hex.centre.x + m.dir.x, z: hex.centre.z + m.dir.z }]));
+  }
+
+  const edgeOf = (x: number, z: number, key: string) => {
+    let min = 1;
+    for (const e of near.get(key)?.banks ?? []) min = Math.min(min, segmentDistance(x, z, e.a, e.b));
+    return map.hexes.has(key) ? min : -min;
+  };
+  const memo = new Map<string, number>();
+  return {
+    edge: (x, z) => edgeOf(x, z, hexKeyAt(x, z)),
+    line(x, z) {
+      const place = `${Math.round(x * 4096)},${Math.round(z * 4096)}`;
+      const known = memo.get(place);
+      if (known !== undefined) return known;
+      const key = hexKeyAt(x, z);
+      const n = near.get(key);
+      let spine = 1;
+      if (n?.open.some((t) => inTriangle(x, z, t))) spine = 0;
+      else for (const [a, b] of n?.spines ?? []) spine = Math.min(spine, segmentDistance(x, z, a, b));
+      const wander = groundNoise(x * 2.7, z * 2.7, 71) * 0.03 + groundNoise(x * 7.5, z * 7.5, 72) * 0.013;
+      const d = softMin(edgeOf(x, z, key) - INSET, REACH - spine, 0.09) + wander;
+      memo.set(place, d);
+      return d;
+    },
+  };
+}
+
+function inTriangle(x: number, z: number, [a, b, c]: [Ground, Ground, Ground]): boolean {
+  const side = (p: Ground, q: Ground) => (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+  const s1 = side(a, b);
+  const s2 = side(b, c);
+  const s3 = side(c, a);
+  return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
 }
 
 export interface BankStone {
@@ -310,7 +359,7 @@ export function bankStones(map: WaterMap, shore: Shore): BankStone[] {
       const size = spring ? 0.045 + big * 0.045 : 0.02 + big * big * big * 0.06;
       // Walk in from the hex's edge to where the stone sits against the water.
       const want = -0.03 + hash01(q, r, e.side, i, 45) * 0.045;
-      for (let n = 0; n < 14 && shore(x, z) < want; n++) {
+      for (let n = 0; n < 22 && shore.line(x, z) < want; n++) {
         x -= v.x * 0.014;
         z -= v.z * 0.014;
       }

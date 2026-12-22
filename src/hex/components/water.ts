@@ -115,9 +115,9 @@ const buffer = (list: number[], size: number) => new THREE.BufferAttribute(new F
 
 /** Slope of the ground distance to the waterline: points out over the water. */
 const EPS = 0.012;
-const gradient = (f: Shore, x: number, z: number): Ground => ({
-  x: (f(x + EPS, z) - f(x - EPS, z)) / (2 * EPS),
-  z: (f(x, z + EPS) - f(x, z - EPS)) / (2 * EPS),
+const gradient = ({ line }: Shore, x: number, z: number): Ground => ({
+  x: (line(x + EPS, z) - line(x - EPS, z)) / (2 * EPS),
+  z: (line(x, z + EPS) - line(x, z - EPS)) / (2 * EPS),
 });
 
 const funnel = (r: number) => {
@@ -158,7 +158,7 @@ function surfaceGeometry(map: WaterMap, shore: Shore, m: number): THREE.BufferGe
         flowA.push(hex.flow.x, hex.flow.z, n1?.flow.x ?? 0, n1?.flow.z ?? 0);
         flowB.push(n2?.flow.x ?? 0, n2?.flow.z ?? 0);
         const g = slopeAt(x, z);
-        bank.push(shore(x, z), g.x, g.z);
+        bank.push(shore.line(x, z), g.x, g.z);
       }
     });
   }
@@ -174,18 +174,23 @@ function surfaceGeometry(map: WaterMap, shore: Shore, m: number): THREE.BufferGe
   return g;
 }
 
-/** The bank's height `d` from the waterline: out of the water, over a rounded lip, down under the turf. */
-function bankHeight(d: number, x: number, z: number): number {
+/** The bank's height: up out of the water, over a rounded lip, level to the hex's edge, then down under the turf. */
+function bankHeight(shore: Shore, x: number, z: number): number {
+  const d = shore.line(x, z);
   if (d >= 0) return WATER_Y - 0.1 * smooth(0, 0.09, d);
   const lip = 0.02 + groundNoise(x * 9, z * 9, 73) * 0.012;
   const rise = Math.sin((Math.min(1, -d / 0.05) * Math.PI) / 2);
-  return WATER_Y + (lip - WATER_Y) * rise - 0.036 * smooth(0.07, 0.15, -d);
+  return WATER_Y + (lip - WATER_Y) * rise - 0.012 * smooth(0.06, 0.14, -d) - 0.03 * smooth(-0.01, 0.07, -shore.edge(x, z));
 }
+
+/** The soil cliff of the course takes over below this. */
+const CUT_Y = -0.15;
 
 const SOIL = new THREE.Color('#6a4a2e');
 const SOIL_DARK = new THREE.Color('#463020');
 const MOSS = new THREE.Color('#5f7c22');
 const MOSS_DARK = new THREE.Color('#3c5a1c');
+const LAWN = new THREE.Color('#557f2a');
 const STONES = ['#a39c90', '#8b8378', '#b5a58c', '#78756e', '#9c8a72'].map((c) => new THREE.Color(c));
 
 function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferGeometry {
@@ -199,15 +204,17 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
     // Moss keeps to the top of the lip, in patches, and thickens toward the grass.
     const moss = smooth(-0.12, 0.25, n + smooth(0.02, 0.1, -d) * 0.45 - 0.2) * smooth(0.012, 0.035, -d);
     c.lerp(n > 0 ? MOSS : MOSS_DARK, moss * 0.92);
+    // Out in the hexagon's corners it is as good as lawn.
+    c.lerp(LAWN, smooth(0.07, 0.17, -d + n * 0.04) * 0.85);
     colour.push(c.r, c.g, c.b);
   };
   const vertex = (x: number, z: number) => {
-    const d = shore(x, z);
-    const h = (px: number, pz: number) => bankHeight(shore(px, pz), px, pz);
+    const d = shore.line(x, z);
+    const h = (px: number, pz: number) => bankHeight(shore, px, pz);
     const nx = h(x - EPS, z) - h(x + EPS, z);
     const nz = h(x, z - EPS) - h(x, z + EPS);
     const len = Math.hypot(nx, 2 * EPS, nz);
-    position.push(x, bankHeight(d, x, z), z);
+    position.push(x, h(x, z), z);
     normal.push(nx / len, (2 * EPS) / len, nz / len);
     paint(x, z, d);
   };
@@ -218,8 +225,8 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
   for (const key of cells) {
     const [q, r] = key.split(',').map(Number);
     eachSlice({ q, r }, m, (_c, _s, tri) => {
-      const ds = tri.map(([x, z]) => shore(x, z));
-      if (Math.min(...ds) > 0.05 || Math.max(...ds) < -0.16) return;
+      const ds = tri.map(([x, z]) => shore.line(x, z));
+      if (Math.min(...ds) > 0.05 || (!map.hexes.has(key) && Math.max(...ds) < -0.16)) return;
       for (const [x, z] of tri) vertex(x, z);
     });
   }
@@ -231,12 +238,12 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
     const point = (t: number) => {
       const x = e.a.x + (e.b.x - e.a.x) * t;
       const z = e.a.z + (e.b.z - e.a.z) * t;
-      return { x, z, y: bankHeight(shore(x, z), x, z) };
+      return { x, z, y: bankHeight(shore, x, z) };
     };
     for (let i = 0; i < cuts; i++) {
       const p = point(i / cuts);
       const n = point((i + 1) / cuts);
-      for (const [o, y] of [[p, p.y], [n, n.y], [p, -0.2], [n, n.y], [n, -0.2], [p, -0.2]] as const) {
+      for (const [o, y] of [[p, p.y], [n, n.y], [p, CUT_Y], [n, n.y], [n, CUT_Y], [p, CUT_Y]] as const) {
         position.push(o.x, y, o.z);
         normal.push(v.x, 0, v.z);
         c.copy(SOIL_DARK);
@@ -263,7 +270,7 @@ function bankGeometry(map: WaterMap, shore: Shore, high: boolean): THREE.BufferG
     const nor = g.getAttribute('normal');
     const tint: number[] = [];
     const stretch = { x: 1.25 - s.tint * 0.3, y: 0.62 + s.moss * 0.2, z: 0.85 + s.tint * 0.2 };
-    const y = bankHeight(shore(s.x, s.z), s.x, s.z) + s.size * 0.18;
+    const y = bankHeight(shore, s.x, s.z) + s.size * 0.18;
     spin.setFromAxisAngle(up, s.yaw);
     for (let n = 0; n < pos.count; n++) {
       p.fromBufferAttribute(pos, n);
@@ -341,6 +348,7 @@ const SURFACE_PARS = /* glsl */ `
   }`;
 
 const SURFACE_COLOUR = /* glsl */ `
+  if (vBank.x < -0.03) discard; // under the bank
   vec2 wAt = vPlace.xz;
   vec3 wEye = normalize(vPlace - cameraPosition);
   float wShore = vBank.x;
@@ -353,7 +361,7 @@ const SURFACE_COLOUR = /* glsl */ `
   current(wAt, vFlowA.xy, wMix.x, wSlope, wStreak);
   current(wAt, vFlowA.zw, wMix.y, wSlope, wStreak);
   current(wAt, vFlowB, wMix.z, wSlope, wStreak);
-  wSlope *= 0.30 * smoothstep(-0.02, 0.10, wShore);
+  wSlope *= 0.46 * smoothstep(-0.02, 0.12, wShore);
   vec2 wGrain = texture2D(uRipple, wAt * 1.6 + vec2(uTime * 0.021, -uTime * 0.017)).zw;
 
   // ---- foam: along the bank, streaks on a current, a chevron per hex
@@ -361,18 +369,23 @@ const SURFACE_COLOUR = /* glsl */ `
   float wFoam = smoothstep(0.034, 0.0, wShore - (wGrain.x - 0.5) * 0.045) * 0.85;
   wFoam = max(wFoam, 0.42 * smoothstep(0.012, 0.0, abs(wShore - 0.055 - 0.018 * wLap - (wGrain.x - 0.5) * 0.05)) * smoothstep(0.42, 0.6, wGrain.x));
   float wMid = smoothstep(0.02, 0.13, wShore);
-  wFoam = max(wFoam, smoothstep(0.565, 0.72, wStreak) * 0.62 * wMid);
+  wFoam = max(wFoam, smoothstep(0.55, 0.72, wStreak) * 0.46 * wMid);
   float wOwn = length(vFlowA.xy);
   if (wOwn > 0.9) {
     vec2 along = vFlowA.xy / wOwn;
     float a = fract(dot(vLocal.xy, along) - uTime * ${SPEED.toFixed(2)} + 0.5) - 0.5;
     float c = abs(dot(vLocal.xy, vec2(-along.y, along.x)));
-    float line = a + c * 0.62 - 0.06 + (wGrain.x - 0.5) * 0.05;
-    float mark = smoothstep(0.052, 0.022, abs(line)) * smoothstep(0.215, 0.165, c);
+    // A bow wave of foam, and a fainter one after it.
+    float line = a + c * 0.72 + c * c * 0.5 - 0.10 + (wGrain.x - 0.5) * 0.045;
+    float ends = smoothstep(0.235, 0.12, c + (wGrain.x - 0.5) * 0.1);
+    float mark = smoothstep(0.058, 0.018, abs(line)) * ends;
+    mark = max(mark, 0.55 * smoothstep(0.032, 0.004, abs(line + 0.115)) * ends);
     // It rides from hex to hex; where the current bends it melts and forms again.
     mark *= 1.0 - smoothstep(0.12, 0.5, length(wFlow - vFlowA.xy));
-    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.72 + 0.5 * wGrain.x);
-    wFoam = max(wFoam, mark * 0.95 * smoothstep(0.0, 0.08, wShore));
+    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.7 + 0.7 * wGrain.x);
+    // Clear water round it, so it stands out from the streaks.
+    wFoam *= 1.0 - 0.65 * smoothstep(0.24, 0.05, abs(line)) * ends;
+    wFoam = max(wFoam, mark * smoothstep(0.0, 0.08, wShore));
   }
 
   // ---- whirlpool
@@ -382,17 +395,17 @@ const SURFACE_COLOUR = /* glsl */ `
     float r = max(length(l), 0.004);
     float in01 = smoothstep(${(WHIRL_RADIUS + 0.04).toFixed(2)}, 0.26, r);
     float spin = sign(vLocal.z);
-    float wind = spin * (2.1 * log(r + 0.05) - uTime * 1.5);
+    float wind = spin * (1.9 * log(r + 0.05) - uTime * 1.5);
     vec2 q = turned(l, wind);
     vec4 n = texture2D(uRipple, q * 1.9 + 0.31);
     vec2 dirn = q / r;
     float arms = 4.0 * dirn.x * dirn.x * dirn.x - 3.0 * dirn.x;
-    float foam = smoothstep(0.45, 1.05, arms + (n.z - 0.5) * 1.5) * smoothstep(0.05, 0.14, r) * smoothstep(${WHIRL_RADIUS.toFixed(2)}, 0.3, r);
+    float foam = smoothstep(-0.1, 0.95, arms + (n.z - 0.5) * 2.6) * smoothstep(0.04, 0.15, r) * smoothstep(${(WHIRL_RADIUS + 0.02).toFixed(2)}, 0.36, r);
     vec2 s = turned((n.xy * 2.0 - 1.0) * 0.34, -wind);
     float u = max(0.0, 1.0 - r / ${WHIRL_RADIUS.toFixed(2)});
     wSlope = mix(wSlope, s, in01) + l / r * (2.0 * ${FUNNEL_DEPTH.toFixed(2)} / ${WHIRL_RADIUS.toFixed(2)}) * u;
     wDrain = smoothstep(0.30, 0.03, r);
-    wFoam = max(wFoam * (1.0 - in01), foam * 0.8);
+    wFoam = max(wFoam * (1.0 - in01), foam * 0.75);
   }
 
   // ---- splashes, and racers standing in it
@@ -439,17 +452,19 @@ const SURFACE_COLOUR = /* glsl */ `
     float wNet = texture2D(uRipple, wBed * 0.95 + wSlope * 0.18 + vec2(uTime * 0.03, uTime * 0.022)).w
                * texture2D(uRipple, wBed * 0.83 - wSlope * 0.18 - vec2(uTime * 0.026, -uTime * 0.019) + 0.4).w;
     wColour *= 0.85 + 3.2 * wNet * smoothstep(0.02, 0.1, wDepth);
+    // Stones show less the deeper they lie.
+    wColour = mix(wColour, vec3(0.2, 0.2, 0.14), 0.65 * smoothstep(0.1, 0.3, wDepth));
   #endif
   // Amber in the shallows, green-blue where it deepens.
   float wPath = wDepth * (1.0 + 0.6 * length(wSlide));
   vec3 wClear = exp(-wPath * vec3(8.6, 3.1, 3.4));
-  vec3 wDeep = mix(vec3(0.030, 0.150, 0.165), vec3(0.012, 0.062, 0.082), smoothstep(0.16, 0.34, wPath));
+  vec3 wDeep = mix(vec3(0.034, 0.150, 0.138), vec3(0.012, 0.066, 0.068), smoothstep(0.16, 0.34, wPath));
   wColour = wColour * wClear + wDeep * (1.0 - wClear);
   wColour *= 1.0 - 0.88 * wDrain;
 
   // ---- what it mirrors: the sky, or the bank just beyond
   float wFacing = clamp(-dot(wEye, wUp), 0.0, 1.0);
-  float wFresnel = 0.06 + 0.94 * pow(1.0 - wFacing + 1e-4, 4.0);
+  float wFresnel = 0.09 + 0.91 * pow(1.0 - wFacing + 1e-4, 4.0);
   vec3 wSee = reflect(wEye, wUp);
   float wHigh = clamp(wSee.y, 0.0, 1.0);
   vec3 wSky = mix(uSkyLow, uSkyTop, pow(wHigh + 1e-4, 0.55)) * 1.5;
@@ -463,9 +478,20 @@ const SURFACE_COLOUR = /* glsl */ `
 
   wFoam = clamp(wFoam, 0.0, 1.0);
   wFresnel *= (1.0 - wFoam) * (1.0 - 0.8 * wDrain);
-  wColour = mix(wColour * (1.0 - wFresnel), vec3(0.62, 0.64, 0.60), wFoam * 0.92);
-  wColour = mix(wColour, vec3(0.34, 0.46, 0.46), wEdge * 0.22);
+  wColour = mix(wColour * (1.0 - wFresnel), vec3(0.55, 0.57, 0.53), wFoam * 0.92);
+  wColour = mix(wColour, vec3(0.34, 0.46, 0.46), wEdge * 0.16);
+  // Foam is a froth, not a mirror: it takes the light as if it lay flat.
+  vec3 wLit = normalize(mix(wUp, vec3(0.0, 1.0, 0.0), 0.35 + 0.5 * wFoam));
   diffuseColor.rgb = wColour;`;
+
+/** Sharp sparks of the low sun on the steepest ripples. `directLight` is the sun, already shaded. */
+const SURFACE_GLINT = /* glsl */ `
+  #if NUM_DIR_LIGHTS > 0
+    vec3 gUp = normalize((viewMatrix * vec4(normalize(vec3(-wSlope.x * 1.7, 1.0, -wSlope.y * 1.7)), 0.0)).xyz);
+    vec3 gHalf = normalize(directLight.direction + geometryViewDir + vec3(0.0, 1e-4, 0.0));
+    float gSpark = pow(clamp(dot(gUp, gHalf), 0.0, 1.0) + 1e-5, 420.0);
+    reflectedLight.directSpecular += directLight.color * min(gSpark, 1.0) * 0.55 * (1.0 - wFoam) * (1.0 - wDrain) * smoothstep(0.0, 0.06, wShore);
+  #endif`;
 
 function surfaceMaterial(uniforms: Uniforms, high: boolean): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0 });
@@ -486,7 +512,8 @@ function surfaceMaterial(uniforms: Uniforms, high: boolean): THREE.MeshStandardM
       ['#include <common>', SURFACE_PARS],
       ['#include <map_fragment>', SURFACE_COLOUR],
       ['#include <roughnessmap_fragment>', 'roughnessFactor = mix(roughnessFactor, 0.85, wFoam);'],
-      ['#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wUp, 0.0)).xyz);'],
+      ['#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(wLit, 0.0)).xyz);'],
+      ['#include <lights_fragment_begin>', SURFACE_GLINT],
       ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += wSky * wFresnel;'],
     ],
   );
@@ -505,8 +532,9 @@ function bankMaterial(uniforms: Uniforms): THREE.MeshStandardMaterial {
       ['#include <common>', 'uniform sampler2D uRipple, uPebble;\nvarying vec3 vPlace;\nvarying float vStone;'],
       [
         '#include <color_fragment>',
-        `vec4 bGrit = texture2D(uPebble, vPlace.xz * 1.9 + vPlace.y);
-        float bNoise = texture2D(uRipple, vPlace.xz * 2.3).z;
+        `vec2 bAt = vPlace.xz + vec2(0.6, 1.5) * vPlace.y;
+        vec4 bGrit = texture2D(uPebble, bAt * 1.9);
+        float bNoise = texture2D(uRipple, bAt * 2.3).z;
         diffuseColor.rgb *= mix(0.55 + 0.75 * bGrit.a + 0.3 * bNoise, 0.8 + 0.4 * bNoise, vStone);
         diffuseColor.rgb = mix(diffuseColor.rgb, bGrit.rgb * 0.55, (1.0 - vStone) * 0.3);
         // The water darkens and shines whatever it has reached.
@@ -740,7 +768,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       const v = flowAt(map, d.x, d.z);
       d.x += v.x * SPEED * dt;
       d.z += v.z * SPEED * dt;
-      const near = 0.1 - shore(d.x, d.z);
+      const near = 0.1 - shore.line(d.x, d.z);
       if (near > 0) {
         // The bank turns it back into the stream.
         const g = gradient(shore, d.x, d.z);
@@ -824,7 +852,7 @@ export function buildWater(board: HexBoardDef, { high }: WaterOptions): Water | 
       let n = 0;
       for (const p of at) {
         if (n >= WADERS) break;
-        if (map.hexes.has(hexKeyAt(p.x, p.z)) && shore(p.x, p.z) > 0) waders[n++].set(p.x, p.z, 1);
+        if (map.hexes.has(hexKeyAt(p.x, p.z)) && shore.line(p.x, p.z) > 0) waders[n++].set(p.x, p.z, 1);
       }
       for (; n < WADERS; n++) waders[n].z = 0;
     },
