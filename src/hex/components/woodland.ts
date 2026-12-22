@@ -1,10 +1,11 @@
-// The woodland itself: hedges for walls, banners for flags, mushroom rings
-// for portals, a mender's basket on each wrench hex, and the glade the course
-// stands in. Placement is ./woodlandLayout (pure); this file is the three.js.
+// The garden itself: hedges for walls, banners for flags, toadstool rings for
+// portals, a mender's basket on each wrench hex, and everything that grows
+// round the course. Placement is ./woodlandLayout (pure), the plants are
+// ./foliage and the walls, path and glasshouse ./surroundings.
 //
-// Everything repeated is one InstancedMesh, so a whole wood costs a couple of
-// dozen draw calls. The wind is a vertex shader nudge: no geometry is touched
-// per frame, and under reduced motion `tick` is simply never called.
+// Everything repeated is one InstancedMesh, so a whole garden costs a few dozen
+// draw calls. The wind is a vertex shader nudge: no geometry is touched per
+// frame, and under reduced motion `tick` is simply never called.
 
 import * as THREE from 'three';
 import { hexKey, parseKey } from '../engine';
@@ -13,7 +14,7 @@ import { boardBounds, edgeMidpoint, facingVector, facingYaw, hexToWorld, type Gr
 import {
   BANNER,
   DITCH_Y,
-  GLADE_REACH,
+  HEDGE_VARIANTS,
   bannerHides,
   gladeFor,
   groundHeight,
@@ -25,126 +26,170 @@ import {
   type Spot,
 } from './woodlandLayout';
 import {
-  basketGeometry,
+  CELL,
+  appleTreeGeometry,
   brambleGeometry,
-  bushGeometry,
-  firGeometry,
-  flowerGeometry,
-  LEAF,
-  lump,
-  merged,
-  mushroomGeometry,
-  oakGeometry,
-  part,
-  petalGeometry,
-  PETAL_HUES,
-  ramGeometry,
+  broadGeometry,
+  daisyGeometry,
+  fernGeometry,
+  foxgloveGeometry,
+  Plant,
+  hedgeGeometry,
+  hedgeHeartGeometry,
+  lavenderGeometry,
+  leafAtlas,
+  leafMaterial,
+  poppyGeometry,
   reedGeometry,
-  stileGeometry,
-  tallTreeGeometry,
+  roseGeometry,
+  shrubGeometry,
   tuftGeometry,
+  wingGeometry,
+  type Wind,
+} from './foliage';
+import { buildGround, buildSurroundings, craftMaterial, grainTexture } from './surroundings';
+import {
+  basketGeometry,
+  poleGeometry,
+  ramGeometry,
+  stileGeometry,
+  toadstoolGeometry,
   type Geo,
 } from './woodlandGeometry';
 
 export interface WoodlandOptions {
   /** The grass texture, if it loaded. */
   grass: THREE.Texture | null;
-  /** 'high' = TV and desktop; 'standard' = phones: a thinner wood, no tree shadows. */
+  /** 'high' = TV and desktop; 'standard' = phones: a thinner garden, fewer shadows. */
   high: boolean;
   portalColor: (color: string) => string;
 }
 
 export interface Woodland {
   group: THREE.Group;
-  /** Wind, swirling portals, fireflies, butterflies. */
+  /** Wind, swirling portals, fireflies, butterflies, drifting seeds. */
   tick(dt: number): void;
-  /** A shower of petals, and the banner there leaps; `big` is the winner's. */
+  /** The banner there leaps; `big` (the winner's) sets off every banner. */
   celebrate(pos: Hex, big: boolean): void;
   /** Drive the pusher's log at `pos`, if there is one. */
   ram(pos: Hex): void;
   /** Run the logs; true while one is still moving. */
   step(dt: number): boolean;
-  /** Turn the banners to a camera sitting at this yaw (radians). Cheap; every frame. */
+  /** Turn the banners to a camera at this yaw (radians), and lift away any wall it is behind. Cheap; every frame. */
   face(yaw: number): void;
   /** Thin out any banner hanging between the eye and a racer; true while one is changing. */
   unveil(dt: number, eye: THREE.Vector3, racers: readonly Ground[]): boolean;
   dispose(): void;
 }
 
-// --------------------------------------------------------------- materials
-interface Wind {
-  time: { value: number };
-}
-
-/** Add a line of vertex motion that can read `uWind`, the wind's clock in seconds. */
-function moving<M extends THREE.Material>(mat: M, wind: Wind, key: string, glsl: string): M {
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWind = wind.time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${glsl}`);
-  };
-  // three shares compiled programs by this key, so each motion needs its own.
-  mat.customProgramCacheKey = () => key;
-  return mat;
-}
-
-/** Lean whatever is high up in the instance; the root never moves. */
-const windy = (mat: THREE.MeshStandardMaterial, wind: Wind, strength: number) =>
-  moving(
-    mat,
-    wind,
-    `wind-${strength}`,
-    `#ifdef USE_INSTANCING
-      float ph = instanceMatrix[3].x * 0.9 + instanceMatrix[3].z * 0.6;
-      float lean = max(0.0, transformed.y) * ${strength.toFixed(3)};
-      transformed.x += (sin(uWind * 1.3 + ph) + 0.4 * sin(uWind * 3.1 + ph * 2.0)) * lean;
-      transformed.z += sin(uWind * 1.1 + ph * 1.7) * lean * 0.6;
-    #endif`,
-  );
-
-/** A swallow-tailed race banner with its number. The last flag is the finish: chequered. */
+/** A race banner on linen: hemmed, stitched, a little faded. The last flag is the finish: chequered. */
 function bannerTexture(n: number, last: boolean): THREE.CanvasTexture {
-  const w = 256;
-  const h = 168;
+  const w = 512;
+  const h = 336;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(w, 0);
-    ctx.lineTo(w - 44, h / 2);
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
+    const outline = (inset: number) => {
+      ctx.beginPath();
+      ctx.moveTo(inset, inset);
+      ctx.lineTo(w - inset * 2.2, inset);
+      ctx.lineTo(w - 88 - inset * 1.2, h / 2);
+      ctx.lineTo(w - inset * 2.2, h - inset);
+      ctx.lineTo(inset, h - inset);
+      ctx.closePath();
+    };
+    outline(0);
     ctx.clip();
-    ctx.fillStyle = last ? '#c22f3a' : '#f5b921';
+    ctx.fillStyle = last ? '#b3262f' : '#eeab1c';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = last ? '#ffffff' : '#fff3cd';
-    const s = 14;
-    for (let x = 0; x * s < w; x++) {
-      if (last) {
-        for (const row of [0, 1]) if ((x + row) % 2 === 0) {
+    if (last) {
+      // Sewn-on checks, top and bottom.
+      const s = 28;
+      for (let x = 0; x * s < w; x++) {
+        for (const row of [0, 1]) {
+          ctx.fillStyle = (x + row) % 2 ? '#fdf6e6' : '#231a1c';
           ctx.fillRect(x * s, row * s, s, s);
           ctx.fillRect(x * s, h - (row + 1) * s, s, s);
         }
-      } else if (x === 0) {
-        ctx.fillRect(0, 0, w, 10);
-        ctx.fillRect(0, h - 10, w, 10);
       }
+    } else {
+      ctx.fillStyle = '#fdf0c8';
+      ctx.fillRect(0, 0, w, 26);
+      ctx.fillRect(0, h - 26, w, 26);
     }
-    ctx.fillStyle = last ? '#ffffff' : '#3a2206';
-    ctx.font = `900 ${last ? 120 : 150}px Georgia, 'Times New Roman', serif`;
+    // The weave: threads over and under.
+    for (let x = 0; x < w; x += 4) {
+      ctx.fillStyle = x % 8 ? 'rgba(255,255,255,0.07)' : 'rgba(60,20,0,0.09)';
+      ctx.fillRect(x, 0, 2, h);
+    }
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillStyle = y % 8 ? 'rgba(255,255,255,0.06)' : 'rgba(60,20,0,0.09)';
+      ctx.fillRect(0, y, w, 2);
+    }
+    // The hem: a darker fold with running stitch along it.
+    outline(5);
+    ctx.lineWidth = 11;
+    ctx.strokeStyle = 'rgba(70,25,5,0.28)';
+    ctx.stroke();
+    outline(17);
+    ctx.setLineDash([13, 9]);
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = last ? '#ffe9c4' : '#8a4a08';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // The number, cut from felt and stitched on.
+    ctx.font = `900 ${last ? 224 : 262}px Georgia, 'Times New Roman', serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(n), w * 0.42, h * 0.54);
+    ctx.lineJoin = 'round';
+    const at = [w * 0.41, h * 0.545] as const;
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = last ? 'rgba(60,5,10,0.85)' : '#fdf0c8';
+    ctx.strokeText(String(n), ...at);
+    ctx.fillStyle = last ? '#fffaf0' : '#2e1804';
+    ctx.fillText(String(n), ...at);
+    // Brass eyelets where the ties go through.
+    for (const y of [30, h - 30]) {
+      ctx.fillStyle = '#caa04a';
+      ctx.beginPath();
+      ctx.arc(24, y, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3a2410';
+      ctx.beginPath();
+      ctx.arc(24, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
+}
+
+/** Cloth on the wind: the ripple grows toward the free end, and the light follows it. */
+function rippling(mat: THREE.MeshStandardMaterial, wind: Wind): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWind = wind.time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        float loose = max(position.x, 0.0);
+        float a1 = position.x * 9.0 - uWind * 4.0 + position.y * 1.6;
+        float a2 = position.x * 5.0 - uWind * 2.3 - position.y * 3.0;
+        objectNormal = normalize(vec3(-loose * (0.63 * cos(a1) + 0.25 * cos(a2)), 0.12 * loose * cos(a2), 1.0));`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.z += loose * (0.07 * sin(a1) + 0.05 * sin(a2));
+        transformed.y += loose * (0.035 * sin(a2 + 1.0) - 0.04);`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'banner-cloth';
 }
 
 /** The portal's slow spiral, white so the portal's own colour tints it. */
@@ -188,7 +233,8 @@ function dotTexture(): THREE.CanvasTexture {
   if (ctx) {
     const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
     g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.3, 'rgba(255,255,255,0.7)');
+    g.addColorStop(0.16, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.4, 'rgba(255,255,255,0.18)');
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 32, 32);
@@ -196,19 +242,14 @@ function dotTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
-// Leaf hues, picked by an instance's 0-1 tint.
-// Darker and bluer than the grass: a wall has to read as a wall at a glance.
-const HEDGE_GREENS = ['#2f6130', '#38703a', '#28552b', '#447a38'];
-const TREE_GREENS = ['#6d9a3f', '#86ad48', '#5c8a45', '#a3b24a', '#c9a23f', '#7ba355'];
-const FIR_GREENS = ['#3f7050', '#4c7d55', '#37644a'];
-const BUSH_GREENS = ['#6b9440', '#7fa34a', '#557f3c'];
-const PETALS = ['#ffffff', '#ffd1e3', '#fff0a8', '#d9c6ff'];
+// Tints over a plant's own colours, picked by an instance's 0-1 dial.
+const FRESH = ['#ffffff', '#f2ffd8', '#dff0d2', '#fff2c8'];
+const GRASSES = ['#ffffff', '#d9f0c4', '#fff0b4', '#c4dcb4'];
+const TREES = ['#ffffff', '#e6ffd0', '#ffe9a8', '#d4e8c8'];
+const ROSES = ['#fff6ea', '#ffc2d2', '#ff9cb8', '#ffe8c8'];
 const pick = (list: string[], t: number) => list[Math.min(list.length - 1, Math.floor(t * list.length))];
 
 const RAM_SECONDS = 0.6;
-const PETALS_FLAG = 26;
-const PETALS_WIN = 90;
-const PETAL_SECONDS = 2.4;
 const BANNER_LEAP = 0.9;
 const { w: BANNER_W, h: BANNER_H, pole: POLE_H } = BANNER;
 /** How far a banner thins out while a racer is behind it, and how fast. */
@@ -231,41 +272,57 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const size = new THREE.Vector3();
   const color = new THREE.Color();
 
-  const matte = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
-  const leafMat = keep(windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), wind, 0.022));
-  const grassMat = keep(windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), wind, 0.16));
+  const atlas = keep(leafAtlas(opts.high ? 256 : 128));
+  const leaf = keep(leafMaterial({ wind, atlas }));
+  const grain = keep(grainTexture(opts.high ? 256 : 128));
+  const craft = keep(craftMaterial(grain, 0, 0.4));
+  const mossy = keep(craftMaterial(grain, 0.85, 0.7));
 
   interface Drop {
+    name: string;
     shadow?: boolean;
-    receive?: boolean;
     hues?: string[];
-    squash?: number;
   }
-  const scatter = (geom: Geo, mat: THREE.Material, spots: Spot[], o: Drop = {}) => {
+  const scatter = (geom: Geo, mat: THREE.Material, spots: Spot[], o: Drop) => {
     keep(geom);
     if (!spots.length) return;
     const mesh = keep(new THREE.InstancedMesh(geom, mat, spots.length));
     spots.forEach((s, i) => {
       quat.setFromAxisAngle(up, s.yaw);
-      mesh.setMatrixAt(i, m.compose(at.set(s.x, s.y, s.z), quat, size.set(s.scale, s.scale * (o.squash ?? 1), s.scale)));
+      mesh.setMatrixAt(i, m.compose(at.set(s.x, s.y, s.z), quat, size.setScalar(s.scale)));
       if (o.hues) mesh.setColorAt(i, color.set(pick(o.hues, s.tint)));
     });
+    mesh.name = o.name;
     mesh.castShadow = o.shadow === true;
-    mesh.receiveShadow = o.receive === true;
+    mesh.receiveShadow = true;
     group.add(mesh);
   };
-
-  /** Facets on each clump of leaves. */
-  const detail = opts.high ? 1 : 0;
+  /** Many kinds of plant set out as one still mesh, one draw call: for what is far off, or on a phone. */
+  const bed = (name: string, plants: [Geo, Spot[], string[]?][], into = group) => {
+    const all = new Plant();
+    for (const [geom, spots, hues] of plants) {
+      for (const s of spots) {
+        quat.setFromAxisAngle(up, s.yaw);
+        all.graft(geom, m.compose(at.set(s.x, s.y, s.z), quat, size.setScalar(s.scale)), hues && color.set(pick(hues, s.tint)));
+      }
+      geom.dispose();
+    }
+    const mesh = new THREE.Mesh(keep(all.build()), leaf);
+    mesh.name = name;
+    mesh.receiveShadow = true;
+    into.add(mesh);
+  };
+  const hi = opts.high;
 
   // ------------------------------------------------------------------ hedges
   const hedges = board.walls.filter((w) => !w.oneWay).map(hedgeFor);
-  scatter(part(lump(1, detail, 0.32, 60), LEAF, 0.5), leafMat, hedges.flatMap((h) => h.leaves), {
-    shadow: true,
-    receive: true,
-    hues: HEDGE_GREENS,
-  });
-  scatter(flowerGeometry(false), matte, hedges.flatMap((h) => h.flowers), { hues: PETALS });
+  if (hedges.length) {
+    // Phones make do with one set of leaves for them all.
+    const sets = hi ? HEDGE_VARIANTS : 1;
+    for (let v = 0; v < sets; v++) scatter(hedgeGeometry(v, hi ? 1 : 0), leaf, hedges.filter((h) => h.variant % sets === v).map((h) => h.spot), { name: 'hedges' });
+    scatter(hedgeHeartGeometry(), leaf, hedges.map((h) => h.spot), { name: 'hedge hearts', shadow: true });
+    scatter(roseGeometry(hi), leaf, hedges.flatMap((h) => h.flowers), { name: 'hedge roses', hues: ROSES });
+  }
 
   const stiles = board.walls.filter((w) => w.oneWay);
   if (stiles.length) {
@@ -274,7 +331,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       const v = facingVector(w.side);
       return { x: mid.x, y: 0, z: mid.z, scale: 1, yaw: Math.atan2(-v.x, -v.z), tint: 0 };
     });
-    scatter(stileGeometry(), matte, spots, { shadow: true });
+    scatter(stileGeometry(), craft, spots, { name: 'stiles', shadow: true });
     // A chalk arrow over the stile, pointing the way that is open.
     const arrow = new THREE.Shape();
     arrow.moveTo(0, 0.15);
@@ -299,9 +356,12 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
 
   // --------------------------------------------------- grass, flowers, reeds
   const meadow = meadowSpots(board);
-  scatter(tuftGeometry(), grassMat, meadow.tufts, { hues: BUSH_GREENS });
-  scatter(flowerGeometry(true), grassMat, meadow.flowers, { hues: PETALS });
-  scatter(reedGeometry(), grassMat, reedSpots(board));
+  // The TV's turf (./turf) has real blades of its own; a phone's has only these.
+  bed('meadow', [
+    [tuftGeometry(5, 0.17, 3), hi ? [] : meadow.tufts, GRASSES],
+    [daisyGeometry(0.15, 0.11, hi ? 3 : 0), meadow.flowers],
+    [reedGeometry(hi), reedSpots(board)],
+  ]);
 
   // ------------------------------------------------------------------- flags
   const flags: { pos: Hex; n: number }[] = [];
@@ -318,41 +378,37 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
 
   const banners: { flag: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshStandardMaterial; key: string; t: number }[] = [];
   if (flags.length) {
-    const poleGeom = keep(
-      merged([
-        part(new THREE.CylinderGeometry(0.022, 0.03, POLE_H, 7).translate(0, POLE_H / 2, 0), '#e9dcc0'),
-        part(new THREE.IcosahedronGeometry(0.05, 1).translate(0, POLE_H + 0.03, 0), '#f5c542', 0.2),
-      ]),
-    );
+    const poles: Spot[] = [];
     // Cloth hangs from the pole (x = 0) and ripples more the further out it is.
-    const clothGeom = keep(new THREE.PlaneGeometry(BANNER_W, BANNER_H, 10, 1).translate(BANNER_W / 2 + 0.02, 0, 0));
+    const clothGeom = keep(new THREE.PlaneGeometry(BANNER_W, BANNER_H, 16, 4).translate(BANNER_W / 2 + 0.02, 0, 0));
     for (const f of flags) {
       const c = hexToWorld(f.pos);
       const flag = new THREE.Group();
       // The back corner, so a racer standing on the flag hides neither.
       flag.position.set(c.x - 0.27, 0, c.z - 0.33);
-      const pole = new THREE.Mesh(poleGeom, matte);
-      pole.castShadow = true;
+      poles.push({ x: flag.position.x, y: 0, z: flag.position.z, scale: 1, yaw: f.n * 1.3, tint: 0 });
       const clothMat = keep(
         new THREE.MeshStandardMaterial({
           map: keep(bannerTexture(f.n, f.n === lastFlag)),
           alphaTest: 0.5,
           transparent: true,
           side: THREE.DoubleSide,
-          roughness: 0.8,
+          roughness: 0.9,
+          // Backlit linen: enough glow to read the number against the sun.
           emissive: '#ffffff',
-          emissiveIntensity: 0.12,
+          emissiveIntensity: 0.22,
         }),
       );
       clothMat.emissiveMap = clothMat.map;
-      moving(clothMat, wind, 'banner-wave', 'transformed.z += sin(uWind * 4.0 - position.x * 9.0) * position.x * 0.09;');
+      rippling(clothMat, wind);
       const cloth = new THREE.Mesh(clothGeom, clothMat);
       cloth.position.y = POLE_H - BANNER_H / 2 - 0.03;
       cloth.castShadow = true;
-      flag.add(pole, cloth);
+      flag.add(cloth);
       group.add(flag);
       banners.push({ flag, cloth, mat: clothMat, key: hexKey(f.pos), t: -1 });
     }
+    scatter(poleGeometry(POLE_H, hi ? [POLE_H - 0.07, POLE_H - BANNER_H + 0.02] : []), craft, poles, { name: 'poles', shadow: true });
     // A ring of flowers marks the flag's own hex from any angle.
     const ring: Spot[] = [];
     for (const f of flags) {
@@ -362,7 +418,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
         ring.push({ x: c.x + Math.cos(a) * 0.42, y: 0, z: c.z + Math.sin(a) * 0.42, scale: 0.85 + (i % 3) * 0.12, yaw: a, tint: (i % 2) * 0.6 });
       }
     }
-    scatter(flowerGeometry(true), grassMat, ring, { hues: ['#ffd23f', '#ffffff'] });
+    scatter(daisyGeometry(0.12, 0.105, 0), leaf, ring, { name: 'flag ring', hues: ['#ffd23f', '#ffffff'] });
   }
 
   // ------------------------------------------------------------------ pushers
@@ -379,7 +435,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     for (const p of board.pushers) {
       const c = hexToWorld(p.pos);
       const dir = facingVector(p.facing);
-      const log = new THREE.Mesh(geom, matte);
+      const log = new THREE.Mesh(geom, craft);
       log.position.set(c.x - dir.x * 0.4, 0, c.z - dir.z * 0.4);
       log.rotation.y = facingYaw(p.facing);
       log.castShadow = true;
@@ -390,13 +446,13 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
 
   // ----------------------------------------------------------- mender's baskets
   scatter(
-    basketGeometry(),
-    matte,
+    basketGeometry(hi ? 5 : 2),
+    craft,
     wrenches.map((h) => {
       const c = hexToWorld(h);
       return { x: c.x + 0.24, y: 0, z: c.z - 0.28, scale: 1.55, yaw: 0.5, tint: 0 };
     }),
-    { shadow: true },
+    { name: 'baskets', shadow: true },
   );
 
   // ---------------------------------------------------------- portals: fairy rings
@@ -423,67 +479,62 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
           ring.push({ x: c.x + Math.cos(a) * 0.4, y: 0, z: c.z + Math.sin(a) * 0.4, scale: 0.9 + hash01(pos.q, pos.r, i, 70) * 0.6, yaw: a * 3, tint: 0 });
         }
       }
-      const glowCap = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: hue, emissiveIntensity: 0.35 }));
-      scatter(mushroomGeometry(hue), glowCap, ring, { shadow: true });
+      const glowCap = keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: hue, emissiveIntensity: 0.3 }));
+      scatter(toadstoolGeometry(hue, hi ? 11 : 5), glowCap, ring, { name: 'toadstools', shadow: true });
     }
   }
 
-  // --------------------------------------------------------------- the glade
+  // -------------------------------------------------------------- the garden
   const centres = Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)));
-  const glade = gladeFor(centres, bounds, opts.high ? 1 : 0.55);
-
-  const reach = GLADE_REACH + 7;
-  const gw = bounds.width + reach * 2;
-  const gd = bounds.depth + reach * 2;
-  const cells = opts.high ? 84 : 52;
-  const ground = keep(new THREE.PlaneGeometry(gw, gd, cells, cells).rotateX(-Math.PI / 2));
-  ground.translate(bounds.centre.x, 0, bounds.centre.z);
-  {
-    const pos = ground.getAttribute('position');
-    const uv = ground.getAttribute('uv');
-    const c = new Float32Array(pos.count * 4);
-    const soil = new THREE.Color('#3c3020');
-    const grass = new THREE.Color('#5f8a42');
-    const wood = new THREE.Color('#3f6236');
-    const haze = new THREE.Color('#9dbb84');
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const d = rimDistance(centres, x, z);
-      pos.setY(i, groundHeight(d, x, z));
-      uv.setXY(i, x * 0.5, z * 0.5);
-      const s = THREE.MathUtils.smoothstep;
-      color.copy(soil).lerp(grass, s(d, 0.5, 1.7)).lerp(wood, s(d, 3, 7)).lerp(haze, s(d, 9, reach - 1));
-      const mottled = 0.92 + 0.14 * hash01(Math.round(x * 2), Math.round(z * 2), 80);
-      c.set([color.r * mottled, color.g * mottled, color.b * mottled, 1 - s(d, reach - 5, reach - 1)], i * 4);
-    }
-    ground.setAttribute('color', new THREE.BufferAttribute(c, 4));
-    ground.computeVertexNormals();
+  group.add(buildGround(bounds, centres, opts.high, opts.grass, keep));
+  const glade = gladeFor(centres, bounds, hi ? 1 : 0.36);
+  const { group: dressing, sides } = buildSurroundings({ bounds, centres, high: hi, stones: glade.stones, craft, mossy, keep });
+  group.add(dressing);
+  // The big soft leaves that frame the picture, one clump in each near corner.
+  for (const [x, z, scale, yaw] of [[bounds.minX - 1.05, bounds.maxZ + 0.35, 1.1, 0.4], [bounds.maxX + 1.0, bounds.maxZ + 0.3, 1.0, 2.1]] as const) {
+    glade.broads.push({ x, y: groundHeight(rimDistance(centres, x, z), x, z) - 0.04, z, scale, yaw, tint: 0.2 });
   }
-  // Transparent only so the far edge can dissolve into the stage behind it.
-  // The tiles use this texture once each; the ground needs its own repeating copy.
-  let groundMap: THREE.Texture | null = null;
-  if (opts.grass) {
-    groundMap = keep(opts.grass.clone());
-    groundMap.wrapS = groundMap.wrapT = THREE.RepeatWrapping;
+  const pale = (s: Spot) => hi && s.tint >= 0.72;
+  const byBed = (s: Spot) => rimDistance(centres, s.x, s.z) < 2;
+  const lawn = tuftGeometry(hi ? 4 : 3, 0.26, 5);
+  const bramble = brambleGeometry(hi ? 36 : 18, hi ? 3 : 2);
+  const broad = broadGeometry(hi ? 7 : 5, hi ? 3 : 2);
+  const border: [Geo, Spot[], string[]?][] = [
+    [daisyGeometry(0.3, 0.2, hi ? 2 : 0), glade.daisies],
+    [fernGeometry(6, 2), hi ? glade.ferns.filter((s) => !byBed(s)) : glade.ferns, FRESH],
+    [foxgloveGeometry(hi ? 12 : 6, hi ? 4 : 3), glade.foxgloves.filter((s) => !pale(s)), ['#ffffff', '#ffd8ec']],
+    [foxgloveGeometry(12, 4, '#d8c2a0', '#fff4e0'), glade.foxgloves.filter(pale)],
+    [lavenderGeometry(hi ? 20 : 10), glade.lavender, ['#ffffff', '#f0e4ff', '#dfe6ff']],
+    [poppyGeometry(hi ? 2 : 1), glade.poppies],
+    [shrubGeometry(hi ? 34 : 16, '#ffc4d2'), glade.shrubs, FRESH],
+    [bramble, glade.brambles, FRESH],
+  ];
+  if (hi) {
+    bed('borders', border);
+    scatter(lawn, leaf, glade.grass, { name: 'lawn', hues: GRASSES });
+    // Shadows only from what stands close enough to be seen casting one.
+    scatter(fernGeometry(9, 3), leaf, glade.ferns.filter(byBed), { name: 'ferns', shadow: true, hues: FRESH });
+    scatter(broad, leaf, glade.broads, { name: 'broad leaves', shadow: true, hues: FRESH });
+  } else {
+    bed('borders', [...border, [lawn, glade.grass, GRASSES], [broad, glade.broads, FRESH]]);
   }
-  const groundMat = keep(
-    new THREE.MeshStandardMaterial({ vertexColors: true, map: groundMap, roughness: 1, transparent: true }),
-  );
-  const floor = new THREE.Mesh(ground, groundMat);
-  floor.receiveShadow = true;
-  floor.renderOrder = -2;
-  group.add(floor);
 
-  const kind = (k: number) => glade.trees.filter((s) => Math.floor(hash01(s.x, s.z, 90) * 3) === k);
-  scatter(oakGeometry(detail), leafMat, kind(0), { shadow: opts.high, hues: TREE_GREENS });
-  scatter(tallTreeGeometry(detail), leafMat, kind(1), { shadow: opts.high, hues: TREE_GREENS });
-  scatter(firGeometry(), leafMat, kind(2), { shadow: opts.high, hues: FIR_GREENS });
-  scatter(bushGeometry(detail), leafMat, glade.bushes, { shadow: opts.high, hues: BUSH_GREENS, squash: 0.8 });
-  scatter(brambleGeometry(), matte, glade.brambles, { hues: ['#ffffff', '#d8d2c0', '#c9d6b8'] });
-  scatter(part(lump(1, 0, 0.5, 52), '#a7a598', 0.4), matte, glade.rocks, { shadow: opts.high, squash: 0.7, hues: ['#ffffff', '#dcd8cc', '#c4c8bd'] });
-  scatter(mushroomGeometry('#d2453a'), matte, glade.mushrooms, {});
-  scatter(tuftGeometry(), grassMat, glade.tufts, { hues: BUSH_GREENS });
+  // The orchard, by which wall it stands over: it goes when its wall does.
+  const overWall = (s: Spot) => {
+    const beside = Math.max(bounds.minX - s.x, s.x - bounds.maxX);
+    return bounds.minZ - s.z > beside ? 0 : Math.sign(s.x - bounds.centre.x);
+  };
+  const here: Spot = { x: 0, y: 0, z: 0, scale: 1, yaw: 0, tint: 0 };
+  for (const side of sides) {
+    const trees = glade.trees.filter((s) => overWall(s) === side.x);
+    bed('greenery', [[appleTreeGeometry(hi ? 34 : 14, hi), trees, TREES], ...side.climbers.map((c): [Geo, Spot[]] => [c, [here]])], side.group);
+  }
+
+  // The contact-shade pass draws leaf cards as solid squares, and never reaches the walls.
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).material === leaf) o.userData.noAO = true;
+  });
+  for (const side of [...sides.map((x) => x.group), dressing]) side.traverse((o) => void (o.userData.noAO = true));
 
   // ------------------------------------------------- fireflies and butterflies
   const flies = opts.high ? 36 : 16;
@@ -491,60 +542,41 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   const flyGeom = keep(new THREE.BufferGeometry());
   flyGeom.setAttribute('position', new THREE.BufferAttribute(flyPos, 3));
   const flyMat = keep(
-    new THREE.PointsMaterial({ map: keep(dotTexture()), color: '#ffe79a', size: 0.17, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    new THREE.PointsMaterial({ map: keep(dotTexture()), color: '#ffdf8a', size: 0.15, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   const points = new THREE.Points(flyGeom, flyMat);
   points.frustumCulled = false;
   group.add(points);
 
-  interface Butterfly {
-    body: THREE.Group;
-    wings: [THREE.Mesh, THREE.Mesh];
-    seed: number;
-  }
-  const butterflies: Butterfly[] = [];
-  const wing = new THREE.Shape();
-  wing.moveTo(0, -0.05);
-  wing.quadraticCurveTo(0.1, -0.1, 0.09, -0.01);
-  wing.quadraticCurveTo(0.14, 0.09, 0.03, 0.07);
-  wing.lineTo(0, 0.02);
-  const wingGeom = keep(new THREE.ShapeGeometry(wing, 4).rotateX(-Math.PI / 2));
-  ['#ff9b3d', '#8fc7ff', '#ffe066'].forEach((hue, i) => {
-    const mat = keep(new THREE.MeshStandardMaterial({ color: hue, side: THREE.DoubleSide, roughness: 0.8, emissive: hue, emissiveIntensity: 0.25 }));
-    const body = new THREE.Group();
-    const right = new THREE.Mesh(wingGeom, mat);
-    const left = new THREE.Mesh(wingGeom, mat);
-    left.scale.x = -1;
-    body.add(left, right);
-    group.add(body);
-    butterflies.push({ body, wings: [left, right], seed: i * 11.7 });
+  const wings = keep(
+    new THREE.InstancedMesh(keep(wingGeometry()), keep(new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.7, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: 0.06 })), 6),
+  );
+  ['#ff9b3d', '#8fc7ff', '#fff0b0'].forEach((hue, i) => {
+    wings.setColorAt(i * 2, color.set(hue));
+    wings.setColorAt(i * 2 + 1, color);
   });
+  wings.name = 'butterflies';
+  wings.frustumCulled = false;
+  wings.userData.noAO = true;
+  group.add(wings);
+  const flight = new THREE.Vector3();
+  const roll = new THREE.Euler(0, 0, 0, 'YXZ');
 
-  // ------------------------------------------------------------------ petals
-  // One pool for the biggest shower; idle petals are scaled to nothing.
-  const petals = keep(new THREE.InstancedMesh(keep(petalGeometry()), matte, PETALS_WIN));
-  petals.frustumCulled = false;
-  petals.visible = false;
-  for (let i = 0; i < PETALS_WIN; i++) petals.setColorAt(i, color.set(PETAL_HUES[i % PETAL_HUES.length]));
-  group.add(petals);
-  const shower = { t: -1, count: 0, x: 0, z: 0, spread: 1 };
-  const tumble = new THREE.Euler();
-  /** Up and out from the flag, then a slow flutter down. */
-  const posePetals = () => {
-    const u = shower.t / PETAL_SECONDS;
-    for (let i = 0; i < PETALS_WIN; i++) {
-      const a = hash01(i, 120) * Math.PI * 2;
-      const reach = (0.25 + hash01(i, 121)) * shower.spread * (1 - (1 - u) ** 3);
-      const top = 0.9 + hash01(i, 122) * 0.9;
-      const y = 0.5 + top * 4 * u * (1 - u) * (1 - u * 0.4) - u * 0.5;
-      const flutter = Math.sin(shower.t * 6 + i) * 0.06;
-      tumble.set(shower.t * (2 + (i % 5)), a, shower.t * (3 - (i % 4)));
-      const k = i < shower.count && y > 0 ? 1 - u ** 4 : 0;
-      m.compose(at.set(shower.x + Math.cos(a) * reach + flutter, Math.max(0, y), shower.z + Math.sin(a) * reach), quat.setFromEuler(tumble), size.setScalar(k));
-      petals.setMatrixAt(i, m);
-    }
-    petals.instanceMatrix.needsUpdate = true;
-  };
+  // Dandelion seeds, drifting over on the same breeze.
+  const seedGeom = keep(new THREE.PlaneGeometry(0.13, 0.13));
+  {
+    // The one cell of the atlas a seed wears.
+    const uv = seedGeom.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, ((CELL.seed % 4) + uv.getX(i)) / 4, (Math.floor(CELL.seed / 4) + 1 - uv.getY(i)) / 4);
+  }
+  const seedMat = keep(new THREE.MeshStandardMaterial({ map: atlas, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 1, emissive: '#fff0d0', emissiveMap: atlas, emissiveIntensity: 0.35 }));
+  const seeds = keep(new THREE.InstancedMesh(seedGeom, seedMat, hi ? 22 : 8));
+  seeds.name = 'seeds';
+  seeds.frustumCulled = false;
+  group.add(seeds);
+  const drift = new THREE.Euler();
+  /** Which way the camera sits, for the banners and the seeds. */
+  let facing = 0;
 
   let time = 0;
   const pose = () => {
@@ -559,16 +591,37 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     }
     flyGeom.getAttribute('position').needsUpdate = true;
     flyMat.opacity = 0.75 + 0.2 * Math.sin(time * 1.9);
-    for (const b of butterflies) {
-      const t = time * 0.16 + b.seed;
-      const x = centre.x + Math.sin(t) * width * 0.5 + Math.sin(t * 3.7) * 0.8;
-      const z = centre.z + Math.cos(t * 0.8) * depth * 0.5 + Math.cos(t * 4.3) * 0.6;
-      b.body.rotation.y = Math.atan2(x - b.body.position.x, z - b.body.position.z) + Math.PI;
-      b.body.position.set(x, 0.75 + Math.sin(t * 9) * 0.14, z);
-      const flap = 0.25 + Math.abs(Math.sin(time * 9 + b.seed)) * 1.05;
-      b.wings[0].rotation.z = -flap;
-      b.wings[1].rotation.z = flap;
+    for (let i = 0; i < 3; i++) {
+      const path = (now: number) => {
+        const t = now * 0.16 + i * 11.7;
+        return flight.set(
+          centre.x + Math.sin(t) * width * 0.5 + Math.sin(t * 3.7) * 0.8,
+          0.75 + Math.sin(t * 9) * 0.14,
+          centre.z + Math.cos(t * 0.8) * depth * 0.5 + Math.cos(t * 4.3) * 0.6,
+        );
+      };
+      const { x: x1, z: z1 } = path(time + 0.05);
+      const { x, y, z } = path(time);
+      const heading = Math.atan2(x - x1, z - z1);
+      // Beat, beat, glide.
+      const flap = 0.3 + Math.abs(Math.sin(time * 9 + i * 11.7)) * (0.35 + 0.75 * (0.5 + 0.5 * Math.sin(time * 1.3 + i * 2)));
+      for (const side of [0, 1]) {
+        // The left wing is the right one turned over: the pattern is the same both sides.
+        quat.setFromEuler(roll.set(0, heading, side ? Math.PI - flap : flap));
+        wings.setMatrixAt(i * 2 + side, m.compose(at.set(x, y, z), quat, size.setScalar(0.85)));
+      }
     }
+    wings.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < seeds.count; i++) {
+      // Across from the sun's side, off one edge and back on at the other.
+      const run = (hash01(i, 131) + time * (0.012 + hash01(i, 132) * 0.01)) % 1;
+      const x = bounds.minX - 5 + run * (width + 10);
+      const z = bounds.minZ - 3 + hash01(i, 133) * (depth + 5) + run * 3 + Math.sin(time * 0.5 + i) * 0.4;
+      drift.set(0.3 + Math.sin(time * 0.9 + i * 2) * 0.35, facing, Math.sin(time * 0.7 + i) * 0.5);
+      m.compose(at.set(x, 0.7 + hash01(i, 134) * 1.5 + Math.sin(time * 0.6 + i * 1.3) * 0.3, z), quat.setFromEuler(drift), size.setScalar(0.8 + hash01(i, 135) * 0.6));
+      seeds.setMatrixAt(i, m);
+    }
+    seeds.instanceMatrix.needsUpdate = true;
     swirls.forEach((s, i) => (s.rotation.y = time * (i % 2 ? -0.8 : 0.8)));
   };
   pose();
@@ -580,9 +633,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       pose();
     },
     celebrate(pos, big) {
-      const c = hexToWorld(pos);
-      Object.assign(shower, { t: 0, count: big ? PETALS_WIN : PETALS_FLAG, x: c.x, z: c.z, spread: big ? 2.6 : 1.1 });
-      petals.visible = true;
       for (const b of banners) if (big || b.key === hexKey(pos)) b.t = 0;
     },
     ram(pos) {
@@ -591,16 +641,6 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     },
     step(dt) {
       let moving = false;
-      if (shower.t >= 0) {
-        shower.t += dt;
-        if (shower.t >= PETAL_SECONDS) {
-          shower.t = -1;
-          petals.visible = false;
-        } else {
-          moving = true;
-          posePetals();
-        }
-      }
       for (const b of banners) {
         if (b.t < 0) continue;
         b.t += dt;
@@ -623,7 +663,10 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       return moving;
     },
     face(yaw) {
+      facing = yaw;
       for (const b of banners) b.flag.rotation.y = yaw;
+      // A wall between the camera and the course is lifted away, trees and all.
+      for (const side of sides) side.group.visible = side.x * Math.sin(yaw) + side.z * Math.cos(yaw) < 0.42;
     },
     unveil(dt, eye, racers) {
       let changing = false;
