@@ -109,10 +109,16 @@ export function holds(points: readonly Ground[], f: Frame, lens: Lens): boolean 
 export const roomy = (points: readonly Ground[], by = MARGIN): Ground[] =>
   points.flatMap(({ x, z, h }) => [{ x: x - by, z, h }, { x: x + by, z, h }, { x, z: z - by, h }, { x, z: z + by, h }]);
 
+/** The board's size, in tiles from the origin. */
+interface Bounds {
+  width: number;
+  height: number;
+}
+
 /** How far past the board's edge a margin still counts. */
 const RIM_ROOM = 0.6;
 /** The floor every racer keeps round it, cut off just past the board's edge. */
-export function clearFloor(points: readonly Ground[], margin: number, bounds?: { width: number; height: number }): Ground[] {
+export function clearFloor(points: readonly Ground[], margin: number, bounds?: Bounds): Ground[] {
   const all = roomy(points, margin);
   if (!bounds) return all;
   const clip = (v: number, size: number) => Math.min(size + RIM_ROOM, Math.max(-RIM_ROOM, v));
@@ -132,8 +138,20 @@ function cutOff(thing: Ground, f: Frame, lens: Lens): boolean {
   return !whole && !gone;
 }
 
+/** Clear ground shown past the board's near edge, in tiles. More than this is a picture of nothing. */
+const APRON_SHOWN = 1.1;
+
+/** How much more than that strip this frame shows, in half-pictures; 0 or less is fine. */
+function below(f: Frame, { width, height }: Bounds, lens: Lens): number {
+  const a = APRON_SHOWN;
+  const corners = [{ x: -a, z: -a }, { x: width + a, z: -a }, { x: -a, z: height + a }, { x: width + a, z: height + a }];
+  return extent(corners, f, lens).bottom + 1;
+}
+
 /** Slide a frame, into whatever room `must` leaves, so that fewer things are cut off by its edge. */
-function tidy(f: Frame, must: readonly Ground[], things: readonly Ground[], lens: Lens): Frame {
+function tidy(f: Frame, must: readonly Ground[], things: readonly Ground[], lens: Lens, bounds?: Bounds): Frame {
+  const floor = (at: Frame) => (bounds ? below(at, bounds, lens) : 0);
+  const most = Math.max(0, floor(f));
   const count = (at: Frame) => things.filter((t) => cutOff(t, at, lens)).length;
   let best = f;
   let fewest = count(f);
@@ -145,7 +163,7 @@ function tidy(f: Frame, must: readonly Ground[], things: readonly Ground[], lens
     if (!fewest) break;
     const at = { ...f, x: f.x + x, z: f.z + z };
     const cut = count(at);
-    if (cut < fewest && holds(must, at, lens)) {
+    if (cut < fewest && holds(must, at, lens) && floor(at) <= most) {
       best = at;
       fewest = cut;
     }
@@ -166,6 +184,20 @@ function centred(f: Frame, points: readonly Ground[], must: readonly Ground[], l
   return f;
 }
 
+/** Slide a frame away from the viewer until no more than a strip shows below the board. */
+function grounded(f: Frame, must: readonly Ground[], bounds: Bounds, lens: Lens): Frame {
+  const yaw = lens.yaw * RAD;
+  let at = f;
+  for (let i = 0; i < 40 && below(at, bounds, lens) > 0; i++) {
+    const next = { ...at, x: at.x - 0.25 * Math.sin(yaw), z: at.z - 0.25 * Math.cos(yaw) };
+    // The near row grows as it slides down the picture, so step back a touch to keep it whole.
+    while (!holds(must, next, lens) && next.distance < f.distance * 1.15) next.distance *= 1.01;
+    if (!holds(must, next, lens)) break;
+    at = next;
+  }
+  return at;
+}
+
 export interface PlanOptions {
   nearest?: number;
   fill?: number;
@@ -179,7 +211,7 @@ export interface PlanOptions {
   /** Put the racers, not their margins, in the middle from top to bottom. */
   centre?: boolean;
   /** The board's size: a margin past its edge is not floor anyone needs to see. */
-  bounds?: { width: number; height: number };
+  bounds?: Bounds;
 }
 
 /**
@@ -214,7 +246,10 @@ export function planFrame(
   const lamps = extras.filter(keep);
   if (more) rest.every(keep);
   if (holds([...must, ...lamps], now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
-  return tidy(centre ? centred(next, points, kept, lens) : next, kept, things, lens);
+  if (centre) next = centred(next, points, kept, lens);
+  if (bounds) next = grounded(next, kept, bounds, lens);
+  if (next.distance >= whole.distance) return whole;
+  return tidy(next, kept, things, lens, bounds);
 }
 
 /** One step of a critically damped spring: leaves gently, lands gently, never overshoots. */

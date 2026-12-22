@@ -26,6 +26,18 @@ describe('the shared play camera (asg 19174)', () => {
     expect(holds(roomy(racers), f, lens)).toBe(true);
   });
 
+  it('does not fill the picture with what is below the board', () => {
+    const bounds = { width: 12, height: 16 };
+    const row = [{ x: 2, z: 15.5 }, { x: 10, z: 15.5 }];
+    const opts = { nearest: 10, fill: 1, margin: 1.7, centre: true };
+    const far = { x: 6, z: 8, distance: 60 };
+    const past = [{ x: 6, z: 18.5 }];
+    expect(holds(past, planFrame(row, [], far, far, lens, opts), lens)).toBe(true);
+    const f = planFrame(row, [], far, far, lens, { ...opts, bounds });
+    expect(holds(past, f, lens)).toBe(false);
+    expect(holds(clearFloor(row, 1.7, bounds), f, lens)).toBe(true);
+  });
+
   it('needs no floor beyond the board', () => {
     const floor = clearFloor([{ x: 0.5, z: 0.5 }], 2, { width: 12, height: 12 });
     expect(Math.min(...floor.map((p) => p.x))).toBeGreaterThan(-1);

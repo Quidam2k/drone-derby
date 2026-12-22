@@ -39,6 +39,7 @@ MOMENTS = {
     "blast": ("Proving Grounds", "e.type === 'robot-destroyed'", 1500, 3200, 230),
     "fall": ("Pit Archipelago", "e.type === 'robot-fell' && e.cause === 'pit'", 1500, 2400, 330),
     "flag": ("Proving Grounds", "e.type === 'checkpoint-claimed'", 1500, 2600, 420),
+    "turn": ("Grand Circuit", "e.type === 'turn-ended'", 40000, 1500, 0),  # a whole turn: only with --clips
     "win": ("Hot Zone", "e.type === 'game-won'", 1500, 5500, 1400),
 }
 
@@ -188,7 +189,7 @@ def main() -> int:
     ap.add_argument("--base", default="http://localhost:5252/")
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--moments", default=",".join(MOMENTS))
+    ap.add_argument("--moments", default=",".join(m for m in MOMENTS if m != "turn"))
     ap.add_argument("--board", default="", help="film every moment on this board instead")
     ap.add_argument("--size", default="1516x916", help="the board's window on a 1080p TV")
     ap.add_argument("--quality", default="high")

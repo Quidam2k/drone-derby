@@ -60,6 +60,20 @@ describe("the derby's play camera (#8435)", () => {
     60000,
   );
 
+  it('starts a turn on the front row without a picture of the pit', () => {
+    const lens: Lens = { yaw: 0, tilt: 42, fov: FOV, aspect: 1516 / 916 };
+    for (const { factory } of Object.values(BUILTIN_BOARDS)) {
+      const board = factory();
+      const fit = wholeBoardFit(board.width, board.height, 0, 42, FOV, lens.aspect);
+      const whole: Frame = { x: board.width / 2, z: board.height / 2 + fit.nudge, distance: fit.distance };
+      const names = ['A', 'B', 'C'].filter((_, i) => spawnPos(board, i + 1));
+      const [{ before, events }] = turns(createGame(board, names, 2), 2, 1);
+      const f = playFrameFor(board, initialVisual(before).robots, events, 0, whole, whole, lens);
+      if (f === whole) continue;
+      expect(holds([{ x: f.x, z: board.height + 2 }], f, lens)).toBe(false);
+    }
+  });
+
   it('knows whose beams cross the floor the robots are on', () => {
     const board = BUILTIN_BOARDS[Object.keys(BUILTIN_BOARDS)[0]].factory();
     const [laser] = board.lasers;
