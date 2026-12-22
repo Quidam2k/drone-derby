@@ -177,7 +177,7 @@ row, the same Program | Board switch applies and the cards come first.
 A second game living beside Drone Derby: the same rules moved to a hex grid,
 on its way to a woodland-race reskin with asymmetric racers. Two ways in:
 
-- **Pass & play**: `#/hex` (or the **Hedgerow Hustle (preview)** card in the
+- **Pass & play**: `#/hex` (or the **Hedgerow Hustle** card in the
   lobby). Needs no backend and no sign-in.
 - **Online**: under **New online game**, switch from *Drone Derby* to
   *Hedgerow Hustle* and create. Same invite code and link, same turn timer,

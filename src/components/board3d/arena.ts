@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Quality } from './quality';
+import { furnaceMaterial } from './surfaces';
 
 // ------------------------------------------------------------------- the plan
 
@@ -279,38 +280,6 @@ function paintFloor(plan: ArenaPlan, sizeX: number, sizeZ: number, px: number): 
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   return texture;
-}
-
-/** The furnace at the bottom of the drop: slow, dim, and hottest at the deck. */
-function furnaceMaterial(time: { value: number }): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: time },
-    vertexShader: `
-      varying vec2 vP;
-      void main() {
-        vec4 w = modelMatrix * vec4(position, 1.0);
-        vP = w.xz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-      }`,
-    fragmentShader: `
-      uniform float uTime;
-      varying vec2 vP;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
-                   mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-      }
-      void main() {
-        float n = noise(vP * 0.9 + uTime * 0.07) * 0.6 + noise(vP * 2.3 - uTime * 0.11) * 0.4;
-        float vein = smoothstep(0.55, 0.86, n);
-        vec3 col = mix(vec3(0.05, 0.007, 0.003), vec3(1.5, 0.36, 0.05), vein * vein);
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
 }
 
 /** A vertical gradient wall lit from below by the furnace. */

@@ -254,7 +254,7 @@ function LobbyInner() {
         </div>
 
         <div className="lobby-card">
-          <h3>Hedgerow Hustle (preview)</h3>
+          <h3>Hedgerow Hustle</h3>
           <p className="lobby-card-note">
             A second game: a woodland race on a hex course. Pass &amp; play here, or pick it under
             “New online game”.

@@ -21,8 +21,6 @@ export const PIECE_NAMES = [
   'conveyor_curve',
   'chevron',
   'gear',
-  'pit_shaft',
-  'pit_rim',
   'checkpoint',
   'spawn',
   'wrench',
@@ -37,7 +35,6 @@ export const PIECE_NAMES = [
   'drain_grate',
   'trapdoor_hatch',
   'radiation_disc',
-  'waste_puddle',
   'portal_ring',
   'portal_core',
   'teleporter_pad',
@@ -48,13 +45,12 @@ export const PIECE_NAMES = [
   'crusher_post',
   'crusher_head',
   'flamer_nozzle',
-  // Glow-up 2 (#7970): a real flag on each checkpoint, light strips along the
-  // belt rails, and an ember at the bottom of every pit.
+  // Glow-up 2 (#7970): a real flag on each checkpoint, and light strips along
+  // the belt rails.
   'flag_pole',
   'flag_cloth',
   'conveyor_led',
   'conveyor_curve_led',
-  'pit_glow',
 ] as const;
 
 export type PieceName = (typeof PIECE_NAMES)[number];

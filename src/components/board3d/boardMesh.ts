@@ -16,6 +16,18 @@ import * as THREE from 'three';
 import type { BoardDef, Direction, Position, TileDef } from '../../engine';
 import { rotate } from '../../engine';
 import type { KitPiece, TileKit } from './tileKit';
+import type { Quality } from './quality';
+import {
+  beltMaterial,
+  deckMaterial,
+  furnaceMaterial,
+  liquidGeometry,
+  liquidMask,
+  liquidMaterial,
+  pitGeometry,
+  setCellAttribute,
+  type Liquid,
+} from './surfaces';
 import { isAltDeckZone } from '../board/deckZone';
 
 /** index.css custom properties, as hex. Keep in sync with :root there. */
@@ -29,15 +41,13 @@ const ALT_DECK_TINT = 0xb8c4d6;
 export const GEAR_TINT = { cw: 0xa07cf6, ccw: 0xf2a53a } as const;
 /** Belt rail light strips: steel-blue on a normal belt, cyan on an express. */
 export const BELT_LED = { normal: 0x9fb4e0, express: 0x4cc9f0 } as const;
-/** The ember at the bottom of a pit (an unlit colour, so kept dim). */
-const PIT_GLOW = 0x7a240c;
 /** Flags are modelled at 0.78 tall; 1.2 reads at TV distance on a 12x12 board. */
 const FLAG_SCALE = 1.2;
 
 const C = {
   panel: 0x1f2230, //  --panel      floor
   conveyorFloor: 0x262c3d, //  .tile-conveyor
-  base: 0x171a26, //  tile body under the cap (reads as grout)
+  base: 0x232939, //  tile body under the cap (reads as grout)
   line: 0x363b52, //  --line       board rim, spawn frame
   wall: 0xe8b830, //  --wall
   accent: 0x4cc9f0, //  --accent     express belts
@@ -45,11 +55,10 @@ const C = {
   danger: 0xf25c54, //  --danger     laser emitters
   checkpoint: 0x43aa8b, //  CheckpointSprite
   checkpointLit: 0x6fe3bd,
-  pit: 0x04050a, //  PitSprite core
   dim: 0x9aa0b8, //  --text-dim   spawn pips
 };
 
-/** Tile thickness. Deep enough that a pit reads as a shaft, not a dark decal. */
+/** Tile thickness. */
 const SLAB = 0.5;
 
 /** Portal pair colors, matching PORTAL_FILL in board/sprites.tsx. */
@@ -325,7 +334,14 @@ export interface BoardMeshes {
   dispose(): void;
 }
 
-export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
+/** Tiles a second a belt runs: 13px per 1.8s / 12px per 0.9s at a 52px tile. */
+const BELT_SPEED = { normal: 0.139, express: 0.256 };
+
+export function buildBoard(
+  board: BoardDef,
+  kit?: TileKit | null,
+  quality: Quality = 'standard',
+): BoardMeshes {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -338,8 +354,8 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     materials.push(m);
     return m;
   }
-  /** Seconds, written by tick(); the flag shader reads it. */
-  const flagTime = { value: 0 };
+  /** Seconds, written by tick(); every moving surface's shader reads it. */
+  const clock = { value: 0 };
   /**
    * Glow-up 2 (#7970): the flag flies. A clone of the cloth's material whose
    * vertex shader bends each vertex by how far it is from the pole (local +X),
@@ -349,7 +365,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   function wavingCloth(base: THREE.Material): THREE.Material {
     const m = mat(base.clone());
     m.onBeforeCompile = (shader) => {
-      shader.uniforms.uFlagTime = flagTime;
+      shader.uniforms.uFlagTime = clock;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uFlagTime;')
         .replace(
@@ -388,8 +404,9 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   // edge E), yawed so entry/exit line up; CCW reuses it with the exit edge
   // taking the model's E slot — the bed carries no direction of its own.
   const curveDecks = new Batch();
-  const pitFloors = new Batch();
-  const pitRims = new Batch();
+  /** Signed belt speed per cell, in the decks' order (see beltMaterial). */
+  const beltSpeeds: number[] = [];
+  const curveSpeeds: number[] = [];
   const chevrons: Chevron[] = [];
   const gearDiscs = new Batch();
   const gearTeeth = new Batch();
@@ -411,7 +428,6 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   const flagCloths = new Batch();
   const beltLeds = new Batch();
   const curveLeds = new Batch();
-  const pitGlows = new Batch();
   const rings = new Batch();
   /** Cell key -> its instance index in the checkpoint ring batch. */
   const ringIndex = new Map<string, number>();
@@ -441,10 +457,12 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   const drainBars = new Batch();
   const trapdoorPlates = new Batch();
   const radiationDiscs = new Batch();
-  const wastePatches = new Batch();
-  // House-rule floors (oil, water, whirlpools): primitives only, no kit piece.
-  const oilPatches = new Batch();
-  const waterPlanes = new Batch();
+  /** One flat square per cell; ./surfaces draws the pool. `masks` say who joins whom. */
+  const liquids: Record<Liquid, { batch: Batch; masks: number[] }> = {
+    waste: { batch: new Batch(), masks: [] },
+    oil: { batch: new Batch(), masks: [] },
+    water: { batch: new Batch(), masks: [] },
+  };
   const whirlRings = new Batch();
   const portalRings = new Batch(); // per-instance tint = pair color
   const portalCores = new Batch();
@@ -504,22 +522,13 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     flagCloths.add({ pos: foot, scale: FLAG_SCALE });
   }
 
-  /** Does an orthogonal neighbour of (x, y) have the same tile kind? Pits and
-   * oil read as one pool, not a row of separate holes (12/15 playtest). */
-  function hasLikeNeighbour(kind: TileDef['kind'], x: number, y: number): boolean {
-    // Drains stay apart from plain pits: their grate wants its own rim (as on the DOM board).
-    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-      const t = board.tiles[y + dy]?.[x + dx];
-      return t?.kind === kind && !(t.kind === 'pit' && t.style === 'drain');
-    });
+  function addLiquid(kind: Liquid, x: number, y: number, height: number) {
+    liquids[kind].batch.add({ pos: centre(x, y, height) });
+    liquids[kind].masks.push(liquidMask(board, x, y, (t) => t.kind === kind));
   }
 
   function addTile(def: TileDef, x: number, y: number) {
     if (def.kind === 'pit') {
-      pitFloors.add({ pos: centre(x, y, -SLAB - 0.12) });
-      pitGlows.add({ pos: centre(x, y, -SLAB - 0.12) });
-      // A pit next to another pit is one hole: only a lone pit wears the round rim.
-      if (def.style === 'drain' || !hasLikeNeighbour('pit', x, y)) pitRims.add({ pos: centre(x, y, -0.02) });
       // A drain is a pit wearing a grate. The kit's grate is the whole
       // opening in one piece; the primitive is a single bar, so it takes five
       // placements — chord-scaled, because the primitive rim is a torus.
@@ -543,9 +552,12 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         yaw: DIR_YAW[def.curve === 'cw' ? def.dir : rotate(def.dir, -1)],
       };
       curveDecks.add(curve);
+      // The one modelled curve runs clockwise; the other hand runs it backwards.
+      curveSpeeds.push(BELT_SPEED[def.express ? 'express' : 'normal'] * (def.curve === 'cw' ? 1 : -1));
       curveLeds.add({ ...curve, color: def.express ? BELT_LED.express : BELT_LED.normal });
     } else if (def.kind === 'conveyor') {
       beltDecks.add({ pos: centre(x, y, -0.015), yaw: DIR_YAW[def.dir] });
+      beltSpeeds.push(BELT_SPEED[def.express ? 'express' : 'normal']);
       beltLeds.add({
         pos: centre(x, y, -0.015),
         yaw: DIR_YAW[def.dir],
@@ -560,8 +572,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
     switch (def.kind) {
       case 'conveyor': {
         const k = def.express ? 3 : 2;
-        // 13px per 1.8s (normal) / 12px per 0.9s (express) at a 52px tile.
-        const speed = def.express ? 0.256 : 0.139;
+        const speed = BELT_SPEED[def.express ? 'express' : 'normal'];
         // On a curve the chevron rides in along the entry axis, out along the
         // exit axis (see Chevron.dir2); a straight belt is one leg end to end.
         const entry = def.curve ? rotate(def.dir, def.curve === 'cw' ? -1 : 1) : def.dir;
@@ -652,23 +663,13 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         radiationDiscs.add({ pos: centre(x, y, 0.03) });
         break;
       case 'waste':
-        // Irregular-ish: a flattened, slightly rotated elliptical puddle.
-        wastePatches.add({
-          pos: centre(x, y, 0.03),
-          yaw: ((x * 7 + y * 13) % 8) * (Math.PI / 8),
-          scale: new THREE.Vector3(1, 1, 0.82),
-        });
+        addLiquid('waste', x, y, 0.032);
         break;
       case 'oil':
-        oilPatches.add({
-          pos: centre(x, y, 0.025),
-          yaw: ((x * 5 + y * 11) % 8) * (Math.PI / 8),
-          // Oil beside oil spreads wide enough that the patches run together.
-          scale: hasLikeNeighbour('oil', x, y) ? new THREE.Vector3(1.22, 1, 1.22) : new THREE.Vector3(1, 1, 0.78),
-        });
+        addLiquid('oil', x, y, 0.032);
         break;
       case 'water':
-        waterPlanes.add({ pos: centre(x, y, 0.012) });
+        addLiquid('water', x, y, 0.018);
         if (def.current) {
           // A current is a slow belt under water: reuse the belt chevrons.
           for (let i = 0; i < 2; i++) {
@@ -685,7 +686,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
         }
         break;
       case 'whirlpool':
-        waterPlanes.add({ pos: centre(x, y, 0.012) });
+        addLiquid('water', x, y, 0.018);
         whirlRings.add({ pos: centre(x, y, 0.02) });
         whirlRings.add({ pos: centre(x, y, 0.021), scale: 0.55 });
         break;
@@ -824,10 +825,6 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   const beltFloorMat = mat(
     new THREE.MeshStandardMaterial({ color: C.conveyorFloor, roughness: 0.82, metalness: 0.06 }),
   );
-  const pitMat = mat(new THREE.MeshStandardMaterial({ color: C.pit, roughness: 1 }));
-  const rimMat = mat(
-    new THREE.MeshStandardMaterial({ color: C.wall, roughness: 0.55, metalness: 0.25 }),
-  );
   const wallMat = mat(
     new THREE.MeshStandardMaterial({ color: C.wall, roughness: 0.45, metalness: 0.35 }),
   );
@@ -896,30 +893,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       roughness: 0.6,
     }),
   );
-  const oilMat = mat(
-    new THREE.MeshStandardMaterial({ color: 0x121216, roughness: 0.15, metalness: 0.6 }),
-  );
-  const waterMat = mat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2d5f9e,
-      roughness: 0.2,
-      transparent: true,
-      opacity: 0.85,
-    }),
-  );
   const whirlMat = mat(new THREE.MeshStandardMaterial({ color: 0xcfe6ff, roughness: 0.4 }));
-  const wasteMat = mat(
-    new THREE.MeshStandardMaterial({
-      color: 0x3f7d36,
-      emissive: new THREE.Color(0x58c470),
-      // 0.18 under ACES made the puddle the brightest thing on a deck — louder
-      // than radiation sitting next to it, which is the same class of hazard
-      // for the same 1 damage. Down to where the green still cues the hazard
-      // but the modelled surface gets some shading back.
-      emissiveIntensity: 0.1,
-      roughness: 0.9,
-    }),
-  );
   // Portal rings/cores tint per instance (pair color), so the base is white.
   const portalMat = mat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }));
   const teleRingMat = mat(
@@ -977,40 +951,40 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   add(bodies.build(geom(new THREE.BoxGeometry(1, SLAB, 1)), slabMat, { receive: true }));
   const deckPrimitive = () => new THREE.BoxGeometry(0.94, 0.05, 0.94);
   add(
-    floorDecks.build(pieceGeom(kit?.floor, deckPrimitive), kit?.floor?.material ?? floorMat, {
-      receive: true,
-    }),
-  );
-  add(
-    beltDecks.build(
-      pieceGeom(kit?.conveyor, deckPrimitive),
-      kit?.conveyor?.material ?? beltFloorMat,
+    floorDecks.build(
+      pieceGeom(kit?.floor, deckPrimitive),
+      // The wear is noise per pixel over most of the screen, so phones skip it.
+      quality === 'high' ? mat(deckMaterial(kit?.floor?.material ?? floorMat)) : kit?.floor?.material ?? floorMat,
       { receive: true },
     ),
   );
+  const beltDeckMesh = beltDecks.build(
+    pieceGeom(kit?.conveyor, deckPrimitive),
+    mat(beltMaterial(kit?.conveyor?.material ?? beltFloorMat, clock, false)),
+    { receive: true },
+  );
+  setCellAttribute(beltDeckMesh, beltSpeeds);
+  add(beltDeckMesh);
   // A kit without the curve piece falls back to the flat deck primitive —
   // the chevrons still bend, which is the readable part.
-  add(
-    curveDecks.build(
-      pieceGeom(kit?.conveyor_curve, deckPrimitive),
-      kit?.conveyor_curve?.material ?? beltFloorMat,
-      { receive: true },
-    ),
+  const curveDeckMesh = curveDecks.build(
+    pieceGeom(kit?.conveyor_curve, deckPrimitive),
+    mat(beltMaterial(kit?.conveyor_curve?.material ?? beltFloorMat, clock, true)),
+    { receive: true },
   );
-  add(
-    pitFloors.build(
-      pieceGeom(kit?.pit_shaft, () => new THREE.BoxGeometry(1, 0.08, 1)),
-      kit?.pit_shaft?.material ?? pitMat,
-      { receive: true },
-    ),
-  );
-  add(
-    pitRims.build(
-      pieceGeom(kit?.pit_rim, () => new THREE.TorusGeometry(0.44, 0.035, 6, 20).rotateX(Math.PI / 2)),
-      kit?.pit_rim?.material ?? rimMat,
-      { cast: true },
-    ),
-  );
+  setCellAttribute(curveDeckMesh, curveSpeeds);
+  add(curveDeckMesh);
+  const pits = pitGeometry(board);
+  if (pits) {
+    add(new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))));
+    add(new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))));
+    const kerbs = new THREE.Mesh(
+      geom(pits.kerbs),
+      mat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 })),
+    );
+    kerbs.receiveShadow = true;
+    add(kerbs);
+  }
   add(
     walls.build(
       pieceGeom(kit?.wall, () => new THREE.BoxGeometry(0.98, 0.34, 0.12)),
@@ -1119,12 +1093,6 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
   // No primitive for the curve strips: a flat-deck fallback curve has no rails.
   if (kit?.conveyor_curve_led) add(curveLeds.build(kit.conveyor_curve_led.geometry, glowMat));
   add(
-    pitGlows.build(
-      pieceGeom(kit?.pit_glow, () => new THREE.BoxGeometry(0.78, 0.01, 0.78).translate(0, 0.045, 0)),
-      mat(new THREE.MeshBasicMaterial({ color: PIT_GLOW })),
-    ),
-  );
-  add(
     flagPoles.build(
       pieceGeom(kit?.flag_pole, () => new THREE.CylinderGeometry(0.016, 0.016, 0.78, 8).translate(0, 0.39, 0)),
       kit?.flag_pole?.material ?? mat(new THREE.MeshStandardMaterial({ color: 0x8e97a6, metalness: 0.6, roughness: 0.4 })),
@@ -1171,21 +1139,17 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
       { receive: true },
     ),
   );
-  add(
-    oilPatches.build(new THREE.CylinderGeometry(0.42, 0.44, 0.02, 12), oilMat, { receive: true }),
-  );
-  add(waterPlanes.build(new THREE.BoxGeometry(1, 0.02, 1), waterMat, { receive: true }));
+  for (const kind of ['waste', 'oil', 'water'] as const) {
+    const { batch, masks } = liquids[kind];
+    if (!batch.count) continue;
+    const mesh = batch.build(geom(liquidGeometry()), mat(liquidMaterial(kind, clock)), { receive: true });
+    setCellAttribute(mesh, masks);
+    add(mesh);
+  }
   add(
     whirlRings.build(
       new THREE.TorusGeometry(0.3, 0.035, 6, 20).rotateX(Math.PI / 2),
       whirlMat,
-    ),
-  );
-  add(
-    wastePatches.build(
-      pieceGeom(kit?.waste_puddle, () => new THREE.CylinderGeometry(0.44, 0.46, 0.035, 14)),
-      wasteMat,
-      { receive: true },
     ),
   );
   // Held rather than added blind: tick() re-poses both every frame.
@@ -1376,7 +1340,7 @@ export function buildBoard(board: BoardDef, kit?: TileKit | null): BoardMeshes {
 
   function tick(elapsed: number): void {
     tickPortals(elapsed);
-    flagTime.value = elapsed;
+    clock.value = elapsed;
     for (const { mesh, items } of chevMeshes) {
       items.forEach((c, i) => {
         // Chevrons cycle within their own tile; neighbours share the phase, so

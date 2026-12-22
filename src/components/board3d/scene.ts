@@ -67,6 +67,7 @@ import { loadChassis, RobotRig, SEAT_COLORS } from './robots';
 import { colourOf } from '../../online/robotColours';
 import { loadTileKit } from './tileKit';
 import { createPhaseMarks } from './phaseMarks';
+import { createLaserLines } from './laserLines';
 import { classicPhasePieces, liveRegister } from '../board/phaseTimed';
 import type { FollowMode } from './viewMath';
 import { ghostCoversRobot, type GhostMark } from '../board/ghosts';
@@ -417,12 +418,14 @@ export async function createBoardScene(
   ]);
 
   let board = first.board;
-  let meshes: BoardMeshes = buildBoard(board, kit);
+  let meshes: BoardMeshes = buildBoard(board, kit, quality);
   scene.add(meshes.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
   const marksFor = (b: BoardDef) =>
     createPhaseMarks(classicPhasePieces(b).map((p) => ({ x: p.at.x + 0.5, z: p.at.y + 0.5, registers: p.registers })));
   let phaseMarks = marksFor(board);
+  let laserLines = createLaserLines(board);
+  scene.add(laserLines.group);
   scene.add(phaseMarks.group);
 
   const director = new CameraDirector(board, aspect());
@@ -522,12 +525,16 @@ export async function createBoardScene(
     scene.remove(meshes.group);
     meshes.dispose();
     board = next;
-    meshes = buildBoard(board, kit);
+    meshes = buildBoard(board, kit, quality);
     scene.add(meshes.group);
     scene.remove(phaseMarks.group);
     phaseMarks.dispose();
     phaseMarks = marksFor(board);
     scene.add(phaseMarks.group);
+    scene.remove(laserLines.group);
+    laserLines.dispose();
+    laserLines = createLaserLines(board);
+    scene.add(laserLines.group);
     director.setBoard(board);
     aimLights();
   }
@@ -1193,6 +1200,9 @@ export async function createBoardScene(
       rig.setIdle(idleLife());
     });
 
+    // A virtual robot never stops a beam (#8405).
+    laserLines.aim((cell) => next.visual.robots.some((r) => r.visible && !r.virtual && samePos(r.pos, cell)));
+
     const marks = next.ghosts?.marks ?? [];
     const seat = next.ghosts?.seat ?? -1;
     // The ghosts wear the previewing player's robot and colour (#8411).
@@ -1349,6 +1359,7 @@ export async function createBoardScene(
       effects.dispose();
       meshes.dispose();
       phaseMarks.dispose();
+      laserLines.dispose();
       arena.dispose();
       kit?.dispose();
       beamGeom.dispose();

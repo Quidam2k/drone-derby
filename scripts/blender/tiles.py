@@ -15,8 +15,6 @@ the loader pulls out by hand. Each piece becomes one instanced mesh on the
     conveyor_curve  the bed bent 90 degrees, +X edge to +Y edge (CW frame)
     chevron      the scrolling belt arrow (also the gear's direction arrow)
     gear         one toothed wheel -- replaces a disc plus eight tooth instances
-    pit_shaft    shaft floor and lining, sunk below the slab
-    pit_rim      hazard curb around the hole
     checkpoint   glowing ring
     spawn        painted dock frame
     wrench       repair-site service hatch with the tool on it
@@ -36,7 +34,6 @@ radiation trefoil got moved OFF that list.
     drain_grate     one grate over the whole drain opening (5 bar instances)
     trapdoor_hatch  twin-leaf floor hatch, hinged N and S
     radiation_disc  yellow trefoil painted on a dark disc
-    waste_puddle    (shape) lobed spill, deliberately not a circle
     portal_ring     (shape) ring; the pair colour is per-instance
     portal_core     (shape) the disc inside the ring
     teleporter_pad  notched landing ring
@@ -383,46 +380,6 @@ def gear_wheel():
         part(tooth, C.GEAR_BODY)
 
 
-def pit_shaft():
-    """Shaft floor plus a lining, sunk to y = -0.62.
-
-    The lining is inset to +-0.47 so it cannot z-fight the neighbouring
-    slabs' side faces at +-0.50; its top lands just under deck level, which
-    closes the gap a pit's missing slab used to leave.
-    """
-    part(box('shaft_floor', (0, 0, 0), (0.92, 0.92, 0.08), PBR, bevel=0.010, segments=2),
-         C.PIT)
-    for i in (-1, 1):
-        part(box('shaft_wall_x', (0.465 * i, 0, 0.31), (0.05, 0.94, 0.54), PBR,
-                 bevel=0.008, segments=1), C.GRIME)
-        part(box('shaft_wall_y', (0, 0.465 * i, 0.31), (0.88, 0.05, 0.54), PBR,
-                 bevel=0.008, segments=1), C.STEEL_DARK)
-    for i in range(3):
-        part(bar('shaft_grate', (-0.42, -0.26 + i * 0.26), (0.42, -0.26 + i * 0.26),
-                 0.07, 0.03, 0.055, PBR, bevel=0.006, segments=1), C.STEEL_DARK)
-
-
-def pit_curb():
-    """Hazard curb around the hole, standing 0.03 proud of the deck.
-
-    A square frame, not a torus: on a square tile the frame reads as the
-    edge of the hole rather than as a decal lying on top of it.
-    """
-    n = 5
-    for i in (-1, 1):
-        for k in range(n):
-            t = -0.39 + k * (0.78 / (n - 1))
-            c = C.HAZARD_Y if k % 2 == 0 else C.HAZARD_K
-            part(box('curb_x', (0.44 * i, t, 0.015), (0.10, 0.78 / n, 0.09), PBR,
-                     bevel=0.006, segments=1), c)
-            part(box('curb_y', (t, 0.44 * i, 0.015), (0.78 / n, 0.10, 0.09), PBR,
-                     bevel=0.006, segments=1), c)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            part(box('curb_corner', (0.44 * sx, 0.44 * sy, 0.015), (0.10, 0.10, 0.095),
-                     PBR, bevel=0.008, segments=2), C.HAZARD_K)
-
-
 def checkpoint_ring():
     """Emissive ring. Already flat in XY, so no rotate on the way in."""
     bpy.ops.mesh.primitive_torus_add(major_radius=0.335, minor_radius=0.048,
@@ -586,7 +543,7 @@ def drain_grate():
     """One grate over the whole opening. Replaces FIVE bar instances.
 
     The primitive path scales each bar by sqrt(1-(off/0.44)^2) to fit a round
-    torus rim; the kit's pit_rim is a SQUARE curb, so the kit grate is square
+    torus rim; a pit's kerb (surfaces.ts) is SQUARE, so the kit grate is square
     too and boardMesh places exactly one of it (see the `kit?.drain_grate`
     branch). Instance sits at y = -0.01, just under the deck.
     """
@@ -641,23 +598,6 @@ def radiation_disc():
                  0.19, 0.026, 0.026, PBR, bevel=0.006, segments=2), C.HAZARD_Y)
     part(cylinder('rad_hub', (0, 0, 0.024), 0.078, 0.03, 'z', PBR, verts=16, bevel=0.005),
          C.HAZARD_Y)
-
-
-def waste_puddle():
-    """(shape) Lobed spill. Replaces CylinderGeometry(0.44, 0.46, 0.035).
-
-    Four fixed lobes off a central pool -- the point of the piece is that the
-    outline ISN'T a circle. boardMesh still yaws and squashes each instance,
-    so no two puddles on a board present the same profile.
-    """
-    part(cylinder('waste_pool', (0, 0, 0), 0.42, 0.035, 'z', PBR, verts=20, bevel=0.010),
-         '#3f7d36')
-    for lx, ly, lr in ((0.30, 0.17, 0.14), (-0.25, 0.27, 0.12),
-                       (-0.31, -0.19, 0.13), (0.21, -0.30, 0.11)):
-        part(cylinder('waste_lobe', (lx, ly, -0.002), lr, 0.030, 'z', PBR,
-                      verts=12, bevel=0.008), '#3f7d36')
-    part(cylinder('waste_film', (0, 0, 0.020), 0.29, 0.012, 'z', PBR, verts=20, bevel=0.005),
-         '#58c470')
 
 
 def portal_ring():
@@ -893,21 +833,12 @@ def conveyor_curve_led():
             part(led, C.GLOW)
 
 
-def pit_glow():
-    """An ember glow on the shaft floor, so a pit reads as a drop with a
-    bottom far below rather than a black square. Tinted from code."""
-    part(box('pit_ember', (0, 0, 0.045), (0.78, 0.78, 0.01), GLOW, bevel=0.0, segments=1),
-         C.GLOW)
-
-
 PIECES = [
     ('floor', floor_plate),
     ('conveyor', conveyor_bed),
     ('conveyor_curve', conveyor_curve),
     ('chevron', chevron_arm),
     ('gear', gear_wheel),
-    ('pit_shaft', pit_shaft),
-    ('pit_rim', pit_curb),
     ('checkpoint', checkpoint_ring),
     ('spawn', spawn_dock),
     ('wrench', wrench_hatch),
@@ -919,7 +850,6 @@ PIECES = [
     ('drain_grate', drain_grate),
     ('trapdoor_hatch', trapdoor_hatch),
     ('radiation_disc', radiation_disc),
-    ('waste_puddle', waste_puddle),
     ('portal_ring', portal_ring),
     ('portal_core', portal_core),
     ('teleporter_pad', teleporter_pad),
@@ -934,7 +864,6 @@ PIECES = [
     ('flag_cloth', flag_cloth),
     ('conveyor_led', conveyor_led),
     ('conveyor_curve_led', conveyor_curve_led),
-    ('pit_glow', pit_glow),
 ]
 
 
