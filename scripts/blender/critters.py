@@ -1,449 +1,855 @@
-"""Hedgerow Hustle -- the ten woodland racers, modelled in Blender.
+"""Hedgerow Hustle -- the ten woodland racers, sculpted in Blender.
 
 Run headless (never opens a window):
 
     blender --background --python scripts/blender/critters.py -- --export-glb
     blender --background --python scripts/blender/critters.py -- --portraits
-    blender --background --python scripts/blender/critters.py -- --species fox --portraits
+    blender --background --python scripts/blender/critters.py -- --sheet out_dir [--species fox]
 
-(or `npm run art:racers`, which does both.)
+(or `npm run art:racers`, which does the first two.)
 
 `--export-glb` writes public/models/racer-<species>.glb for the hex board;
-`--portraits` writes public/racers/<species>.png, a transparent 3/4 head-and-
-shoulders render of the SAME `build(species)`, so the pick screen shows the
-animal you will see on the board.
+`--portraits` writes public/racers/<species>.png from the SAME animal, so the
+pick screen shows the one you will see on the board. `--sheet` is for the
+artist: front, back from the TV's angle, and side.
 
-ONE parametric critter, ten rows of data. Every racer is a quadruped built
-from the same parts -- body, legs, head, snout, eyes, ears, tail, scarf -- and
-the species table picks the ear and tail type, the proportions, the palette
-and an optional extra (badger mask, hedgehog spines, mole star-nose...). The
-silhouette carries the species at a tile's size; colour only finishes it.
+Each animal is one soft skin (./sculpt.py) over a skeleton: shoulders and
+haunches flow into the back, the markings are painted by position, creases are
+darkened by baked occlusion. Eyes, lids, nose, whiskers, lantern and quills are
+hard little parts fixed to the same bones.
 
-The SCARF is the seat colour. Its material is named `scarf` and is white in
-the .glb; hexScene.ts finds it by name on each racer's cloned materials and
-tints it to the player's seat. Each species is unique within a game, so the
-animal itself tells players apart even without colour.
+What the game relies on:
+  * faces +Y here, which is three.js -Z; 1.0 = one hex, before RACER_SCALE.
+  * two materials: `coat` (everything, vertex-coloured; the texture coordinate
+    carries fur length and finish) and `scarf` (white, tinted to the seat).
+  * bones `anim_*` with no rest rotation, so critterLife.ts can speak plainly
+    about them; `anim_tripod_a` / `_b` carry the gait extras RobotRig reads.
 
-CPU ONLY (Todd's standing rule: ask before using the GPU): `cycles.device`
-is pinned to CPU and the compute-device preference is never touched.
-
-Units: 1.0 = one hex across flats. Z up; every critter faces +Y (north),
-which glTF delivers as three.js -Z, the same frame as the robot chassis.
-Deterministic: no randomness, no clock.
+CPU ONLY (Todd's standing rule: ask before using the GPU). Deterministic: no
+randomness, no clock.
 """
 
-import bpy
 import math
 import os
 import sys
+
+import bpy
+import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import anim_group, arg, flag, srgb, mat, finish  # noqa: E402
+from common import arg, flag  # noqa: E402
+import sculpt as sc  # noqa: E402
+from sculpt import Mesh, Sculpt, frac, hash1, lin, mix, rot, step, unit, vec  # noqa: E402
+from species import GAITS, SPECIES  # noqa: E402
 
 GLB_DIR = arg('--glb-dir', 'public/models')
 PNG_DIR = arg('--png-dir', 'public/racers')
 RES = int(arg('--res', '256'))
-SAMPLES = int(arg('--samples', '64'))
+SAMPLES = int(arg('--samples', '96'))
+CELL = float(arg('--cell', '0.008'))
 
 # Portrait scarf: one woodland green for all ten, since a portrait belongs to no seat.
-PORTRAIT_SCARF = '#3d7a5a'
+PORTRAIT_SCARF = '#3f8f63'
+BRASS, GLASS, CREAM = lin('#a8742c'), lin('#ffb84a'), lin('#f3e6c8')
 
-# -------------------------------------------------------------- the roster
-# size: overall scale. body: (half-width, half-length, half-height).
-# head: radius. snout: (length, radius). ears / tail: a type below.
-# fur / pale / dark / pink: the palette. extra: one species flourish.
+SIDES = (('l', -1), ('r', 1))
 
-SPECIES = {
-    'hare': dict(size=1.0, body=(0.15, 0.21, 0.14), legs=0.10, head=0.12, snout=(0.07, 0.055),
-                 ears='long', tail='puff', fur='#a9845a', pale='#f1e6d2', dark='#2a2018',
-                 pink='#e3a29a', extra='haunch'),
-    'badger': dict(size=1.12, body=(0.18, 0.22, 0.13), legs=0.06, head=0.12, snout=(0.09, 0.06),
-                   ears='small', tail='stub', fur='#77797d', pale='#f2f0ea', dark='#1c1c20',
-                   pink='#c98d8d', extra='mask'),
-    'otter': dict(size=1.05, body=(0.12, 0.26, 0.11), legs=0.05, head=0.105, snout=(0.07, 0.065),
-                  ears='small', tail='flat', fur='#6b4a32', pale='#b8916a', dark='#1e1612',
-                  pink='#b07a6a', extra='belly', muzzle=True),
-    'mouse': dict(size=0.8, body=(0.14, 0.18, 0.13), legs=0.05, head=0.115, snout=(0.08, 0.05),
-                  ears='round', tail='string', fur='#a2978b', pale='#e6ddd0', dark='#1d1816',
-                  pink='#e8a5a5', extra='belly'),
-    'squirrel': dict(size=0.88, body=(0.13, 0.18, 0.13), legs=0.07, head=0.11, snout=(0.06, 0.05),
-                     ears='tufted', tail='plume', fur='#b5562a', pale='#f0dcc0', dark='#2a1a12',
-                     pink='#d89080', extra='belly'),
-    'mole': dict(size=0.9, body=(0.16, 0.2, 0.12), legs=0.035, head=0.1, snout=(0.1, 0.045),
-                 ears='none', tail='stub', fur='#2f2b30', pale='#5a5258', dark='#141214',
-                 pink='#ea9aa6', extra='star'),
-    'hedgehog': dict(size=0.9, body=(0.17, 0.2, 0.13), legs=0.04, head=0.1, snout=(0.09, 0.045),
-                     ears='small', tail='none', fur='#c9a77f', pale='#e8d6bb', dark='#1a1410',
-                     pink='#d79a8a', extra='spines', spine='#4a3a2c'),
-    'fox': dict(size=1.05, body=(0.13, 0.22, 0.12), legs=0.1, head=0.11, snout=(0.11, 0.05),
-                ears='pointed', tail='brush', fur='#d4692a', pale='#f4ede2', dark='#2a2220',
-                pink='#c98070', extra='bib'),
-    'shrew': dict(size=0.78, body=(0.13, 0.19, 0.11), legs=0.04, head=0.095, snout=(0.14, 0.035),
-                  ears='small', tail='thin', fur='#6e5a4c', pale='#a89584', dark='#1a1512',
-                  pink='#d99a94', extra='belly'),
-    'stoat': dict(size=0.95, body=(0.1, 0.27, 0.1), legs=0.07, head=0.095, snout=(0.07, 0.045),
-                  ears='small', tail='blacktip', fur='#9a6a3e', pale='#f0e2c4', dark='#1c1a1a',
-                  pink='#d39484', extra='belly', muzzle=True),
-}
+# ----------------------------------------------------------------- the build
 
 
-# ------------------------------------------------------------------- gaits
-# How each species walks. The legs ride on the robot rig's two tripod groups
-# (`anim_tripod_a` / `_b`, half a cycle apart; src/components/board3d/robots.ts),
-# so a gait is just WHICH legs share a group plus three numbers:
-#
-#   trot   -- diagonal pairs, front-left with back-right. Most quadrupeds.
-#   bound  -- front pair against back pair, with the body hopping between.
-#   scurry -- a trot with a short, quick stride: small things in a hurry.
-#
-# stride / lift / hop are WORLD tiles on the board (after hexScene's scale), so
-# the rig can keep the planted feet from skating whatever the model's size.
-# They ride to three.js as glTF extras on the empties (node.userData).
+class Critter:
+    """One animal: its skeleton, its skin, and the parts fixed to it."""
 
-GAITS = {
-    'trot': dict(stride=0.06, lift=0.05, hop=0.0),
-    'bound': dict(stride=0.09, lift=0.06, hop=0.045),
-    'scurry': dict(stride=0.035, lift=0.03, hop=0.0),
-}
+    def __init__(self, sp):
+        self.sp = sp
+        self.s = Sculpt()
+        self.bones = {}
+        self.pal = {k: lin(v) for k, v in sp['pal'].items()}
+        self.ears = []
+        self.hard = []  # callables run once the skin is final: they need its surface
+        self.eyes = []
 
-SPECIES_GAIT = {
-    'hare': 'bound', 'squirrel': 'bound',
-    'mouse': 'scurry', 'shrew': 'scurry',
-}
+    def bone(self, name, parent, at, **extras):
+        self.bones[name] = (parent, tuple(float(x) for x in at), extras)
 
+    # ........................................................ trunk and legs
 
-def gait_of(name):
-    return SPECIES_GAIT.get(name, 'trot')
+    def trunk(self):
+        sp, s = self.sp, self.s
+        hy, hz, cy, cz = sp['hip'][0], sp['hip'][1], sp['chest'][0], sp['chest'][1]
+        rp, rc = sp['rp'], sp['rc']
+        mid = vec(0, (hy + cy) / 2, (hz + cz) / 2 + sp['arch'])
+        self.bone('root', None, (0, 0, 0))
+        self.bone('spine', 'root', mid)
+        self.bone('chest', 'spine', mid + vec(0, 0.02, 0))
+        self.bone('hips', 'spine', mid - vec(0, 0.02, 0))
+        slide = ('hips', 'chest', (0, hy, hz), (0, cy, cz))
+        s.ball((0, hy, hz), rp, 'hips', 'back', k=0.06)
+        s.ball((0, cy, cz), rc, 'chest', 'back', k=0.06)
+        r = sp['waist']
+        s.limb((0, hy, hz), mid, rp[0] * 0.92, r, slide, 'back', k=0.08)
+        s.limb(mid, (0, cy, cz), r, rc[0] * 0.92, slide, 'back', k=0.08)
+        self.mid = mid
+        self.span = (hy, hz, cy, cz)
 
+    def legs(self):
+        sp, s = self.sp, self.s
+        t0, t1 = sp['leg']
+        pw, pl, ph = sp['paw']
+        hy, hz, cy, cz = self.span
+        fx, fy, rx, ry = sp['stance']
+        for n, sx in SIDES:
+            # Front: shoulder, elbow back, wrist, paw.
+            S = vec(sx * fx, fy - 0.01, cz - 0.03)
+            E = vec(sx * (fx + 0.006), fy - 0.035, cz * 0.52)
+            W = vec(sx * fx, fy + 0.004, 0.052)
+            P = vec(sx * (fx + 0.004), fy + 0.022, ph)
+            self.limb3('f' + n, 'chest', S, E, W, P, t0, t1, (pw, pl, ph))
+            s.ball(S + vec(sx * 0.004, 0.0, 0.0), sp['shoulder'], 'leg_f' + n, 'back', k=0.05)
+            # Back: hip, knee forward, hock back, paw.
+            z = hz - 0.02
+            H = vec(sx * rx, ry + 0.01, z)
+            K = vec(sx * (rx + 0.016), ry + 0.05, z * 0.56)
+            O = vec(sx * (rx + 0.008), ry - 0.045, max(0.055, z * 0.3))
+            P = vec(sx * (rx + 0.01), ry + 0.0, ph)
+            self.limb3('b' + n, 'hips', H, K, O, P, t0 * 1.12, t1 * 1.05, (pw * 1.02, pl * sp.get('hindfoot', 1.1), ph))
+            s.ball(H + vec(sx * 0.008, 0.012, -0.012), sp['haunch'], 'leg_b' + n, 'back', k=0.055)
 
-class Mats:
-    def __init__(self, sp, scarf_hex):
-        self.FUR = mat('fur', srgb(sp['fur']), rough=0.85)
-        self.PALE = mat('pale', srgb(sp['pale']), rough=0.85)
-        self.DARK = mat('dark', srgb(sp['dark']), rough=0.6)
-        self.PINK = mat('pink', srgb(sp['pink']), rough=0.55)
-        self.EYE = mat('eye', srgb('#0c0a0a'), rough=0.08, coat=1.0)
-        self.SHINE = mat('shine', srgb('#ffffff'), rough=0.2, emit=srgb('#ffffff'), emit_strength=1.5)
-        self.SPINE = mat('spine', srgb(sp.get('spine', sp['dark'])), rough=0.7)
-        # The seat colour. Named so hexScene.ts can find and tint it.
-        self.SCARF = mat('scarf', srgb(scarf_hex), rough=0.75)
+    def limb3(self, n, parent, a, b, c, paw, t0, t1, pr):
+        s = self.s
+        self.bone('leg_' + n, parent, a)
+        self.bone('shin_' + n, 'leg_' + n, b)
+        self.bone('paw_' + n, 'shin_' + n, c)
+        s.limb(a, b, t0 * 1.3, t0, ('leg_' + n, 'shin_' + n, a + (b - a) * 0.6, b + (b - a) * 0.25), 'leg', 0.55, 0.03)
+        s.limb(b, c, t0, t1, ('shin_' + n, 'paw_' + n, b + (c - b) * 0.6, c + (c - b) * 0.2), 'leg', 0.35, 0.025)
+        s.limb(c, paw, t1, t1, 'paw_' + n, 'paw', 0.2, 0.02)
+        s.ball(paw + vec(0, 0.008, 0), pr, 'paw_' + n, 'paw', 0.15, 0.025)
+        for i in (-1, 0, 1):  # toes
+            s.ball(paw + vec(i * pr[0] * 0.55, pr[1] * (0.86 - 0.12 * abs(i)) + 0.008, -pr[2] * 0.12),
+                   (pr[0] * 0.33, pr[1] * 0.34, pr[2] * 0.72), 'paw_' + n, 'paw', 0.1, 0.008)
 
+    # ................................................................. head
 
-# ----------------------------------------------------------------- shapes
+    def head(self):
+        sp, s = self.sp, self.s
+        hc = vec(0, *sp['head'])
+        r = vec(*sp['hr'])
+        cy, cz = self.span[2:]
+        neck = vec(0, cy + 0.03, cz + 0.03)
+        self.hc = hc
+        self.nape = neck + (hc - neck) * 0.45
+        self.bone('head', 'chest', neck + (hc - neck) * 0.55)
+        nr = sp['neck']
+        s.limb(neck, hc, nr[0], nr[1], ('chest', 'head', neck + (hc - neck) * 0.2, neck + (hc - neck) * 0.9), 'back', 1.0, 0.05)
+        s.ball(hc, r, 'head', 'head', 0.45, 0.03)
+        ml, m0, m1, drop = sp['muzzle']
+        a = hc + vec(0, r[1] * 0.62, -r[2] * 0.26)
+        b = hc + vec(0, r[1] * 0.75 + ml, -r[2] * 0.26 - drop)
+        self.snout = (a, b)
+        s.limb(a, b, m0, m1, 'head', 'muzzle', 0.12, 0.045)
+        cx, cyy, czz, cr = sp['cheek']
+        for _, sx in SIDES:
+            s.ball(hc + vec(sx * cx, cyy, czz), cr, 'head', 'cheek', sp.get('cheekfur', 0.8), 0.04)
+            if sp.get('pads'):  # whisker pads: the otter's and stoat's plump lip
+                s.ball(b + vec(sx * m1 * 0.62, -m1 * 0.35, -m1 * 0.2), (m1 * 0.82, m1 * 0.95, m1 * 0.8), 'head', 'muzzle', 0.1, 0.012)
+        # A chin, so the mouth has somewhere to be.
+        s.ball(b + vec(0, -ml * 0.3, -m1 * 0.75), (m1 * 0.7, ml * 0.5, m1 * 0.5), 'head', 'chin', 0.15, 0.012)
+        self.eyes_()
 
+    def eyes_(self):
+        sp, s = self.sp, self.s
+        az, el, r = sp['eye']
+        az, el = math.radians(az), math.radians(el)
+        for n, sx in SIDES:
+            d = vec(sx * math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))
+            at = s.cast(self.hc, d)
+            c = at - d * r * 0.42
+            # A brow that shades the eye, and a socket it sits in.
+            s.ball(c + vec(sx * r * 0.1, -r * 0.1, r * 1.05), (r * 1.1, r * 0.8, r * 0.42), 'head', 'head', 0.4, 0.02, R=rot(0, sx * -16, 0))
+            self.eyes.append((n, sx, c, d, r))
+        for n, sx, c, d, r in self.eyes:
+            s.cut(sc.f_ball(c + d * r * 0.25, r * 1.06), 0.012)
+            self.bone('lid_' + n, 'head', c, axis=[round(float(x), 5) for x in self.lid_axis(d)])
 
-def blob(name, center, radii, material, rot=(0, 0, 0), subdiv=2):
-    """Scaled icosphere. Icosphere, not UV sphere: see common.dome on why."""
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=1.0, location=center)
-    ob = bpy.context.active_object
-    ob.name = name
-    ob.scale = radii
-    ob.rotation_euler = tuple(math.radians(a) for a in rot)
-    ob.data.materials.append(material)
-    bpy.ops.object.shade_smooth()
-    return ob
+    @staticmethod
+    def lid_axis(d):
+        """The hinge a lid closes about, in three.js axes: level, across the way the eye looks."""
+        a = unit(np.cross(d, (0, 0, 1)))
+        return vec(a[0], a[2], -a[1])
 
+    def ear(self, base, tip, front, width, thick, shape, cup=0.35, inner='pink', two=False, fur=0.3):
+        """A pair. `base` and `tip` are for the right side, from the head's centre, in head radii."""
+        r = vec(*self.sp['hr'])
+        for n, sx in SIDES:
+            m = vec(sx, 1, 1)
+            a, b, f = self.hc + vec(*base) * r * m, self.hc + vec(*tip) * r * m, vec(*front) * m
+            self.bone('ear_' + n, 'head', a)
+            bone = 'ear_' + n
+            if two:
+                mid = a + (b - a) * 0.45
+                self.bone('eartip_' + n, 'ear_' + n, mid)
+                bone = ('ear_' + n, 'eartip_' + n, a + (b - a) * 0.25, a + (b - a) * 0.7)
+            fn = self.s.ear(a, b, f, width, thick, shape, cup, bone=bone, col='ear', fur=fur, k=0.022)
+            self.ears.append((fn, f, inner))
 
-def cone(name, p0, p1, r0, r1, material, verts=8):
-    """Cone/frustum from p0 (radius r0) to p1 (radius r1)."""
-    v = Vector(p1) - Vector(p0)
-    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r0, radius2=r1, depth=v.length,
-                                    location=(Vector(p0) + Vector(p1)) / 2)
-    ob = bpy.context.active_object
-    ob.name = name
-    ob.rotation_mode = 'QUATERNION'
-    ob.rotation_quaternion = v.to_track_quat('Z', 'Y')
-    ob.data.materials.append(material)
-    bpy.ops.object.shade_smooth()
-    return ob
+    # ................................................................. tail
 
-
-def ring(name, center, major, minor, tilt_x, material):
-    bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, major_segments=18,
-                                     minor_segments=8, location=center,
-                                     rotation=(math.radians(tilt_x), 0, 0))
-    ob = bpy.context.active_object
-    ob.name = name
-    ob.data.materials.append(material)
-    bpy.ops.object.shade_smooth()
-    return ob
-
-
-def slab(name, center, size, material, rot=(0, 0, 0)):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=center)
-    ob = bpy.context.active_object
-    ob.name = name
-    ob.scale = size
-    ob.rotation_euler = tuple(math.radians(a) for a in rot)
-    return finish(ob, material, 0.2, 2)
-
-
-# ------------------------------------------------------------------ critter
-
-
-def critter(sp, M):
-    bw, bl, bh = sp['body']
-    leg = sp['legs']
-    hr = sp['head']
-    sl, sr = sp['snout']
-    bz = leg + bh * 0.75  # body centre height
-
-    # Body, and a pale belly or bib under it.
-    blob('body', (0, 0, bz), (bw, bl, bh), M.FUR)
-    if sp['extra'] in ('belly', 'bib'):
-        blob('belly', (0, bl * 0.12, bz - bh * 0.28), (bw * 0.82, bl * 0.8, bh * 0.75), M.PALE)
-    if sp['extra'] == 'haunch':
-        for sx in (-1, 1):
-            blob('haunch', (sx * bw * 0.55, -bl * 0.45, bz - bh * 0.05), (bw * 0.5, bl * 0.5, bh * 0.75), M.FUR)
-
-    # Legs: short posts with a dark foot, split into the two gait groups.
-    leg_mat = M.DARK if sp['extra'] in ('mask', 'bib') else M.FUR
-    bound = sp['gait'] == 'bound'
-    pairs = {'a': [], 'b': []}
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x, y = sx * bw * 0.6, sy * bl * 0.6
-            leg = cone('leg', (x, y, 0.02), (x, y, bz - bh * 0.3), 0.032, 0.04, leg_mat)
-            foot = blob('foot', (x, y + 0.015, 0.018), (0.034, 0.045, 0.02), M.DARK if leg_mat is M.FUR else leg_mat)
-            # bound: front legs (+Y) together; trot / scurry: the diagonals.
-            key = 'a' if (sy > 0 if bound else sx * sy < 0) else 'b'
-            pairs[key] += [leg, foot]
-    hip = (0, 0, bz - bh * 0.3)
-    g = GAITS[sp['gait']]
-    for empty in (anim_group('tripod_a', hip, pairs['a']), anim_group('tripod_b', hip, pairs['b'])):
-        empty['gait_stride'] = g['stride']
-        empty['gait_lift'] = g['lift']
-        empty['gait_hop'] = g['hop']
-
-    # Head forward and up off the body.
-    hy = bl * 0.95 + hr * 0.35
-    hz = bz + bh * 0.55
-    head_mat = M.PALE if sp['extra'] == 'mask' else M.FUR
-    blob('head', (0, hy, hz), (hr, hr * 1.02, hr * 0.95), head_mat, subdiv=3)
-
-    # Snout and nose.
-    sy0 = hy + hr * 0.7
-    snout_mat = M.PALE if sp['extra'] in ('mask', 'bib') or sp.get('muzzle') else M.FUR
-    blob('snout', (0, sy0 + sl * 0.45, hz - hr * 0.22), (sr, sl * 0.75, sr * 0.85), snout_mat, rot=(-8, 0, 0))
-    tip = (0, sy0 + sl * 1.05, hz - hr * 0.22 - sl * 0.08)
-    nose_mat = M.PINK if sp['extra'] == 'star' or sp['ears'] == 'round' else M.DARK
-    blob('nose', tip, (sr * 0.45, sr * 0.38, sr * 0.38), nose_mat)
-    if sp['extra'] == 'star':
-        for i in range(10):
-            a = math.radians(i * 36)
-            p = (tip[0] + math.cos(a) * sr * 0.75, tip[1] + 0.006, tip[2] + math.sin(a) * sr * 0.75)
-            blob('star', p, (0.012, 0.022, 0.012), M.PINK, subdiv=1)
-        for sx in (-1, 1):  # the digging paws, turned out like shovels
-            blob('paw', (sx * bw * 0.7, bl * 0.9, 0.03), (0.042, 0.036, 0.015), M.PINK, rot=(0, sx * 35, sx * 20))
-
-    # Badger mask: two dark stripes from the snout over the eyes.
-    if sp['extra'] == 'mask':
-        for sx in (-1, 1):
-            blob('stripe', (sx * hr * 0.4, hy + hr * 0.2, hz + hr * 0.22),
-                 (hr * 0.34, hr * 1.1, hr * 0.7), M.DARK, rot=(-12, 0, 0))
-
-    # Eyes, with a catch-light.
-    for sx in (-1, 1):
-        e = (sx * hr * 0.5, hy + hr * 0.72, hz + hr * 0.2)
-        blob('eye', e, (hr * 0.16, hr * 0.13, hr * 0.17), M.EYE, subdiv=2)
-        blob('shine', (e[0] + sx * hr * 0.02, e[1] + hr * 0.1, e[2] + hr * 0.07), (hr * 0.045,) * 3, M.SHINE, subdiv=1)
-
-    ears(sp, M, hy, hz, hr)
-    tail(sp, M, bl, bz, bh)
-    if sp['extra'] == 'spines':
-        spines(sp, M, bw, bl, bh, bz, hy, hr)
-
-    # The scarf round the neck, with a tail of cloth flying back over the shoulder.
-    ny, nz = bl * 0.82, bz + bh * 0.42
-    ring('scarf', (0, ny, nz), hr * 0.86, 0.042, 62, M.SCARF)
-    slab('scarf_end', (bw * 0.45, ny - 0.11, nz + 0.01), (0.05, 0.16, 0.014), M.SCARF, rot=(-18, 10, -14))
-
-
-def ears(sp, M, hy, hz, hr):
-    kind = sp['ears']
-    for sx in (-1, 1):
-        if kind == 'long':
-            base = (sx * hr * 0.35, hy - hr * 0.2, hz + hr * 0.75)
-            c = (base[0] + sx * 0.03, base[1] - 0.05, base[2] + 0.15)
-            blob('ear', c, (0.038, 0.022, 0.17), M.FUR, rot=(-22, sx * 12, 0))
-            blob('ear_in', (c[0], c[1] + 0.014, c[2] + 0.01), (0.022, 0.012, 0.13), M.PINK, rot=(-22, sx * 12, 0))
-        elif kind == 'round':
-            c = (sx * hr * 0.72, hy - hr * 0.15, hz + hr * 0.78)
-            blob('ear', c, (0.075, 0.016, 0.07), M.FUR, rot=(-10, 0, sx * -18))
-            blob('ear_in', (c[0], c[1] + 0.01, c[2]), (0.052, 0.01, 0.05), M.PINK, rot=(-10, 0, sx * -18))
-        elif kind in ('pointed', 'tufted'):
-            p0 = Vector((sx * hr * 0.5, hy - hr * 0.1, hz + hr * 0.62))
-            p1 = p0 + Vector((sx * 0.03, -0.02, 0.12))
-            cone('ear', p0, p1, 0.05, 0.004, M.FUR, verts=6)
-            if kind == 'pointed':
-                tipb = p0 + (p1 - p0) * 0.6
-                cone('ear_tip', tipb, p1 + (p1 - p0) * 0.04, 0.022, 0.002, M.DARK, verts=6)
+    def tail(self, points, radii, cols, fur, bones=3, k=0.03):
+        """A furry tail: soft limbs through `points`, sliding along `bones` bones."""
+        P = [vec(*p) for p in points]
+        at = np.linspace(0, len(P) - 1, bones + 1)[:-1]
+        spot = lambda t: P[int(t)] + (P[min(int(t) + 1, len(P) - 1)] - P[int(t)]) * (t - int(t))  # noqa: E731
+        for i, t in enumerate(at):
+            self.bone('tail%d' % (i + 1), 'tail%d' % i if i else 'hips', spot(t))
+        self.tailpts = P
+        for i in range(len(P) - 1):
+            b0 = 'tail%d' % (1 + int(np.searchsorted(at, i, 'right') - 1))
+            b1 = 'tail%d' % (1 + int(np.searchsorted(at, i + 1, 'right') - 1))
+            if i == 0:
+                self.s.limb(P[0], P[1], radii[0], radii[1], ('hips', b0, P[0] - (P[1] - P[0]) * 0.2, P[0] + (P[1] - P[0]) * 0.4), cols[0], fur[0], k)
             else:
-                cone('tuft', p1 - (p1 - p0) * 0.1, p1 + Vector((sx * 0.01, -0.01, 0.06)), 0.012, 0.001, M.FUR, verts=5)
-        elif kind == 'small':
-            blob('ear', (sx * hr * 0.62, hy - hr * 0.25, hz + hr * 0.7), (0.034, 0.018, 0.03), M.FUR)
+                self.s.limb(P[i], P[i + 1], radii[i], radii[i + 1], (b0, b1, P[i], P[i + 1]), cols[i], fur[i], k)
+
+    def whiptail(self, points, r0, r1, col, bones=3):
+        """A bare tail, too thin for the skin: a tube."""
+        P = np.array([vec(*p) for p in points])
+        n = 13
+        u = np.linspace(0, len(P) - 1, n)
+        # Catmull-Rom through the points.
+        Q = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+        C = []
+        for t in u:
+            i = min(int(t), len(P) - 2)
+            f = t - i
+            a, b, c, d = Q[i], Q[i + 1], Q[i + 2], Q[i + 3]
+            C.append(0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3))
+        C = np.array(C)
+        for i in range(bones):
+            self.bone('tail%d' % (i + 1), 'tail%d' % i if i else 'hips', C[int(i * (n - 1) / bones)])
+        rad = r0 + (r1 - r0) * np.linspace(0, 1, n) ** 0.7
+
+        def make(c, m):
+            V, N, F = sc.tube(C, rad, 6)
+            names = list(c.bones)
+            W = np.zeros((len(V), len(names)))
+            for i in range(n):
+                t = i / (n - 1) * bones
+                lo = min(int(t), bones - 1)
+                f = float(step(0.5, 1, t - lo)) if lo + 1 < bones else 0
+                W[i * 6:i * 6 + 6, names.index('tail%d' % (lo + 1))] = 1 - f
+                if f:
+                    W[i * 6:i * 6 + 6, names.index('tail%d' % (lo + 2))] = f
+            m.add(V, N, F, mix(c.pal[col], c.pal[col] * 0.6, np.repeat(np.linspace(0, 1, n), 6)), W)
+        self.hard.append(make)
+
+    # ............................................................ hard parts
+
+    def one(self, bone):
+        W = np.zeros(len(self.bones))
+        W[list(self.bones).index(bone)] = 1
+        return W
+
+    def ball(self, m, c, r, col, bone, sub=1, kind=0.0, R=None, keep=None):
+        V, F = sc.icosphere(sub)
+        if keep is not None:
+            F = F[(V[F].mean(1) @ keep[0]) > keep[1]]
+            used, inv = np.unique(F, return_inverse=True)
+            V, F = V[used], inv.reshape(-1, 3)
+        r = vec(*r) if np.ndim(r) else vec(r, r, r)
+        X, N = V * r, unit(V / r)
+        if R is not None:
+            X, N = X @ R.T, N @ R.T
+        m.add(X + c, N, F, col(V) if callable(col) else col, self.one(bone), kind=kind)
+
+    def face(self, m):
+        sp = self.sp
+        for n, sx, c, d, r in self.eyes:
+            up = unit(vec(0, 0, 1) - d * d[2])
+            side = np.cross(d, up)
+
+            def iris(V):
+                look, lift = V @ d, V @ up
+                col = mix(self.pal['eye'], lin('#050303'), step(0.80, 0.90, look))
+                col = mix(col, self.pal['eye'] * 2.2, step(0.1, -0.6, lift) * step(0.55, 0.8, look) * step(0.95, 0.8, look))
+                return mix(col, lin('#120b08'), step(0.62, 0.5, look))
+            self.ball(m, c, r, iris, 'head', sub=2, kind=Mesh.GLOSS, keep=(d, -0.25))
+            # The catch-light sits up and toward the sun side on both eyes.
+            for off, size in ((up * 0.42 - vec(1, 0, 0) * 0.3 + side * 0, 0.2), (up * -0.35 + vec(1, 0, 0) * 0.28, 0.09)):
+                p = unit(d + off)
+                self.ball(m, c + p * r * 0.93, (r * size,) * 3, lin('#fffaf0'), 'head', sub=1, kind=Mesh.GLOW, keep=(p, -0.1))
+            self.lid(m, n, c, d, up, side, r)
+        a, b = self.snout
+        ax = unit(b - a)
+        nr = vec(*sp['nose'])
+        tip = b + ax * sp['muzzle'][2] * 0.86 + vec(0, 0, sp['muzzle'][2] * 0.42)
+        self.nosetip = tip
+        self.ball(m, tip, nr, self.pal['nose'], 'head', sub=2 if nr[0] > 0.017 else 1, kind=Mesh.GLOSS)
+        # The mouth: a dark line from the nose, curling up either side.
+        mr = sp['muzzle'][2]
+        for _, sx in SIDES:
+            t = np.linspace(0, 1, 7)
+            Q = np.column_stack([sx * mr * 1.05 * np.sin(t * 1.5), tip[1] + 0.03 - 0.035 * t ** 1.4 * (1 + mr * 8),
+                                 tip[2] - nr[2] - mr * (0.62 * np.sin(np.clip(t * 2.2, 0, math.pi * 0.62))) + 0.004])
+            org = np.tile(b, (7, 1)) + np.column_stack([np.zeros(7), -0.04 * t, np.zeros(7)])
+            P = self.s.cast(org, Q - org, 0.12)
+            V, N, F = sc.tube(P, np.linspace(0.0036, 0.0016, 7), 4)
+            m.add(V, N, F, lin('#1b100c'), self.one('head'))
+            # Whiskers.
+            for i, (y, z) in enumerate(((0.35, 0.25), (0.15, 0.0), (0.3, -0.3))):
+                p0 = self.s.cast(b, vec(sx, -0.25 + y * 0.2, z * 0.8), 0.12) - vec(0, 0.012 * i, 0)
+                L = sp.get('whisk', 0.085)
+                p1 = p0 + unit(vec(sx, 0.25 - i * 0.28, 0.15 + z * 0.8)) * L
+                bow = vec(0, -0.012, -0.012)
+                V, N, F = sc.tube([p0, (p0 + p1) / 2 - bow * 0.6, p1 + bow], [0.0016, 0.0012, 0.0004], 3)
+                m.add(V, N, F, self.pal.get('whisker', CREAM), self.one('head'))
+
+    def lid(self, m, n, c, d, up, side, r):
+        """Half an eyeball of eyelid, hinged on the eye's own centre and parked open under the brow."""
+        nu, nv = 6, 7
+        rest = math.radians(self.sp.get('lids', 38))
+        th = np.linspace(rest, rest + math.radians(118), nu)
+        ph = np.linspace(-1.35, 1.35, nv)
+        V = []
+        for t in th:
+            f = d * math.cos(t) + up * math.sin(t)
+            V += [f * math.cos(p) + side * math.sin(p) for p in ph]
+        V = np.array(V)
+        F = sc.grid_faces(nu, nv)
+        rr = r * 1.09
+        col = np.tile(self.skin_col(c[None] + up * r * 1.6 + d * r * 0.4), (len(V), 1))
+        col[:nv] = lin('#1a100c')  # the lash line
+        col[nv:2 * nv] *= 0.75
+        m.add(c + V * rr, V, F, col, self.one('lid_' + n))
+
+    def lantern(self, m):
+        """The racer's headlamp: a brass lantern swinging from the scarf by the right shoulder."""
+        at = np.array(self.bones['lantern'][1])
+        W = self.one('lantern')
+        k = self.sp.get('lamp', 1.0)
+
+        def ringstack(rows, col, kind=0.0, sides=8):
+            a = np.arange(sides) / sides * 2 * math.pi
+            V = np.concatenate([np.column_stack([np.cos(a) * r, np.sin(a) * r, np.full(sides, z)]) for r, z in rows]) * k
+            F = sc.grid_faces(len(rows), sides, wrap_v=True)
+            m.add(at + V, sc.smooth_normals(V, F) * (-1 if sc._inward(V, V - V.mean(0), F) else 1), F, col, W, kind=kind)
+        ringstack([(0.002, -0.004), (0.010, -0.010), (0.024, -0.022), (0.026, -0.027), (0.018, -0.028)], BRASS, Mesh.GLOSS)
+        ringstack([(0.017, -0.027), (0.0225, -0.036), (0.0225, -0.052), (0.017, -0.060)], GLASS, Mesh.GLOW)
+        ringstack([(0.018, -0.058), (0.026, -0.060), (0.025, -0.070), (0.002, -0.072)], BRASS, Mesh.GLOSS)
+        for i in range(4):
+            a = (i + 0.5) * math.pi / 2
+            x, y = math.cos(a) * 0.024 * k, math.sin(a) * 0.024 * k
+            V, N, F = sc.tube([at + vec(x, y, -0.026 * k), at + vec(x, y, -0.062 * k)], [0.003, 0.003], 3)
+            m.add(V, N, F, BRASS * 0.7, W, kind=Mesh.GLOSS)
+
+    def quills(self, m):
+        """Real spines: cream with a dark band and tip, lying back over the dome."""
+        q = self.sp['quills']
+        n = q['n']
+        i = np.arange(n) + 0.5
+        # A Fibonacci sphere of directions from the middle of the dome.
+        z = 1 - 2 * i / n
+        a = i * math.pi * (3 - 5 ** 0.5)
+        D = np.column_stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z])
+        c = vec(*q['centre'])
+        P = self.s.leave(np.tile(c, (len(D), 1)), D)
+        N = self.s.normal(P)
+        clear = np.linalg.norm((P - self.nape) * (0.55, 1, 0.8), axis=1) > q['clear']
+        on = (self.quill_mask(P) > 0.5) & clear
+        P, N, idx = P[on], N[on], np.nonzero(on)[0]
+        W = self.s.weights(P, list(self.bones))
+        for p, nn, w, j in zip(P, N, W, idx):
+            comb = unit(nn * 0.9 + vec(0, -0.75, 0.12) + (hash1(j, np.arange(3)) - 0.5) * 0.45)
+            L = q['len'] * (0.8 + 0.4 * float(hash1(j, 7.0)))
+            r = q['r']
+            side = unit(np.cross(comb, (0.3, 0.2, 1)))
+            up = np.cross(comb, side)
+            V, NN, C = [], [], []
+            tone = 0.8 + 0.4 * float(hash1(j, 3.0))
+            for u, rr, col in ((-0.08, 1.0, '#2a1a10'), (0.50, 0.92, '#6b4a2f'), (0.76, 0.60, '#b98d5c')):
+                for s in range(3):
+                    t = s * 2 * math.pi / 3 + j
+                    nrm = side * math.cos(t) + up * math.sin(t)
+                    V.append(p + comb * L * u + nrm * r * rr)
+                    NN.append(unit(nrm + nn * 0.8))
+                    C.append(lin(col) * tone)
+            V.append(p + comb * L)
+            NN.append(comb)
+            C.append(lin('#fff0cf'))
+            F = []
+            for ring in (0, 3):
+                for s in range(3):
+                    a0, b0 = ring + s, ring + (s + 1) % 3
+                    F += [(a0, b0, b0 + 3), (a0, b0 + 3, a0 + 3)]
+            F += [(6 + s, 6 + (s + 1) % 3, 9) for s in range(3)]
+            m.add(np.array(V), np.array(NN), np.array(F), np.array(C), w)
+
+    def quill_mask(self, P):
+        """1 where the spines grow: over the back and brow, clear of face, belly and feet."""
+        q = self.sp['quills']
+        c = vec(*q['centre'])
+        low = c[2] + q['skirt'] + 0.05 * step(0.0, 0.2, P[:, 1])
+        front = step(q['brow'][0], q['brow'][0] - 0.02, P[:, 1] - np.maximum(P[:, 2] - q['brow'][1], 0) * 0.5)
+        return step(low - 0.01, low + 0.01, P[:, 2]) * front
+
+    # ................................................................ cloth
+
+    def scarf(self, coat):
+        """A thick wrap round the neck, a knot behind it, and two ends flying down the back."""
+        s, sp = self.s, self.sp
+        m = Mesh()
+        names = list(self.bones)
+        ax = unit(self.hc - vec(0, self.span[2] + 0.03, self.span[3] + 0.03) + vec(0, 0.02, 0))
+        ax = unit(ax + vec(0, 0, sp.get('scarftilt', 0.0)))
+        c = self.nape + vec(0, *sp.get('scarfat', (0, 0)))
+        right = vec(1, 0, 0)
+        back = unit(np.cross(ax, right))  # toward the nape
+        if back[1] > 0:
+            back = -back
+        n, k = 28, 10
+        a = np.arange(n) / n * 2 * math.pi
+        D = np.cos(a)[:, None] * back + np.sin(a)[:, None] * right
+        skin = s.leave(np.tile(c, (n, 1)), D)
+        rad = np.linalg.norm(skin - c, axis=1)
+        for _ in range(3):  # cloth bridges hollows
+            rad = np.maximum(rad, (np.roll(rad, 1) + np.roll(rad, -1)) / 2)
+        wide, thick = sp.get('wrap', (0.040, 0.026))
+        V, C = [], []
+        for i in range(n):
+            for j in range(k):
+                b = j / k * 2 * math.pi
+                fold = 1 + 0.17 * math.sin(3 * b + 2 * a[i]) + 0.07 * math.sin(5 * a[i] + b)
+                out = rad[i] + sp.get('loose', 0.012) + math.cos(b) * thick * fold
+                V.append(c + D[i] * out + ax * (math.sin(b) * wide * fold + 0.006 * math.sin(2 * a[i])))
+                C.append(0.70 + 0.30 * (fold - 0.76) / 0.48 * (0.6 + 0.4 * math.cos(b)))
+        V = np.array(V)
+        F = sc.grid_faces(n, k, wrap_v=True)
+        F = np.concatenate([F, [((n - 1) * k + j, (n - 1) * k + (j + 1) % k, (j + 1) % k) for j in range(k)],
+                            [((n - 1) * k + j, (j + 1) % k, j) for j in range(k)]])
+        N = sc.smooth_normals(V, F)
+        if float(np.einsum('ij,ij->', N, V - np.repeat(c + D * rad[:, None], k, 0))) < 0:
+            N = -N
+        W = s.weights(V, names, tau=0.03)
+        m.add(V, N, F, np.clip(np.array(C), 0.35, 1)[:, None] * np.ones(3), W)
+
+        # The knot, at the nape and a little to the left.
+        kd = unit(back + right * -0.38)
+        kp = s.leave(c[None], kd[None])[0] + kd * (thick + 0.010 + sp.get('loose', 0.012))
+        self.ball(m, kp, (0.036, 0.026, 0.030), lambda q: (0.8 + 0.2 * q[:, 2:3]) * np.ones(3), 'chest', sub=1)
+        # The ends: ribbons laid over the back, wider and freer as they go.
+        L = sp.get('ends', 0.19)
+        k, up = 12, sp.get('lay', 0.020)
+        for e, (dx, reach) in enumerate(((-0.060, 1.0), (0.052, 0.80))):
+            t = np.linspace(0, 1, k)
+            x = kp[0] + dx * t ** 0.8 * 1.3
+            y = kp[1] - 0.01 - L * reach * t
+            top = s.cast(np.column_stack([x * 0.3, y, np.full(k, self.mid[2])]), np.column_stack([x * 0.7, np.zeros(k), np.full(k, 0.3)]), 0.4)
+            lie = top[:, 2] + up * step(0, 0.3, t)
+            z = np.maximum.accumulate(lie[::-1])[::-1] * 0.4 + lie * 0.6
+            z = z + 0.014 * np.sin(t * 7 + e * 2) * t + 0.035 * t ** 2
+            z[0] = kp[2] - 0.004
+            w = (0.019 + 0.024 * t ** 0.7) * sp.get('endw', 1.0)
+            V, C = [], []
+            for i in range(k):
+                for side in (-1, -0.33, 0.33, 1):
+                    V.append((x[i] + side * w[i], y[i] + 0.004 * abs(side), z[i] - 0.006 * side ** 2 + 0.006 * math.sin(side * 4 + t[i] * 6)))
+                    band = 0.34 if i in (7, 9) else 1.0
+                    C.append((0.84 + 0.16 * math.cos(side * 5)) * band * (0.65 + 0.35 * t[i] / 0.3 if t[i] < 0.3 else 1))
+            V, C = np.array(V), np.array(C)
+            F = sc.grid_faces(k, 4)
+            N = sc.smooth_normals(V, F)
+            if N[:, 2].mean() < 0:
+                N, F = -N, F[:, ::-1]
+            W = np.zeros((len(V), len(names)))
+            f1 = np.repeat(step(0.0, 0.35, t), 4)
+            f2 = np.repeat(step(0.35, 0.85, t), 4)
+            W[:, names.index('chest')] = 1 - f1
+            W[:, names.index('scarf1')] = f1 * (1 - f2)
+            W[:, names.index('scarf2')] = f2
+            thickness = 0.0045
+            # Two faces and a hem, so it is cloth and not paper.
+            m.add(V + N * thickness, N, F, C[:, None] * np.ones(3), W)
+            m.add(V - N * thickness, -N, F[:, ::-1], C[:, None] * 0.6 * np.ones(3), W)
+            rim = [i * 4 for i in range(k)] + [(k - 1) * 4 + j for j in (1, 2, 3)] + [i * 4 + 3 for i in range(k - 2, -1, -1)]
+            hem = np.concatenate([V[rim] + N[rim] * thickness, V[rim] - N[rim] * thickness])
+            q = len(rim)
+            HF = np.array([f for i in range(q - 1) for f in ((i, i + 1, i + 1 + q), (i, i + 1 + q, i + q))])
+            HN = np.concatenate([unit(V[rim] - V.reshape(k, 4, 3)[:, 1:3].mean((0, 1)))] * 2)
+            m.add(hem, HN, HF, np.concatenate([C[rim]] * 2)[:, None] * 0.8 * np.ones(3), np.concatenate([W[rim]] * 2))
+            # A cream fringe, whatever the seat.
+            for side in (-0.85, -0.42, 0.0, 0.42, 0.85):
+                p = np.array([x[-1] + side * w[-1], y[-1] + 0.002, z[-1]])
+                T, TN, TF = sc.tube([p, p + vec(side * 0.004, -0.018, 0.002), p + vec(side * 0.008, -0.034, -0.006)], [0.0056, 0.0066, 0.0030], 4)
+                coat.add(T, TN, TF, CREAM, self.one('scarf2'))
+        return m
+
+    def blanket(self, m, coat):
+        """A saddle cloth in the seat colour with a cream hem: the biggest thing a sofa sees."""
+        b = self.sp.get('saddle')
+        if not b:
+            return
+        s = self.s
+        names = list(self.bones)
+        y0, y1, deg = b
+        nu, nv = 8, 11
+        ys = np.linspace(y0, y1, nu)
+        an = np.radians(np.linspace(-deg, deg, nv))
+        hy, hz, cy, cz = self.span
+        P, D = [], []
+        for y in ys:
+            z = np.interp(y, [hy, self.mid[1], cy], [hz, self.mid[2], cz])
+            for a in an:
+                P.append((0, y, z - 0.01))
+                D.append((math.sin(a), 0, math.cos(a)))
+        V = s.leave(np.array(P), np.array(D))
+        N = s.normal(V)
+        U = np.repeat(np.linspace(0, 1, nu), nv)
+        S = np.tile(np.linspace(-1, 1, nv), nu)
+        edge = np.maximum(np.abs(U * 2 - 1), np.abs(S))
+        V = V + N * (0.017 - 0.006 * step(0.75, 1, edge))[:, None]
+        F = sc.grid_faces(nu, nv)
+        N = sc.smooth_normals(V, F)
+        if N[:, 2].mean() < 0:
+            N, F = -N, F[:, ::-1]
+        W = s.weights(V, names, 0.03)
+        quilt = 0.88 + 0.12 * np.cos(S * 9.4) * np.cos(U * 6.3)
+        m.add(V, N, F, quilt[:, None] * np.ones(3), W)
+        rim = [j for j in range(nv)] + [i * nv + nv - 1 for i in range(1, nu)] + [(nu - 1) * nv + j for j in range(nv - 2, -1, -1)] + [i * nv for i in range(nu - 2, 0, -1)]
+        T, TN, TF = sc.tube(V[rim] - N[rim] * 0.002, [0.0095] * len(rim), 4, closed=True)
+        coat.add(T, TN, TF, CREAM, np.repeat(W[rim], 4, 0))
+
+    # ............................................................... finish
+
+    def skin_col(self, P, N=None):
+        N = self.s.normal(P) if N is None else N
+        col = self.s.colour(P, self.pal)
+        for fn, front, inner in self.ears:
+            u, sd, t = fn.local(P)
+            f = unit(front)
+            inside = step(0.15, 0.5, N @ f) * step(0.85, 0.6, np.abs(sd) / np.maximum(fn.shape(np.clip(u, 0, 1)) * fn.width, 1e-3))
+            inside = inside * step(0.03, 0.15, u) * step(1.0, 0.85, u) * (fn(P) < 0.01)
+            col = mix(col, self.pal[inner], inside)
+        plain = col
+        col = self.sp['paint'](self, P, N, col)
+        col = mix(col, plain, self.s.owned(P, ('leg', 'paw')))  # markings stop at the legs
+        for _, _, c, d, r in self.eyes:  # the dark rim every animal has
+            col = mix(col, lin('#1d120d'), step(r * 1.42, r * 1.16, np.linalg.norm(P - c, axis=1)))
+        return col
+
+    def coat(self):
+        s, sp = self.s, self.sp
+        lo, hi = sp['box']
+
+        def detail(P):
+            y = step(self.hc[1] - 0.12, self.hc[1] - 0.02, P[:, 1]) * step(self.hc[2] - 0.17, self.hc[2] - 0.1, P[:, 2])
+            face = step(self.hc[1] + 0.0, self.hc[1] + 0.04, P[:, 1]) * y
+            paw = step(0.055, 0.035, P[:, 2]) * 0.55
+            ear = self.s.owned(P, ('ear', 'tuft')) * 0.75
+            return np.clip(0.2 + 0.2 * y + np.maximum(np.maximum(0.6 * face, paw), ear), 0, 1)
+        V, N, F = s.mesh(lo, hi, CELL, sp.get('faces', 4100), detail)
+        col = self.skin_col(V, N)
+        # Soft mottling, so no patch of coat is one flat colour.
+        q = V * 26
+        mottle = np.sin(q[:, 0] * 1.3 + 2 * np.sin(q[:, 1] * 0.7)) * np.sin(q[:, 1] * 1.1 + 1.7 * np.sin(q[:, 2] * 0.9))
+        col = col * (1 + 0.07 * mottle)[:, None]
+        ao = s.shade(V, N)
+        ground = 0.75 + 0.25 * step(0.0, 0.12, V[:, 2])
+        col = col * (0.42 + 0.58 * ao)[:, None] * ground[:, None]
+        fur = s.fur(V) * sp['fur']
+        for _, _, c, d, r in self.eyes:
+            fur = fur * step(r * 1.1, r * 2.2, np.linalg.norm(V - c, axis=1))
+        fur = fur * step(0.0, 0.05, np.linalg.norm(V - self.snout[1], axis=1) - sp['muzzle'][2] * 0.5)
+        b = sp.get('saddle')
+        if b:  # flattened under the cloth
+            a = np.degrees(np.abs(np.arctan2(V[:, 0], V[:, 2] - self.mid[2] + 0.02)))
+            under = step(b[0] - 0.02, b[0] + 0.01, V[:, 1]) * step(b[1] + 0.02, b[1] - 0.01, V[:, 1]) * step(b[2] + 14, b[2] - 2, a)
+            fur = fur * (1 - 0.8 * under)
+        if 'quills' in sp:
+            fur = fur * (1 - self.quill_mask(V))
+        m = Mesh()
+        m.add(V, N, F, np.clip(col, 0, 1), s.weights(V, list(self.bones)), fur=np.clip(fur, 0, sc.FUR_MAX))
+        self.face(m)
+        self.lantern(m)
+        for h in self.hard:
+            h(self, m)
+        if 'quills' in sp:
+            self.quills(m)
+        return m
+
+    def assemble(self):
+        sp = self.sp
+        self.trunk()
+        self.legs()
+        self.head()
+        sp['extra'](self)
+        # The cloth's and the lantern's bones; both need the neck.
+        kp = self.nape + vec(-0.03, -0.09, 0.05)
+        self.bone('scarf1', 'chest', kp)
+        self.bone('scarf2', 'scarf1', kp + vec(0, -0.11, -0.01))
+        lamp = self.s.cast(self.nape + vec(0, 0.0, -0.02), vec(*sp.get('lampat', (1, 0.42, -0.12))), 0.4)
+        self.bone('lantern', 'chest', lamp + unit(vec(1, 0.3, 0)) * 0.034 + vec(0, 0, 0.012))
+        coat = self.coat()
+        cloth = self.scarf(coat)
+        self.blanket(cloth, coat)
+        k = sp['scale']
+        for m in (coat.pack(), cloth.pack()):
+            m.V = m.V * k
+        coat.fur = coat.fur * k
+        self.bones = {n: (p, tuple(x * k for x in at), ex) for n, (p, at, ex) in self.bones.items()}
+        return coat, cloth
 
 
-def tail(sp, M, bl, bz, bh):
-    kind = sp['tail']
-    back = -bl * 0.98
-    if kind == 'puff':
-        blob('tail', (0, back - 0.02, bz + bh * 0.3), (0.06, 0.05, 0.06), M.PALE)
-    elif kind == 'stub':
-        blob('tail', (0, back, bz), (0.035, 0.04, 0.03), M.FUR)
-    elif kind == 'string':
-        pts = [(0, back + 0.02, bz - bh * 0.2), (0, back - 0.1, bz - bh * 0.3), (0.04, back - 0.2, bz - bh * 0.1),
-               (0.07, back - 0.26, bz + 0.05)]
-        for a, b in zip(pts, pts[1:]):
-            cone('tail', a, b, 0.013, 0.009, M.PINK, verts=6)
-    elif kind == 'thin':
-        cone('tail', (0, back + 0.02, bz - bh * 0.1), (0, back - 0.16, bz - bh * 0.35), 0.02, 0.006, M.FUR, verts=6)
-    elif kind == 'plume':
-        blob('tail', (0, back - 0.06, bz + 0.12), (0.085, 0.08, 0.2), M.FUR, rot=(-18, 0, 0))
-        blob('tail_curl', (0, back - 0.02, bz + 0.3), (0.08, 0.1, 0.07), M.FUR, rot=(25, 0, 0))
-    elif kind == 'brush':
-        blob('tail', (0, back - 0.15, bz - 0.01), (0.065, 0.19, 0.065), M.FUR, rot=(-12, 0, 0))
-        blob('tail_tip', (0, back - 0.32, bz - 0.05), (0.045, 0.06, 0.045), M.PALE, rot=(-12, 0, 0))
-    elif kind == 'flat':
-        blob('tail', (0, back - 0.14, bz - bh * 0.55), (0.055, 0.19, 0.026), M.FUR, rot=(-6, 0, 0))
-    elif kind == 'blacktip':
-        blob('tail', (0, back - 0.11, bz - 0.01), (0.032, 0.14, 0.032), M.FUR, rot=(-15, 0, 0))
-        blob('tail_tip', (0, back - 0.24, bz - 0.04), (0.034, 0.05, 0.034), M.DARK, rot=(-15, 0, 0))
+# ------------------------------------------------------------------ export
 
 
-def spines(sp, M, bw, bl, bh, bz, hy, hr):
-    """A coat of short cones over the back half of the body, pointing out."""
-    rows = 7
-    for i in range(rows):
-        v = (i + 0.5) / rows  # front (0) -> back (1)
-        y = bl * (0.75 - 1.65 * v)
-        n_around = 9
-        for j in range(n_around):
-            u = (j + 0.5) / n_around
-            a = math.radians(-15 + u * 210)  # over the top, side to side
-            # Point on the body ellipsoid along the (x, z) direction at this y.
-            k = math.sqrt(max(0.0, 1 - (y / bl) ** 2))
-            x = math.cos(a) * bw * k
-            z = bz + math.sin(a) * bh * k
-            if z < bz - bh * 0.1:
-                continue
-            n = Vector((x / bw ** 2, y / bl ** 2, (z - bz) / bh ** 2)).normalized()
-            p0 = Vector((x, y, z)) - n * 0.01
-            p1 = p0 + (n + Vector((0, -0.6, 0.15))).normalized() * 0.09
-            cone('spine', p0, p1, 0.022, 0.002, M.SPINE, verts=4)
-    # A fringe of spines over the brow.
-    for sx in (-0.5, 0, 0.5):
-        p0 = Vector((sx * hr, hy - hr * 0.4, bz + bh * 0.55 + hr * 0.75))
-        cone('spine', p0, p0 + Vector((sx * 0.02, -0.06, 0.04)), 0.02, 0.002, M.SPINE, verts=4)
+def build(name):
+    c = Critter(SPECIES[name]())
+    coat, cloth = c.assemble()
+    print('HH_MESH %s coat %d tris %d verts, scarf %d tris, %d bones' % (name, len(coat.F), len(coat.V), len(cloth.F), len(c.bones)))
+    return c, coat, cloth
 
 
-# ------------------------------------------------------------ scene assembly
+def export_glb(name, path):
+    c, coat, cloth = build(name)
+    g = GAITS[c.sp['gait']]
+    hip = (0, 0, c.mid[2] * c.sp['scale'])
+    for t in ('tripod_a', 'tripod_b'):
+        c.bones[t] = ('root', hip, {'gait_stride': g['stride'], 'gait_lift': g['lift']})
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sc.write_glb(path, c.bones, [('coat', coat), ('scarf', cloth)], dict(g['life'], gait=c.sp['gait']))
+    print('HH_WROTE %s %d KB' % (path, os.path.getsize(path) // 1024))
 
 
-def build(name, scarf_hex):
+# ------------------------------------------------------------------- render
+
+
+def posed(m, c, pose):
+    """Linear-blend skinning, for the portraits: bone -> (rx, ry, rz) in Blender degrees, or a shift."""
+    names = list(c.bones)
+    M = {}
+    for n in names:
+        parent, at, _ = c.bones[n]
+        R = np.eye(4)
+        r = pose.get(n)
+        if r:
+            at = vec(*at)
+            R[:3, :3] = rot(*r)
+            R[:3, 3] = at - R[:3, :3] @ at
+        M[n] = (M[parent] if parent else np.eye(4)) @ R
+    A = np.stack([M[n] for n in names])
+    B = np.einsum('vb,bij->vij', m.W, A)
+    V = np.einsum('vij,vj->vi', B[:, :3, :3], m.V) + B[:, :3, 3]
+    N = unit(np.einsum('vij,vj->vi', B[:, :3, :3], m.N))
+    return V, N
+
+
+def show(name, m, V, N, material):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(V.tolist(), [], m.F.tolist())
+    me.polygons.foreach_set('use_smooth', [True] * len(m.F))
+    me.use_auto_smooth = True
+    me.normals_split_custom_set_from_vertices(N.tolist())
+    a = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    a.data.foreach_set('color', np.column_stack([m.C, np.ones(len(m.C))]).reshape(-1).astype(np.float32))
+    k = me.attributes.new('kind', 'FLOAT', 'POINT')
+    k.data.foreach_set('value', m.kind.astype(np.float32))
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(ob)
+    me.materials.append(material)
+    return ob
+
+
+def shader(name, tint=None, hair=False):
+    mt = bpy.data.materials.new(name)
+    mt.use_nodes = True
+    nt = mt.node_tree
+    b = nt.nodes['Principled BSDF']
+    at = nt.nodes.new('ShaderNodeAttribute')
+    at.attribute_name = 'Col'
+    col = at.outputs['Color']
+    if tint is not None:
+        mx = nt.nodes.new('ShaderNodeMixRGB')
+        mx.blend_type = 'MULTIPLY'
+        mx.inputs[0].default_value = 1
+        mx.inputs[2].default_value = (*tint, 1)
+        nt.links.new(col, mx.inputs[1])
+        col = mx.outputs[0]
+    nt.links.new(col, b.inputs['Base Color'])
+    b.inputs['Specular'].default_value = 0.25
+    if hair:
+        b.inputs['Roughness'].default_value = 0.6
+        b.inputs['Sheen'].default_value = 0.3
+        return mt
+    k = nt.nodes.new('ShaderNodeAttribute')
+    k.attribute_name = 'kind'
+    ramp = nt.nodes.new('ShaderNodeMapRange')
+    ramp.inputs['From Max'].default_value = 0.5
+    ramp.inputs['To Min'].default_value = 0.85
+    ramp.inputs['To Max'].default_value = 0.08
+    nt.links.new(k.outputs['Fac'], ramp.inputs['Value'])
+    nt.links.new(ramp.outputs['Result'], b.inputs['Roughness'])
+    glow = nt.nodes.new('ShaderNodeMapRange')
+    glow.inputs['From Min'].default_value = 0.55
+    glow.inputs['To Max'].default_value = 3.0
+    nt.links.new(k.outputs['Fac'], glow.inputs['Value'])
+    nt.links.new(col, b.inputs['Emission'])
+    nt.links.new(glow.outputs['Result'], b.inputs['Emission Strength'])
+    return mt
+
+
+def hair(m, V, N, count):
+    """Real strands for the renders: what the board's fur shells stand in for."""
+    tri = V[m.F]
+    furry = m.fur[m.F].mean(1)
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) * (furry > 0.0025)
+    cum = np.cumsum(area) / area.sum()
+    i = np.arange(count) + 0.5
+    f = np.searchsorted(cum, frac(i * 0.7548776662))
+    a, b = frac(i * 0.5698402909), hash1(i, 5.0)
+    s = np.sqrt(a)
+    w = np.stack([1 - s, s * (1 - b), s * b], 1)[:, :, None]
+    F = m.F[f]
+    P, Nn = (V[F] * w).sum(1), unit((N[F] * w).sum(1))
+    C, L = (m.C[F] * w).sum(1), (m.fur[F] * w[:, :, 0]).sum(1)
+    comb = vec(0, -1, -0.45) + (np.stack([hash1(i, 1.0), hash1(i, 2.0), hash1(i, 3.0)], 1) - 0.5) * 0.9
+    comb = comb - Nn * np.einsum('ij,ij->i', comb, Nn)[:, None]
+    L = L * (0.6 + 0.6 * hash1(i, 9.0))
+    k = 5
+    t = np.linspace(0, 1, k)
+    X = P[:, None] + Nn[:, None] * (L[:, None] * (t - 0.28 * t ** 2))[..., None] + comb[:, None] * (L[:, None] * 0.75 * t ** 1.7)[..., None]
+    me = bpy.data.meshes.new('fur')
+    me.vertices.add(count * k)
+    me.vertices.foreach_set('co', X.reshape(-1).astype(np.float32))
+    e = np.arange(count * k).reshape(count, k)
+    e = np.stack([e[:, :-1], e[:, 1:]], 2).reshape(-1)
+    me.edges.add(len(e) // 2)
+    me.edges.foreach_set('vertices', e.astype(np.int32))
+    ra = me.attributes.new('thick', 'FLOAT', 'POINT')
+    ra.data.foreach_set('value', np.tile(0.0011 * (1 - 0.8 * t), count).astype(np.float32))
+    ca = me.attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    tone = (0.72 + 0.62 * t)[None, :, None] * (0.88 + 0.24 * hash1(i, 11.0))[:, None, None]
+    col = np.clip(C[:, None] * tone, 0, 1)
+    ca.data.foreach_set('color', np.concatenate([col, np.ones((count, k, 1))], 2).reshape(-1).astype(np.float32))
+    lines = bpy.data.objects.new('lines', me)
+    bpy.context.collection.objects.link(lines)
+    lines.hide_render = True
+    ob = bpy.data.objects.new('fur', bpy.data.hair_curves.new('fur'))
+    bpy.context.collection.objects.link(ob)
+    # Lines to strands: Cycles draws curves as real hair.
+    ng = bpy.data.node_groups.new('strands', 'GeometryNodeTree')
+    ng.inputs.new('NodeSocketGeometry', 'in')
+    ng.outputs.new('NodeSocketGeometry', 'out')
+    nodes, link = ng.nodes, ng.links.new
+    chain = [nodes.new(n) for n in ('GeometryNodeObjectInfo', 'GeometryNodeMeshToCurve', 'GeometryNodeSetCurveRadius', 'GeometryNodeSetMaterial', 'NodeGroupOutput')]
+    chain[0].inputs['Object'].default_value = lines
+    link(chain[0].outputs['Geometry'], chain[1].inputs[0])
+    for x, y in zip(chain[1:], chain[2:]):
+        link(x.outputs[0], y.inputs[0])
+    thick = nodes.new('GeometryNodeInputNamedAttribute')
+    thick.data_type = 'FLOAT'
+    thick.inputs['Name'].default_value = 'thick'
+    link(next(o for o in thick.outputs if o.identifier == 'Attribute_Float'), chain[2].inputs['Radius'])
+    chain[3].inputs['Material'].default_value = shader('hair', hair=True)
+    ob.modifiers.new('strands', 'NODES').node_group = ng
+    return ob
+
+
+def stage(parts, scarf, strands):
+    """An empty scene with the animal in it. Returns its bounding box."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sp = dict(SPECIES[name], gait=gait_of(name))
-    critter(sp, Mats(sp, scarf_hex))
-    s = sp['size']
-    if s != 1.0:
-        # Parentless objects only: a leg under a gait empty is already scaled
-        # (and moved) through its parent, and scaling it again would double it.
-        for ob in bpy.data.objects:
-            if ob.parent is not None:
-                continue
-            ob.location = ob.location * s
-            ob.scale = ob.scale * s
-    return sp
+    (coat, cv, cn), (cloth, sv, sn) = parts
+    show('coat', coat, cv, cn, shader('coat'))
+    show('scarf', cloth, sv, sn, shader('scarf', tint=lin(scarf)))
+    hair(coat, cv, cn, strands)
+    return np.minimum(cv.min(0), sv.min(0)), np.maximum(cv.max(0), sv.max(0))
 
 
-def portrait(name, path):
-    build(name, PORTRAIT_SCARF)
-
-    # Frame the whole animal, whatever sticks out: a hare's ears, a squirrel's
-    # plume. The bounding box of every mesh sets both the aim and the distance.
-    bpy.context.view_layer.update()
-    lo = Vector((1e9, 1e9, 1e9))
-    hi = Vector((-1e9, -1e9, -1e9))
-    for ob in bpy.data.objects:
-        if ob.type != 'MESH':
-            continue
-        for corner in ob.bound_box:
-            w = ob.matrix_world @ Vector(corner)
-            lo = Vector(map(min, lo, w))
-            hi = Vector(map(max, hi, w))
-    centre = (lo + hi) / 2
-    radius = (hi - lo).length / 2
-
-    bpy.ops.object.empty_add(location=centre)
-    aim = bpy.context.active_object
-
-    def area(n, loc, energy, size, color=(1, 1, 1)):
+def light(aim):
+    def area(n, loc, energy, size, color):
         d = bpy.data.lights.new(n, 'AREA')
         d.energy, d.size, d.color = energy, size, color
         o = bpy.data.objects.new(n, d)
         o.location = loc
         bpy.context.collection.objects.link(o)
         o.constraints.new('TRACK_TO').target = aim
-
-    area('key', (-1.2, 2.0, 2.2), 260, 2.0, color=(1.0, 0.95, 0.86))
-    area('fill', (1.8, 1.2, 0.8), 70, 2.4, color=(0.8, 0.88, 1.0))
-    area('rim', (0.6, -1.8, 1.6), 160, 1.4, color=(1.0, 0.92, 0.8))
-
+    area('key', (-1.5, 1.9, 1.7), 95, 1.2, (1.0, 0.86, 0.66))
+    area('fill', (1.8, 1.4, 0.9), 26, 2.4, (0.68, 0.82, 1.0))
+    area('rim', (0.9, -1.9, 1.6), 190, 0.8, (1.0, 0.78, 0.46))
     world = bpy.data.worlds.new('world')
     bpy.context.scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = (0.32, 0.36, 0.3, 1)
-    bg.inputs['Strength'].default_value = 0.6
+    bg.inputs['Color'].default_value = (0.30, 0.36, 0.34, 1)
+    bg.inputs['Strength'].default_value = 0.55
 
-    cam_data = bpy.data.cameras.new('cam')
-    cam_data.type = 'PERSP'
-    cam_data.lens = 70
-    cam = bpy.data.objects.new('cam', cam_data)
-    bpy.context.collection.objects.link(cam)
-    bpy.context.scene.camera = cam
-    cam.constraints.new('TRACK_TO').target = aim
-    # Half the 36 mm sensor over the lens is tan(half-FOV). The box diagonal
-    # overstates the silhouette, hence the 0.85.
-    el, az = math.radians(16), math.radians(34)
-    dist = radius * 0.85 / (18 / cam_data.lens)
-    cam.location = (aim.location.x + dist * math.cos(el) * math.sin(az),
-                    aim.location.y + dist * math.cos(el) * math.cos(az),
-                    aim.location.z + dist * math.sin(el))
 
-    sc = bpy.context.scene
-    sc.render.engine = 'CYCLES'
-    sc.cycles.device = 'CPU'  # Todd's rule: ask before using the GPU.
-    sc.cycles.samples = SAMPLES
-    sc.cycles.use_denoising = True
-    sc.render.film_transparent = True
-    sc.render.resolution_x = sc.render.resolution_y = RES
-    sc.render.image_settings.file_format = 'PNG'
-    sc.render.image_settings.color_mode = 'RGBA'
-    sc.view_settings.view_transform = 'Filmic'
-    sc.view_settings.look = 'Medium High Contrast'
-
-    out = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
+def shoot(centre, radius, az, el, path, res, samples, lens=70, tight=0.85):
+    sc_ = bpy.context.scene
+    aim = bpy.data.objects.get('aim')
+    if not aim:
+        aim = bpy.data.objects.new('aim', None)
+        bpy.context.collection.objects.link(aim)
+    aim.location = centre
+    if not sc_.camera:
+        light(aim)
+        d = bpy.data.cameras.new('cam')
+        cam = bpy.data.objects.new('cam', d)
+        bpy.context.collection.objects.link(cam)
+        sc_.camera = cam
+        cam.constraints.new('TRACK_TO').target = aim
+    cam = sc_.camera
+    cam.data.lens = lens
+    el, az = math.radians(el), math.radians(az)
+    dist = radius * tight / (18 / lens)
+    cam.location = Vector(centre) + dist * Vector((math.cos(el) * math.sin(az), math.cos(el) * math.cos(az), math.sin(el)))
+    sc_.render.engine = 'CYCLES'
+    sc_.cycles.device = 'CPU'  # Todd's rule: ask before using the GPU.
+    sc_.cycles.samples = samples
+    sc_.cycles.use_denoising = True
+    sc_.render.threads_mode = 'FIXED'
+    sc_.render.threads = 14
+    sc_.render.film_transparent = True
+    sc_.render.resolution_x = sc_.render.resolution_y = res
+    sc_.render.image_settings.file_format = 'PNG'
+    sc_.render.image_settings.color_mode = 'RGBA'
+    sc_.view_settings.view_transform = 'Filmic'
+    sc_.view_settings.look = 'Medium High Contrast'
+    out = os.path.abspath(path)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    sc.render.filepath = out
+    sc_.render.filepath = out
     bpy.ops.render.render(write_still=True)
     print('HH_WROTE %s' % out)
 
 
-def export_glb(name, path):
-    build(name, '#ffffff')
-    out = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', use_selection=False, export_apply=True,
-                              export_extras=True)
-    print('HH_WROTE %s' % out)
+def portrait(name, path):
+    c, coat, cloth = build(name)
+    pose = dict(PORTRAIT_POSE, **c.sp.get('pose', {}))
+    parts = [(m, *posed(m, c, pose)) for m in (coat, cloth)]
+    lo, hi = stage(parts, PORTRAIT_SCARF, 60000)
+    centre, radius = (lo + hi) / 2, float(np.linalg.norm(hi - lo)) / 2
+    shoot(centre, radius, 34, 14, path, RES, SAMPLES)
 
 
-names = [arg('--species', '')] if arg('--species', '') else list(SPECIES)
+# Head turned to the camera and tipped, a paw up: caught mid-thought, not mid-air.
+PORTRAIT_POSE = {'head': (4, 7, -20), 'leg_fr': (32, 0, 0), 'shin_fr': (-62, 0, 0), 'paw_fr': (-20, 0, 0)}
+
+
+def sheet(name, out):
+    c, coat, cloth = build(name)
+    parts = [(m, m.V, m.N) for m in (coat, cloth)]
+    lo, hi = stage(parts, arg('--scarf', '#3a86ff'), 45000)
+    centre, radius = (lo + hi) / 2, float(np.linalg.norm(hi - lo)) / 2
+    for view, az, el in (('front', 35, 14), ('back', 200, 48), ('side', 92, 8)):
+        shoot(centre, radius, az, el, os.path.join(out, '%s-%s.png' % (name, view)), RES, SAMPLES)
+
+
+names = arg('--species', '').split(',') if arg('--species', '') else list(SPECIES)
 if flag('--export-glb'):
     for n in names:
         export_glb(n, os.path.join(GLB_DIR, 'racer-%s.glb' % n))
 if flag('--portraits'):
     for n in names:
         portrait(n, os.path.join(PNG_DIR, '%s.png' % n))
+if flag('--sheet'):
+    for n in names:
+        sheet(n, arg('--sheet', '.'))
