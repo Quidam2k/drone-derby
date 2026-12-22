@@ -15,7 +15,6 @@ import * as THREE from 'three';
 import { FrameGovernor } from '../../components/board3d/frameGovernor';
 import { detectQuality, QUALITY, qualityPinned } from '../../components/board3d/quality';
 import { attachViewControls } from '../../components/board3d/controls';
-import { EffectField } from '../../components/board3d/effects';
 import { loadChassis, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
   cameraOffset,
@@ -56,12 +55,10 @@ import { stackIndex } from '../../components/replay/stacking';
 import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor } from '../engine';
 import {
   DANGER_COLOR,
-  HEX_SURFACES,
   hexTextureUrl,
   tileLook,
   tileSurface,
   type HexBoardProps,
-  type HexSurface,
 } from './hexBoardShared';
 import {
   ANTS_PER_LANE,
@@ -89,9 +86,9 @@ import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
 import { buildSpectators } from './spectators';
 import { buildWoodland, type Woodland } from './woodland';
 import { createDaylight } from './daylight';
+import { HexFx } from './hexFx';
 import { buildTurf } from './turf';
 import { buildWater, type Water } from './water';
-import { bumpRingRiders } from '../../components/replay/eventPresentation';
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
@@ -130,7 +127,6 @@ const CAMERA_RATE = 3.2;
 /** How far back the follow-my-racer camera stands. */
 const ROBOT_DISTANCE = 24;
 const GHOST_BADGE_SIZE = 0.34;
-const BEAM_AXIS = new THREE.Vector3(1, 0, 0);
 /** The Trapdoor Spider's burrow: rim top (the lid's hinge height), lid radius. */
 const LID_HINGE_Y = 0.042;
 const LID_RADIUS = 0.3;
@@ -208,37 +204,21 @@ interface BoardMeshes {
   dispose(): void;
 }
 
-/** The woodland tile textures. A missing one leaves that surface flat-coloured. */
-interface BoardArt {
-  surfaces: Partial<Record<HexSurface, THREE.Texture>>;
+/** The outer lawn's grass. Missing, the lawn is flat-coloured. */
+async function loadGrass(renderer: THREE.WebGLRenderer): Promise<THREE.Texture | null> {
+  try {
+    const t = await new THREE.TextureLoader().loadAsync(hexTextureUrl('grass'));
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    return t;
+  } catch (err) {
+    console.warn('[hex3d] texture grass failed to load', err);
+    return null;
+  }
 }
 
-async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
-  const loader = new THREE.TextureLoader();
-  const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-  const load = (name: string) =>
-    loader
-      .loadAsync(hexTextureUrl(name))
-      .then((t) => {
-        t.colorSpace = THREE.SRGBColorSpace;
-        t.anisotropy = anisotropy;
-        return t;
-      })
-      .catch((err) => {
-        console.warn(`[hex3d] texture ${name} failed to load`, err);
-        return null;
-      });
-  const maps = await Promise.all(HEX_SURFACES.map(load));
-  const surfaces: BoardArt['surfaces'] = {};
-  HEX_SURFACES.forEach((s, i) => {
-    const t = maps[i];
-    if (t) surfaces[s] = t;
-  });
-  return { surfaces };
-}
-
-/** Ants are drawn half as big again as they are modelled, to be seen from the sofa. */
-const ANT_SIZE = 1.5;
+/** Ants are drawn bigger than they are modelled, to be seen from the sofa. */
+const ANT_SIZE = 1.3;
 const CARGO = ['#8fbf3f', '#6fa83a', '#f2b8cf', '#a9cf5a', '#f6e27a', '#7fb544', '#ffffff'];
 
 /** A curled bit of leaf held up over an ant's back, in the ant's own frame (it faces -z). */
@@ -538,26 +518,10 @@ export async function createHexScene(
   const key = day.sun;
   key.castShadow = governor.step.shadows;
 
-  const beamGeom = new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2);
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: DANGER_COLOR,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const beam = new THREE.Mesh(beamGeom, beamMat);
-  beam.visible = false;
-  scene.add(beam);
-
-  const fxGroup = new THREE.Group();
-  scene.add(fxGroup);
-  const effects = new EffectField(fxGroup);
-
-  const [chassis, racerModels, art, pieces, postModule] = await Promise.all([
+  const [chassis, racerModels, grass, pieces, postModule] = await Promise.all([
     loadChassis(),
     loadRacerModels(RACER_IDS, quality !== 'high'),
-    loadBoardArt(renderer),
+    loadGrass(renderer),
     loadHexPieces(),
     // The finishing pass (bloom, grade) is for the TV and desktop only.
     quality === 'high' && governor.step.post ? import('../../components/board3d/post').catch(() => null) : null,
@@ -580,7 +544,7 @@ export async function createHexScene(
   scene.add(meshes.group);
   const woodlandFor = (b: HexBoardDef): Woodland =>
     buildWoodland(b, {
-      grass: art.surfaces.grass ?? null,
+      grass,
       high: quality === 'high',
       portalColor: (c) => tileLook({ kind: 'portal', color: c as PortalColor }, { q: 0, r: 0 }).color,
     });
@@ -644,7 +608,6 @@ export async function createHexScene(
   let lastEvent: HexEvent | null | undefined;
   let settled = false;
   const tmp = new THREE.Vector3();
-  const tmpTo = new THREE.Vector3();
 
   const still = () => REDUCED_MOTION?.matches ?? false;
   const ground = (h: Hex, out = tmp) => {
@@ -655,7 +618,7 @@ export async function createHexScene(
   day.aim(bounds);
 
   function rebuildBoard(next: HexBoardDef): void {
-    effects.reset();
+    fx.reset();
     scene.remove(meshes.group);
     meshes.dispose();
     board = next;
@@ -812,39 +775,9 @@ export async function createHexScene(
     return FACINGS.find(off) ?? null;
   }
 
-  function updateBeam(e: HexEvent | null | undefined): void {
-    if (!e || e.type !== 'laser-fired' || e.path.length === 0) {
-      beam.visible = false;
-      return;
-    }
-    const v = facingVector(e.facing);
-    const from = ground(e.origin).setY(BEAM_HEIGHT);
-    let color: THREE.ColorRepresentation = DANGER_COLOR;
-    if (e.source === 'racer') {
-      const seat = Math.max(0, current.visual.racers.findIndex((r) => r.player === e.shooter));
-      color = SEAT_COLORS[seat % SEAT_COLORS.length];
-      // Start at the muzzle, not the middle of the shooter.
-      from.x += v.x * 0.3;
-      from.z += v.z * 0.3;
-    }
-    const to = ground(e.path[e.path.length - 1], tmpTo).setY(BEAM_HEIGHT);
-    if (!e.hit) {
-      // Nothing stopped it: carry on to the far side of the last hex.
-      to.x += v.x * 0.45;
-      to.z += v.z * 0.45;
-    }
-    const length = from.distanceTo(to);
-    if (length < 0.01) {
-      beam.visible = false;
-      return;
-    }
-    beam.position.copy(from).lerp(to, 0.5);
-    beam.scale.set(length, 1, 1);
-    beam.quaternion.setFromUnitVectors(BEAM_AXIS, to.clone().sub(from).normalize());
-    beamMat.color.set(color);
-    beam.visible = true;
-    if (e.hit) effects.impact(to);
-  }
+  /** Every event's burst of leaves, dust and light. */
+  const fx = new HexFx({ board: () => board, racers: () => current.visual.racers, edge: edgeDirection }, quality === 'high');
+  scene.add(fx.group);
 
   const inWater = (h: Hex) => {
     const tile = board.cells[hexKey(h)];
@@ -853,35 +786,17 @@ export async function createHexScene(
 
   /** One new event → its visible consequence. All fixed-length, all cosmetic. */
   function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
-    updateBeam(e);
     if (!e) return;
+    fx.play(e, isStill);
     switch (e.type) {
-      case 'damage': {
+      case 'damage':
         rigs.get(e.player)?.hit();
-        const hurt = racerOf(e.player);
-        // Spines and bully are racer-on-racer: the hit flinch above is enough.
-        if (hurt && e.source && e.source !== 'spines' && e.source !== 'bully') {
-          effects.hazardPulse(ground(hurt.pos), e.source);
-        }
         break;
-      }
-      case 'repair': {
-        const fixed = racerOf(e.player);
-        if (fixed) effects.repair(ground(fixed.pos));
+      case 'racer-blocked':
+        rigs.get(e.player)?.recoilWorld(facingVector(e.dir), isStill);
         break;
-      }
-      case 'racer-blocked': {
-        const v = facingVector(e.dir);
-        effects.bump(ground(e.at), v);
-        rigs.get(e.player)?.recoilWorld(v, isStill);
-        break;
-      }
       case 'pusher-fired':
-        effects.bump(ground(e.at), facingVector(e.dir));
         if (!isStill) woodland.ram(e.at);
-        break;
-      case 'racer-moved':
-        if (e.pushed) lifeOf(e.player)?.react('carried');
         break;
       case 'conveyor-moved':
         lifeOf(e.player)?.react('carried');
@@ -893,39 +808,23 @@ export async function createHexScene(
         }
         break;
       case 'racer-moved':
+        if (e.pushed) lifeOf(e.player)?.react('carried');
         if (!isStill && inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), inWater(e.from) ? 0.6 : 1, 0.16);
         break;
       case 'conveyor-bumped': {
         // #8413: every rider lunges toward the hex it couldn't have and slides
-        // back, together. The ring marks where they met: the contested hex for
-        // a clash, the shared edge otherwise (one ring for a swap).
+        // back, together.
         for (const r of e.riders) {
           const from = hexToWorld(r.from);
           const to = hexToWorld(r.to);
           const len = Math.hypot(to.x - from.x, to.z - from.z) || 1;
           rigs.get(r.player)?.lungeWorld({ x: (to.x - from.x) / len, z: (to.z - from.z) / len }, isStill);
         }
-        for (const r of bumpRingRiders(e)) {
-          const from = hexToWorld(r.from);
-          const to = hexToWorld(r.to);
-          if (e.reason === 'clash') effects.bump(ground(r.to), null);
-          else effects.bump(tmpTo.set((from.x + to.x) / 2, 0, (from.z + to.z) / 2), null);
-        }
         if (e.riders.some((r) => board.cells[hexKey(r.from)]?.kind === 'conveyor')) meshes.hurry();
         break;
       }
-      case 'crusher-crushed':
-        effects.slam(ground(e.at));
-        effects.impact(ground(e.at));
-        break;
       case 'racer-teleported':
         rigs.get(e.player)?.snap();
-        effects.repair(ground(e.from));
-        effects.land(ground(e.to, tmpTo));
-        effects.teleport(ground(e.from), tmpTo);
-        break;
-      case 'repulsed':
-        effects.bump(ground(e.from), null);
         break;
       case 'racer-fell': {
         const rig = rigs.get(e.player);
@@ -937,37 +836,29 @@ export async function createHexScene(
       }
       case 'racer-destroyed':
         rigs.get(e.player)?.explode();
-        effects.blast(ground(e.at));
         break;
       case 'racer-respawned': {
         const c = hexToWorld(e.pos);
         rigs.get(e.player)?.respawnAtWorld(c.x, c.z, facingYaw(e.facing), isStill);
-        effects.land(ground(e.pos));
         break;
       }
       case 'checkpoint-claimed': {
         const at = racerOf(e.player);
-        if (at) {
-          effects.checkpointPop(ground(at.pos), null);
-          if (!isStill) {
-            woodland.celebrate(at.pos, false);
-            crowd.cheer(1.6);
-            lifeOf(e.player)?.react('claim');
-          }
+        if (at && !isStill) {
+          woodland.celebrate(at.pos, false);
+          crowd.cheer(1.6);
+          lifeOf(e.player)?.react('claim');
         }
         break;
       }
       case 'game-won': {
         const winner = racerOf(e.player);
-        if (winner) {
+        if (winner && !isStill) {
           const at = hexToWorld(winner.pos);
-          if (!isStill) win = { t: 0, x: at.x, z: at.z };
-          effects.winBurst(ground(winner.pos));
-          if (!isStill) {
-            woodland.celebrate(winner.pos, true);
-            crowd.cheer(4);
-            lifeOf(e.player)?.react('cheer', 9);
-          }
+          win = { t: 0, x: at.x, z: at.z };
+          woodland.celebrate(winner.pos, true);
+          crowd.cheer(4);
+          lifeOf(e.player)?.react('cheer', 9);
         }
         break;
       }
@@ -1076,7 +967,7 @@ export async function createHexScene(
     let moving = stepCamera(dt);
     for (const rig of rigs.values()) moving = rig.step(dt) || moving;
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
-    moving = effects.step(dt, camera.quaternion) || moving;
+    moving = fx.step(dt) || moving;
     moving = meshes.step(dt) || moving;
     moving = woodland.step(dt) || moving;
     woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
@@ -1210,7 +1101,6 @@ export async function createHexScene(
     const e = next.currentEvent;
     if (e !== lastEvent) {
       lastEvent = e;
-      effects.still = isStill;
       // The visual state is always the truth: finish whatever was playing
       // before starting the next thing, so a scrub can never strand a rig.
       for (const rig of rigs.values()) rig.finishAnim();
@@ -1270,15 +1160,13 @@ export async function createHexScene(
       for (const rig of rigs.values()) rig.dispose();
       for (const g of ghostSlots) dropGhost(g);
       dropTrail();
-      effects.dispose();
+      fx.dispose();
       meshes.dispose();
       woodland.dispose();
       crowd.dispose();
       marks.dispose();
       pieces?.dispose();
-      for (const t of Object.values(art.surfaces)) t.dispose();
-      beamGeom.dispose();
-      beamMat.dispose();
+      grass?.dispose();
       post?.dispose();
       day.dispose();
       renderer.dispose();
