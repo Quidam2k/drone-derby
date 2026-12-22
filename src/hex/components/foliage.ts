@@ -980,9 +980,9 @@ export function brambleGeometry(leaves: number, canes: number): THREE.BufferGeom
   for (let i = 0; i < canes; i++) {
     const a = (i / canes) * Math.PI * 2 + 0.4;
     const far = 0.85 + rnd() * 0.35;
-    const h = 0.7 + rnd() * 0.35;
+    const h = 0.52 + rnd() * 0.25;
     const arc = [0, 0.25, 0.5, 0.75, 1].map((t) => V(Math.cos(a) * far * t, h * Math.sin(Math.PI * (0.08 + t * 0.86)), Math.sin(a) * far * t));
-    plant.tube(arc, 0.022, 0.009, '#7a4038', [0, 0.05], 3);
+    plant.tube(arc, 0.02, 0.008, '#4c4a2c', [0, 0.05], 3);
     for (let k = 0; k < 2; k++) {
       const p = arc[2 + (k % 2)].clone().add(V((rnd() - 0.5) * 0.12, -0.03, (rnd() - 0.5) * 0.12));
       plant.ball(p, V(0.034, 0.04, 0.034), ['#2a1026', '#8d1a35', '#c23b3b'][(i + k) % 3], 0, 0.5, 0.03);
