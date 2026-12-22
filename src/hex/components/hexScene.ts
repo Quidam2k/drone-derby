@@ -17,8 +17,6 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { attachViewControls } from '../../components/board3d/controls';
 import { EffectField } from '../../components/board3d/effects';
-import { KEY_REST } from '../../components/board3d/lightMath';
-import { addGroundShadow } from '../../components/board3d/stage';
 import { loadChassis, mergeByMaterial, RobotRig, SEAT_COLORS } from '../../components/board3d/robots';
 import {
   boardHalfExtents,
@@ -41,12 +39,11 @@ import { ROBOT_RADIUS, TV_FRAME_LIFT } from '../../components/board3d/camera';
 import { planHexShot, type HexDirectorContext, type HexShot } from './hexDirectorMath';
 import { FACINGS, RACER_IDS, hexKey, inBounds, opposite, parseKey, sameHex, step } from '../engine';
 import { stackIndex } from '../../components/replay/stacking';
-import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, RacerId } from '../engine';
+import type { Facing, Hex, HexBoardDef, HexEvent, PlayerId, PortalColor, RacerId } from '../engine';
 import {
   DANGER_COLOR,
   EARTH_TEXTURE,
   HEX_SURFACES,
-  WALL_COLOR,
   hexTextureUrl,
   racerModelUrl,
   tileLook,
@@ -71,13 +68,13 @@ import { hexPhasePieces, liveRegister } from '../../components/board/phaseTimed'
 import {
   HEX_SIZE,
   boardBounds,
-  edgeMidpoint,
   facingVector,
   facingYaw,
   hexToWorld,
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
+import { buildWoodland, CLIFF_DEPTH, type Woodland } from './woodland';
 import { bumpRingRiders } from '../../components/replay/eventPresentation';
 
 export type HexSceneInput = HexBoardProps;
@@ -95,18 +92,25 @@ export interface HexScene {
 }
 
 const FOV = 20;
+/** Late-afternoon sun: warmer and lower than the factory's lamp. */
+const SUN = { color: 0xffdba3, intensity: 3.1 } as const;
 const PADDING = 1.1;
 const RIM = 0.6;
 const TILE_HEIGHT = 0.14;
-const WALL_HEIGHT = 0.34;
+/** Streams run a little below their banks. */
+const WATER_Y = -0.055;
+/** Deep enough that a pit reads as a drop, not a dark tile. */
+const PIT_FLOOR_Y = -0.85;
 const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
+/** Shortest gap between frames while nothing but the ambience moves. */
+const AMBIENT_FRAME_MS = 30;
 const VIEW_TAU = 0.12;
 /** Tiles the framed subject may sit past the rim (an edge fall), as in classic. */
 const OVERHANG = 1.5;
 const GHOST_BADGE_SIZE = 0.34;
 /** The soil slab under the hexes. Deep enough to show as the board's edge. */
-const EARTH_DEPTH = 0.32;
+const EARTH_DEPTH = CLIFF_DEPTH - 0.14 + 0.1;
 const EARTH_COLOR = '#5a4330';
 /** critters.py models at portrait proportions; the board wants them bigger. */
 const RACER_SCALE = 1.45;
@@ -177,8 +181,6 @@ function badgeTexture(label: string, alive: boolean): { texture: THREE.CanvasTex
 
 interface BoardMeshes {
   group: THREE.Group;
-  /** True when something moves on its own: ant columns, stream ripples. */
-  animated: boolean;
   /** Advance the ambient motion by `dt` seconds. */
   tick(dt: number): void;
   /** A belt just carried someone: the ants hurry, then calm down. */
@@ -323,7 +325,7 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
   const instanced: THREE.InstancedMesh[] = [];
   for (const [surface, list] of bySurface) {
     const map = surface === 'none' ? null : (art.surfaces[surface] ?? null);
-    const mat = keep(new THREE.MeshStandardMaterial({ roughness: surface === 'water' ? 0.35 : 0.92, metalness: 0, map }));
+    const mat = keep(new THREE.MeshStandardMaterial({ roughness: surface === 'water' ? 0.12 : 0.92, metalness: 0, map }));
     const mesh = new THREE.InstancedMesh(prism, mat, list.length);
     mesh.receiveShadow = true;
     list.forEach((key, i) => {
@@ -332,7 +334,7 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
       const c = hexToWorld(pos);
       // Each hex turned by a multiple of 60 degrees: the same shape, a
       // different face of the texture, so neighbours don't repeat.
-      m.makeRotationY(hexTurn(pos)).setPosition(c.x, look.sunk ? -0.55 : -TILE_HEIGHT / 2, c.z);
+      m.makeRotationY(hexTurn(pos)).setPosition(c.x, look.sunk ? PIT_FLOOR_Y : (surface === 'water' ? WATER_Y : 0) - TILE_HEIGHT / 2, c.z);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, color.set(look.color));
     });
@@ -378,53 +380,18 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
     group.add(mesh);
   };
 
-  const poleGeom = keep(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 6));
-  const clothGeom = keep(new THREE.BoxGeometry(0.26, 0.17, 0.02));
-  const poleMat = keep(new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.8 }));
-  const clothMat = keep(new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.6 }));
-  const addFlag = (pos: Hex) => {
-    const c = hexToWorld(pos);
-    const pole = new THREE.Mesh(poleGeom, poleMat);
-    pole.position.set(c.x + 0.3, 0.35, c.z - 0.2);
-    pole.castShadow = true;
-    const cloth = new THREE.Mesh(clothGeom, clothMat);
-    cloth.position.set(c.x + 0.3 - 0.13, 0.6, c.z - 0.2);
-    cloth.castShadow = true;
-    group.add(pole, cloth);
-  };
-
   for (const key of keys) {
     const pos = parseKey(key);
     const tile = board.cells[key];
     const look = tileLook(tile, pos);
     // A burrow stands proud of the tile: its register numbers float above the lid.
     const burrow = tile.kind === 'trapdoor' && pieces?.trapdoor_rim;
-    if (look.mark) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
-    if (tile.kind === 'checkpoint') addFlag(pos);
+    // A portal's swirl and mushroom ring (./woodland) say it better than a glyph.
+    if (look.mark && tile.kind !== 'portal') addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
   }
 
   for (const f of board.flags ?? []) {
     addMark(f.pos, `⚑${f.n}`, '#ffe27a', undefined, 0.02);
-    addFlag(f.pos);
-  }
-
-  if (board.walls.length) {
-    const wallGeom = keep(new THREE.BoxGeometry(HEX_SIZE * 0.98, WALL_HEIGHT, 0.08));
-    const wallMat = keep(new THREE.MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.75 }));
-    const oneWayMat = keep(
-      new THREE.MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.75, transparent: true, opacity: 0.55 }),
-    );
-    for (const w of board.walls) {
-      const mid = edgeMidpoint(w, w.side);
-      const v = facingVector(w.side);
-      const wall = new THREE.Mesh(wallGeom, w.oneWay ? oneWayMat : wallMat);
-      wall.position.set(mid.x, WALL_HEIGHT / 2, mid.z);
-      // The box is long in local x; the edge runs across the facing vector.
-      wall.rotation.y = Math.atan2(-v.x, -v.z);
-      wall.castShadow = true;
-      wall.receiveShadow = true;
-      group.add(wall);
-    }
   }
 
   if (board.lasers?.length) {
@@ -535,7 +502,7 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
     const ripples = new THREE.InstancedMesh(geom, mat, currents.length);
     currents.forEach(({ key, dir }, i) => {
       const c = hexToWorld(parseKey(key));
-      m.makeRotationY(facingYaw(dir)).setPosition(c.x, 0.006, c.z);
+      m.makeRotationY(facingYaw(dir)).setPosition(c.x, WATER_Y + 0.006, c.z);
       ripples.setMatrixAt(i, m);
     });
     ripples.instanceMatrix.needsUpdate = true;
@@ -590,7 +557,6 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
 
   return {
     group,
-    animated: ants !== null || streamTex !== null,
     tick(dt) {
       sinceHurry += dt;
       marched += dt * ANT_SPEED * hurryFactor(sinceHurry);
@@ -668,12 +634,12 @@ export async function createHexScene(
   pmrem.dispose();
   roomScene.dispose?.();
 
-  scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x26331c, 0.75));
-  const groundShadow = addGroundShadow(scene, 0.28);
-  const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
+  scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4a4a24, 0.7));
+  const key = new THREE.DirectionalLight(SUN.color, SUN.intensity);
   key.castShadow = true;
   // #7970: the shared quality tier, as the classic scene uses it.
-  const tier = QUALITY[detectQuality()];
+  const quality = detectQuality();
+  const tier = QUALITY[quality];
   key.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
   key.shadow.radius = tier.shadowRadius;
   key.shadow.bias = -0.0015;
@@ -716,6 +682,14 @@ export async function createHexScene(
   let bounds: BoardBounds = boardBounds(board);
   let meshes = buildHexBoard(board, art, pieces);
   scene.add(meshes.group);
+  const woodlandFor = (b: HexBoardDef): Woodland =>
+    buildWoodland(b, {
+      grass: art.surfaces.grass ?? null,
+      high: quality === 'high',
+      portalColor: (c) => tileLook({ kind: 'portal', color: c as PortalColor }, { q: 0, r: 0 }).color,
+    });
+  let woodland = woodlandFor(board);
+  scene.add(woodland.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
   const marksFor = (b: HexBoardDef) =>
     createPhaseMarks(
@@ -768,8 +742,8 @@ export async function createHexScene(
     const span = Math.max(bounds.width, bounds.depth);
     const { x: cx, z: cz } = bounds.centre;
     key.target.position.set(cx, 0, cz);
-    key.position.set(cx - span * 0.6, span * 1.15, cz + span * 0.5);
-    const half = span * 0.75;
+    key.position.set(cx - span * 0.95, span * 0.95, cz + span * 0.35);
+    const half = span * 0.8;
     const cam = key.shadow.camera;
     cam.left = -half;
     cam.right = half;
@@ -778,7 +752,6 @@ export async function createHexScene(
     cam.near = 0.5;
     cam.far = span * 3;
     cam.updateProjectionMatrix();
-    groundShadow.fit(cx, cz, span, -EARTH_DEPTH - 0.02);
   }
   aimLights();
 
@@ -790,6 +763,10 @@ export async function createHexScene(
     bounds = boardBounds(board);
     meshes = buildHexBoard(board, art, pieces);
     scene.add(meshes.group);
+    scene.remove(woodland.group);
+    woodland.dispose();
+    woodland = woodlandFor(board);
+    scene.add(woodland.group);
     scene.remove(marks.group);
     marks.dispose();
     marks = marksFor(board);
@@ -1036,6 +1013,7 @@ export async function createHexScene(
       }
       case 'pusher-fired':
         effects.bump(ground(e.at), facingVector(e.dir));
+        if (!isStill) woodland.ram(e.at);
         break;
       case 'conveyor-moved':
         // Currents carry racers through this event too; only a belt has ants.
@@ -1187,12 +1165,17 @@ export async function createHexScene(
   let disposed = false;
 
   let shadowsFresh = false;
-  /** Ants and ripples keep the loop running, but never hold `settled` false. */
-  const ambient = () => meshes.animated && !still();
+  /** Wind, ants and ripples keep the loop running, but never hold `settled` false. */
+  const ambient = () => !still();
 
   function frame(now: number): void {
     raf = 0;
     if (disposed) return;
+    // Only the wind is moving: 30 frames a second is plenty, and half the heat.
+    if (settled && last && now - last < AMBIENT_FRAME_MS) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
     const dt = Math.min(MAX_DT, last ? (now - last) / 1000 : 0);
     last = now;
     let moving = stepCamera(dt);
@@ -1200,9 +1183,14 @@ export async function createHexScene(
     for (const g of ghostSlots) moving = g.rig.step(dt) || moving;
     moving = effects.step(dt, camera.quaternion) || moving;
     moving = meshes.step(dt) || moving;
+    moving = woodland.step(dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
-    if (alive) meshes.tick(dt);
+    if (alive) {
+      meshes.tick(dt);
+      woodland.tick(dt);
+    }
+    woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
     // Shadows on any frame something real moved, and once more on the first
     // still frame (or after requestFrame) so they land on the final poses.
     renderer.shadowMap.needsUpdate = moving || !shadowsFresh;
@@ -1343,8 +1331,8 @@ export async function createHexScene(
       dropTrail();
       effects.dispose();
       meshes.dispose();
+      woodland.dispose();
       marks.dispose();
-      groundShadow.dispose();
       pieces?.dispose();
       for (const t of Object.values(art.surfaces)) t.dispose();
       art.earth?.dispose();
