@@ -11,6 +11,7 @@ import {
   wrapYaw,
   ZOOM_MAX,
   ZOOM_MIN,
+  wholeBoardFit,
 } from './viewMath';
 
 /** 3D-1's hardcoded camera, reproduced here so the guard is independent. */
@@ -180,5 +181,43 @@ describe('panOffset', () => {
     expect(b.z).toBeCloseTo(a.z * 2, 10);
     const far = panOffset(33, 0.1, -0.2, 10);
     expect(far.x).toBeCloseTo(a.x * 2, 10);
+  });
+});
+
+describe('wholeBoardFit', () => {
+  const FOV = 27;
+  const TAN = Math.tan((FOV * Math.PI) / 360);
+
+  /** Project the board's corners the way the camera does; 1 = the edge of the frame. */
+  function corners(w: number, h: number, yaw: number, tilt: number, aspect: number) {
+    const { distance, nudge } = wholeBoardFit(w, h, yaw, tilt, FOV, aspect);
+    const y = (yaw * Math.PI) / 180;
+    const t = (tilt * Math.PI) / 180;
+    return [-1, 1].flatMap((sx) =>
+      [-1, 1].map((sz) => {
+        const x = (sx * w) / 2;
+        const z = (sz * h) / 2;
+        const near = x * Math.sin(y) + z * Math.cos(y) - nudge;
+        const depth = distance - near * Math.cos(t);
+        return {
+          u: (x * Math.cos(y) - z * Math.sin(y)) / (depth * TAN * aspect),
+          v: (-near * Math.sin(t)) / (depth * TAN),
+        };
+      }),
+    );
+  }
+
+  it.each([
+    ['a tall board on a phone', 12, 19, 0, 42, 290 / 310],
+    ['a tall board on the TV', 12, 19, 0, 42, 1515 / 965],
+    ['a square board', 10, 10, 0, 42, 1],
+    ['a course wider than it is tall', 24, 12, 0, 42, 1515 / 965],
+    ['a turned, flatter view', 12, 19, 35, 30, 1.2],
+    ['a plan view', 12, 19, -120, 80, 0.8],
+  ])('keeps every corner of %s in frame, and fills it', (_, w, h, yaw, tilt, aspect) => {
+    const pts = corners(w, h, yaw, tilt, aspect);
+    const reach = Math.max(...pts.flatMap((p) => [Math.abs(p.u), Math.abs(p.v)]));
+    expect(reach).toBeLessThan(1);
+    expect(reach).toBeGreaterThan(0.85);
   });
 });

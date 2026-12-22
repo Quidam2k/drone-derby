@@ -47,7 +47,7 @@ export default defineConfig({
         // game is fully playable (and audible) offline. `glb` covers the
         // robot meshes the 3D board loads — without it they'd silently miss
         // the precache and the board would come up empty offline.
-        globPatterns: ['**/*.{js,css,html,svg,png,mp3,glb}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,mp3,glb}'],
       },
       manifest: {
         name: 'Drone Derby',

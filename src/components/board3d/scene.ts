@@ -29,7 +29,7 @@ import {
   subscribe,
 } from '../../services/viewSettings';
 import { buildBoard, laserMuzzle, type BoardMeshes } from './boardMesh';
-import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS, TV_FRAME_LIFT } from './camera';
+import { CameraDirector, cellCentre, cellShot, ROBOT_RADIUS } from './camera';
 import { attachViewControls } from './controls';
 import {
   LOOKAHEAD,
@@ -425,6 +425,8 @@ export async function createBoardScene(
   ]);
 
   let board = first.board;
+  /** The last board object handed in; often a fresh copy of `board` (see update). */
+  let boardSeen = board;
   let meshes: BoardMeshes = buildBoard(board, kit, quality);
   scene.add(meshes.group);
   /** Register badges + armed rings on phase-timed pieces (#16452). */
@@ -436,9 +438,8 @@ export async function createBoardScene(
   scene.add(phaseMarks.group);
 
   const director = new CameraDirector(board, aspect());
-  // #8388: on the TV the whole board has to sit inside the frame, so balance
-  // the perspective gap above it against the clipped front rim.
-  if (document.documentElement.classList.contains('tv-mode')) director.setFrameLift(TV_FRAME_LIFT);
+  // Every square of the board in frame, front row included, on any screen shape.
+  director.setExactFit(true);
   let post = postModule?.createPost(renderer, scene, director.camera) ?? null;
   const pinned = qualityPinned();
   const rigs = new Map<PlayerId, RobotRig>();
@@ -1234,9 +1235,14 @@ export async function createBoardScene(
 
   function update(next: BoardSceneInput): void {
     current = next;
-    if (next.board !== board) {
-      rebuildBoard(next.board);
-      flyIfNew();
+    // Online, every query update brings a fresh copy of the same board. Only a
+    // board that reads differently is worth rebuilding the scene for.
+    if (next.board !== boardSeen) {
+      boardSeen = next.board;
+      if (JSON.stringify(boardSeen) !== JSON.stringify(board)) {
+        rebuildBoard(boardSeen);
+        flyIfNew();
+      }
     }
     const still = prefersReducedMotion();
     // #8394: the TV no longer drifts. The sway is still in the camera for anyone

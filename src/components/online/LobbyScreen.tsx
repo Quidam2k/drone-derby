@@ -16,6 +16,8 @@ import type { GameKind } from '../../online/gameKinds';
 import { useBoardChoice } from './BoardChoice';
 import { ReasonButton } from '../ReasonButton';
 import { allSavedRanks } from '../../online/savedRanks';
+import { ROBOT_COLOURS } from '../../online/robotColours';
+import { RobotPortrait } from '../RobotPortrait';
 
 const GAME_KINDS: { kind: GameKind; label: string }[] = [
   { kind: 'classic', label: 'Drone Derby' },
@@ -128,6 +130,13 @@ function LobbyInner() {
         </span>
       </header>
 
+      {/* The cast, lined up behind the start line (#8435). */}
+      <div className="lobby-cast" aria-hidden="true">
+        {ROBOT_COLOURS.map((c, i) => (
+          <RobotPortrait key={c.id} colour={i} />
+        ))}
+      </div>
+
       <div className="lobby-actions">
         {/* Full row, two columns (#16238): settings beside the board picker,
             not one 7-screen column of thumbnails with three empty ones beside it. */}
@@ -147,7 +156,7 @@ function LobbyInner() {
                   {/* Which cast you get (glow-up G3, #7555). */}
                   <img
                     className={`game-kind-icon${k.kind === 'hex' ? ' critter' : ''}`}
-                    src={k.kind === 'hex' ? '/racers/hare.png' : '/robots/robot-0.png'}
+                    src={k.kind === 'hex' ? '/racers/hare.png' : '/robots/portrait-0.webp'}
                     alt=""
                     aria-hidden="true"
                   />

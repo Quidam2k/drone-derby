@@ -11,6 +11,7 @@ import type { GameKind } from '../../online/gameKinds';
 import { ordinal, toggleRank } from '../../online/rankAssign';
 import { ROBOT_COLOURS } from '../../online/robotColours';
 import { saveRanks } from '../../online/savedRanks';
+import { RobotPortrait } from '../RobotPortrait';
 import { errorMessage } from './common';
 import type { GameView } from './OnlineGameScreen';
 
@@ -61,7 +62,7 @@ export function ColourRanker({ g }: { g: GameView }) {
               data-testid={`colour-rank-${c.id}`}
             >
               {rank >= 0 && <span className="colour-chip-rank">{ordinal(rank + 1)}</span>}
-              <img src={`/robots/robot-${i}.png`} alt="" draggable={false} />
+              <RobotPortrait colour={i} />
               <span className="colour-chip-name">{c.name}</span>
               <span className="colour-chip-bot">{c.bot}</span>
               <span className="colour-chip-holder" data-testid={`colour-holder-${c.id}`}>

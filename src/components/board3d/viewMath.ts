@@ -128,6 +128,76 @@ export function boardHalfExtents(
   return { halfW, halfH };
 }
 
+/** Tiles of rim kept in frame around the board by `wholeBoardFit`. */
+const FIT_MARGIN = 0.45;
+/** Height of what stands on the far row (a robot, a flag), in tiles. */
+const FIT_HEADROOM = 0.8;
+
+/**
+ * The closest a perspective camera can stand and still show the whole board.
+ *
+ * `boardHalfExtents` measures the board flat-on, so on a tall board it misses
+ * that the near edge is closer to the lens, and so bigger: the front row, where
+ * everyone starts, fell off the bottom of a phone. This solves each corner in
+ * perspective. `nudge` slides the aim that many tiles toward the viewer, which
+ * spends the empty space above the far edge on a closer camera.
+ */
+export function wholeBoardFit(
+  width: number,
+  height: number,
+  yaw: number,
+  tilt: number,
+  fovDeg: number,
+  aspect: number,
+): { distance: number; nudge: number } {
+  const y = yaw * DEG;
+  const t = tilt * DEG;
+  const tanV = Math.tan((fovDeg * DEG) / 2);
+  const tanH = tanV * aspect;
+  const halfW = width / 2 + FIT_MARGIN;
+  const halfH = height / 2 + FIT_MARGIN;
+  const corners = [
+    [-halfW, -halfH],
+    [halfW, -halfH],
+    [-halfW, halfH],
+    [halfW, halfH],
+  ].map(([x, z]) => ({
+    side: Math.abs(x * Math.cos(y) - z * Math.sin(y)),
+    near: x * Math.sin(y) + z * Math.cos(y), // along the ground, toward the viewer
+  }));
+  const reach = Math.max(...corners.map((c) => c.near));
+  // How far up (+) or down (-) the lens a corner sits, before perspective.
+  const rise = (n: number) => -n * Math.sin(t) + (n < 0 ? FIT_HEADROOM * Math.cos(t) : 0);
+
+  let best = { distance: Infinity, nudge: 0 };
+  let bestScore = Infinity;
+  const STEPS = 48;
+  for (let i = 0; i <= STEPS; i++) {
+    const nudge = (reach * 0.7 * i) / STEPS;
+    let distance = 0;
+    for (const c of corners) {
+      const n = c.near - nudge;
+      distance = Math.max(distance, Math.max(c.side / tanH, Math.abs(rise(n)) / tanV) + n * Math.cos(t));
+    }
+    // Where the board's top and bottom land, as fractions of the half-frame.
+    let top = -Infinity;
+    let bottom = -Infinity;
+    for (const c of corners) {
+      const n = c.near - nudge;
+      const v = rise(n) / ((distance - n * Math.cos(t)) * tanV);
+      top = Math.max(top, v);
+      bottom = Math.max(bottom, -v);
+    }
+    // Close first, but not by jamming the board against one edge of the frame.
+    const score = distance * (1 + 0.15 * Math.abs(top - bottom));
+    if (score < bestScore) {
+      bestScore = score;
+      best = { distance, nudge };
+    }
+  }
+  return best;
+}
+
 /**
  * Ground-plane movement of the *subject* for a drag across the screen, so the
  * board follows the finger: drag right and the subject slides left.

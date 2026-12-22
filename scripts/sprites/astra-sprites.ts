@@ -4,7 +4,7 @@ import { SEAT_COLORS, SEATS } from '/src/components/board3d/robots.ts';
 
 declare global {
   interface Window {
-    __astraSprites?: { sprites: string[]; hero: string };
+    __astraSprites?: { sprites: string[]; portraits: string[]; hero: string };
     __astraSpritesError?: string;
   }
 }
@@ -23,6 +23,9 @@ const FILL = 0.94;
 const ELEVATION = THREE.MathUtils.degToRad(66);
 const DISTANCE = 4;
 const AIM = new THREE.Vector3(0, 0.34, 0);
+
+/** The three-quarter portrait on player cards, the TV lobby and the winner screen. */
+const PORTRAIT_SIZE = 400;
 
 const HERO_W = 1200;
 const HERO_H = 260;
@@ -104,6 +107,56 @@ function buildScene(): THREE.Scene {
   return scene;
 }
 
+/**
+ * A hero shot: the bot three-quarters on, seen from a little above, with a hard
+ * rim light so its outline holds against a dark panel. Same angle for all six,
+ * each fitted to the frame and centred on what the camera sees of it.
+ */
+function renderPortrait(renderer: THREE.WebGLRenderer, seat: number): string {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a2438, 1.0));
+  addDirectional(scene, 0xfff1dc, 3.2, new THREE.Vector3(-1.6, 2.2, -2.2)); // key, camera left
+  addDirectional(scene, SEAT_COLORS[seat], 1.6, new THREE.Vector3(2.4, 0.5, -0.8)); // own-colour fill
+  addDirectional(scene, 0x9fdcff, 4.5, new THREE.Vector3(1.2, 1.6, 2.4)); // rim
+  const bot = buildAstra(seat, SEAT_COLORS[seat]);
+  bot.rotation.y = THREE.MathUtils.degToRad(32);
+  scene.add(bot);
+  bot.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(bot, true);
+  const aim = box.getCenter(new THREE.Vector3());
+  const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 50);
+  camera.position.copy(aim).addScaledVector(new THREE.Vector3(0, 0.42, -1).normalize(), 4);
+  camera.lookAt(aim);
+  camera.updateMatrixWorld(true);
+  const seen = new THREE.Box2();
+  const v = new THREE.Vector3();
+  bot.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const pos = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).project(camera);
+      seen.expandByPoint(new THREE.Vector2(v.x, v.y));
+    }
+  });
+  // Crop the frame to the bot: a window on the full view, square, FILL full.
+  const size = seen.getSize(new THREE.Vector2());
+  const mid = seen.getCenter(new THREE.Vector2());
+  const side = Math.max(size.x, size.y) / 2 / FILL; // in frame widths
+  camera.setViewOffset(1, 1, (mid.x + 1) / 2 - side / 2, (1 - mid.y) / 2 - side / 2, side, side);
+
+  renderer.setSize(PORTRAIT_SIZE * 2, PORTRAIT_SIZE * 2, false);
+  renderer.render(scene, camera);
+  const out = document.createElement('canvas');
+  out.width = out.height = PORTRAIT_SIZE;
+  const ctx = out.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(renderer.domElement, 0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+  disposeObject(bot);
+  return out.toDataURL('image/webp', 0.88);
+}
+
 async function main(): Promise<void> {
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -151,6 +204,8 @@ async function main(): Promise<void> {
     disposeObject(bot);
   }
 
+  const portraits = SEAT_COLORS.map((_, seat) => renderPortrait(renderer, seat));
+
   // ---- Hero strip (review contact sheet) ----
   const SPACING = 1.05;
   const bots: THREE.Group[] = [];
@@ -185,7 +240,7 @@ async function main(): Promise<void> {
   }
   renderer.dispose();
 
-  window.__astraSprites = { sprites, hero };
+  window.__astraSprites = { sprites, portraits, hero };
 }
 
 main().catch((err) => {

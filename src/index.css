@@ -2812,9 +2812,8 @@ html.tv-mode {
 }
 .stage-factory {
   background:
-    radial-gradient(ellipse 70% 55% at 50% 42%, rgba(120, 170, 255, 0.28), transparent 70%),
-    radial-gradient(ellipse 120% 90% at 50% 100%, #2b3550 0%, transparent 60%),
-    linear-gradient(180deg, #1d2436 0%, #273149 55%, #1a2030 100%);
+    radial-gradient(ellipse 60% 45% at 50% 50%, rgba(76, 140, 190, 0.16), transparent 70%),
+    linear-gradient(180deg, #10141f, #141927 60%, #0e111a); /* the arena's dark, while it loads */
 }
 .stage-meadow {
   background:

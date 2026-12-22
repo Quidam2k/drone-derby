@@ -3,7 +3,7 @@
 // Plays each new turn once in order, skipping the backlog on first load.
 // The camera never follows a seat.
 
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import type { EventLog, GameState } from '../../engine';
@@ -24,6 +24,8 @@ import { CenterNote } from '../online/common';
 import { timerLabel, TurnTimer } from '../online/TurnTimer';
 import { HexTvScreen } from '../../hex/components/online/HexTvScreen';
 import { QrCode } from './QrCode';
+import { ROBOT_COLOURS } from '../../online/robotColours';
+import { RobotPortrait } from '../RobotPortrait';
 
 /**
  * `embedded`: the seatless host's screen (HostTvView) shows this TV inside its
@@ -78,44 +80,55 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
     );
 
     return (
-      <div className="screen center-screen tv-screen tv-lobby">
-        <h1 className="title brand">Drone Derby</h1>
-        <p className="subtitle">{g.boardName} · join on your phone</p>
+      <div className="screen tv-screen tv-lobby derby-lobby">
+        <header className="derby-title">
+          <h1 className="title brand">Drone Derby</h1>
+          <p className="subtitle">Program your robot. Survive the factory. Beat your friends.</p>
+        </header>
 
-        <div className="tv-join">
-          <QrCode text={couchInviteUrl(g.inviteCode)} size={280} />
-          <div className="tv-join-text">
-            <p>Scan to join, or enter code</p>
+        <div className="derby-stage">
+          <section className="derby-panel derby-join">
+            <h2>Scan to join</h2>
+            <QrCode text={couchInviteUrl(g.inviteCode)} size={280} />
+            <p>or enter code</p>
             <strong className="tv-code" data-testid="tv-invite-code">
               {g.inviteCode}
             </strong>
-            <p className="setup-hint">
-              {g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)}` : 'Untimed turns'}
-            </p>
+          </section>
+
+          <div className="setup-players derby-grid">
+            {g.players.map((p) => (
+              <div
+                key={p.seat}
+                className="setup-row derby-seat"
+                style={{ '--seat': `var(--player-${p.colour})` } as CSSProperties}
+              >
+                <RobotPortrait colour={p.colour} />
+                <span className="lobby-player-name">
+                  {p.name}
+                  {p.isHost ? ' ⭐' : ''}
+                </span>
+                <span className="derby-seat-bot">{ROBOT_COLOURS[p.colour]?.bot}</span>
+              </div>
+            ))}
+            {openSeats.map((seat) => (
+              <div key={seat} className="setup-row open-seat derby-seat">
+                <span className="lobby-player-name">open seat</span>
+              </div>
+            ))}
           </div>
+
+          <section className="derby-panel derby-board">
+            <h2>{g.boardName}</h2>
+            {g.board && <BoardThumb board={g.board} tilePx={28} maxPx={520} />}
+            <p>{g.turnTimerMs ? `Turn timer: ${timerLabel(g.turnTimerMs)}` : 'Untimed turns'}</p>
+          </section>
         </div>
 
-        <div className="setup-players">
-          {g.players.map((p) => (
-            <div key={p.seat} className="setup-row">
-              <span className="player-swatch" style={{ background: `var(--player-${p.colour})` }} />
-              <span className="lobby-player-name">
-                {p.name}
-                {p.isHost ? ' ⭐' : ''}
-              </span>
-            </div>
-          ))}
-          {openSeats.map((seat) => (
-            <div key={seat} className="setup-row open-seat">
-              <span className="player-swatch" style={{ background: 'var(--panel-2)' }} />
-              <span className="lobby-player-name">open seat</span>
-            </div>
-          ))}
-        </div>
-
-        {g.board && <BoardThumb board={g.board} tilePx={14} maxPx={240} />}
-        <p className="setup-hint">The host starts the game from their phone.</p>
-        <SoundButton />
+        <footer className="derby-foot">
+          <span>The host starts the game from their phone.</span>
+          <SoundButton />
+        </footer>
       </div>
     );
   }

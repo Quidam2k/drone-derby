@@ -1,7 +1,10 @@
-import { lockedRegisterCount } from '../../engine';
+import type { CSSProperties } from 'react';
+import { lockedRegisterCount, type Card, type PlayerId } from '../../engine';
 import type { VisualState } from '../replay/visualState';
 import { focusRobot } from '../../services/viewSettings';
 import { colourOf } from '../../online/robotColours';
+import { CardFace } from '../CardFace';
+import { RobotPortrait } from '../RobotPortrait';
 
 /** TV only (#8388): the done/waiting badge each seat's card wears. */
 export type SeatStatus = (seat: number) => { text: string; ready: boolean } | null;
@@ -14,17 +17,22 @@ interface PlayerStripProps {
   activeSeat?: number;
   /** TV only: a done/waiting badge on each card. */
   status?: SeatStatus;
+  /** Replays only: the card each robot is playing right now (see cardsInPlay). */
+  cards?: Record<PlayerId, Card>;
 }
 
-export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: PlayerStripProps) {
+export function PlayerStrip({ visual, checkpointTarget, activeSeat, status, cards }: PlayerStripProps) {
   return (
     <div className="player-strip" data-testid={status ? 'tv-status' : undefined}>
       {visual.robots.map((r, seat) => {
         const badge = status?.(seat) ?? null;
+        const colour = colourOf(r, seat);
+        const card = cards?.[r.player];
         return (
         <div
           key={r.player}
-          className={`player-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${badge?.ready ? ' ready' : ''}`}
+          className={`player-card robot-card${seat === activeSeat ? ' active' : ''}${r.eliminated ? ' eliminated' : ''}${badge?.ready ? ' ready' : ''}`}
+          style={{ '--seat': `var(--player-${colour})` } as CSSProperties}
           // 12/15 playtest: click a player to zoom to that robot (3D board).
           role="button"
           tabIndex={0}
@@ -37,8 +45,8 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: Pl
             focusRobot(r.player);
           }}
         >
+          <RobotPortrait colour={colour} />
           <div className="player-name">
-            <span className="player-swatch" style={{ background: `var(--player-${colourOf(r, seat)})` }} />
             {r.player}
             {r.eliminated && <span className="player-out"> — out</span>}
             {badge && <span className="seat-status">{badge.text}</span>}
@@ -62,6 +70,8 @@ export function PlayerStrip({ visual, checkpointTarget, activeSeat, status }: Pl
               <span key={i} className={`pip${i < r.damage ? ' hit' : ''}`} />
             ))}
           </div>
+          {/* The slot is there from the start, so a reveal never shifts the row. */}
+          {cards && <div className="card-in-play">{card && <CardFace card={card} small />}</div>}
         </div>
         );
       })}

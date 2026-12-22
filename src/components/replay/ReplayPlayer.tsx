@@ -4,18 +4,19 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
-import type { EventLog, GameState } from '../../engine';
+import type { EngineEvent, EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { playForEvent } from '../../services/audio';
 import { SoundButton } from './SoundButton';
 import { getView, REPLAY_SPEEDS, setView } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { PlayerStrip } from '../board/PlayerStrip';
+import { cardsInPlay } from './cardsInPlay';
 import { caption, eventDuration } from './eventPresentation';
 import { HighlightReel } from './HighlightReel';
 import { pickBeats } from './reelMath';
 import { tauntWindows, visibleTaunts } from './taunts';
-import { initialVisual, visualAt } from './visualState';
+import { initialVisual, visualAt, type VisualState } from './visualState';
 import { ReasonButton } from '../ReasonButton';
 import { continueLabel, REPLAY_STILL_PLAYING } from './continueLabel';
 
@@ -35,6 +36,12 @@ interface ReplayPlayerProps {
 }
 
 const AUTO_CONTINUE_MS = 2500;
+
+/** Whose player card lights up: the robot this event is happening to. */
+function actingSeat(visual: VisualState, event: EngineEvent | null): number | undefined {
+  if (!event || !('player' in event)) return undefined;
+  return visual.robots.findIndex((r) => r.player === event.player);
+}
 
 export function ReplayPlayer({
   prevState,
@@ -131,7 +138,12 @@ export function ReplayPlayer({
           events={events}
           cursor={cursor}
         />
-        <PlayerStrip visual={visual} checkpointTarget={countCheckpoints(prevState.board)} />
+        <PlayerStrip
+          visual={visual}
+          checkpointTarget={countCheckpoints(prevState.board)}
+          activeSeat={actingSeat(visual, currentEvent)}
+          cards={cardsInPlay(events, cursor)}
+        />
       </div>
 
       <div className="caption" data-testid="replay-caption">

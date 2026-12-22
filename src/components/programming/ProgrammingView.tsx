@@ -13,8 +13,7 @@ import { setFocusPlayer } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { TurnTimer } from '../online/TurnTimer';
 import { PlayerStrip } from '../board/PlayerStrip';
-import { CARD_HELP, CARD_LABEL, CARD_MOTION, cardTitle } from '../cards';
-import { CardArt, cardFamily } from '../cardArt/CardArt';
+import { CardFace } from '../CardFace';
 import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { TurnOrderHelp, TurnsHelp } from '../help/HelpPanels';
 import { initialVisual } from '../replay/visualState';
@@ -23,20 +22,6 @@ import { ReasonButton } from '../ReasonButton';
 import { useCardDrag } from './cardDrag';
 import { firstFree, placeCard } from './placement';
 import { colourOf } from '../../online/robotColours';
-
-function CardFace({ card, small }: { card: Card; small?: boolean }) {
-  return (
-    <span
-      className={`card-face${small ? ' small' : ''}`}
-      data-family={cardFamily(CARD_MOTION[card.type])}
-      title={cardTitle(CARD_LABEL[card.type], CARD_HELP[card.type], card.priority)}
-    >
-      <CardArt motion={CARD_MOTION[card.type]} size={small ? 26 : 34} className="card-glyph" />
-      <span className="card-name">{CARD_LABEL[card.type]}</span>
-      <span className="card-priority">{card.priority}</span>
-    </span>
-  );
-}
 
 const FACING_ARROWS: { dir: Direction; glyph: string }[] = [
   { dir: 'N', glyph: '↑' },

@@ -56,6 +56,7 @@ import {
   panOffset,
   TILT_MAX,
   TILT_MIN,
+  wholeBoardFit,
   wrapYaw,
   type View,
 } from './viewMath';
@@ -135,6 +136,8 @@ export class CameraDirector {
   private board: BoardDef;
   private aspect = 1;
   private readonly target = new THREE.Vector3();
+  /** `target` plus the nudge: what the lens actually points at. */
+  private readonly aim = new THREE.Vector3();
   private readonly wanted = new THREE.Vector3();
   /** The director's own pull-back, before the player's zoom multiplier. */
   private base = 12;
@@ -214,6 +217,28 @@ export class CameraDirector {
     this.wide = true;
     this.radius = MIN_RADIUS;
     this.wanted.set(board.width / 2, 0, board.height / 2);
+  }
+
+  /** Solve the whole-board framing in true perspective; see `setExactFit`. */
+  private exact = false;
+  /** Tiles the aim is slid toward the viewer in the whole-board shot, eased. */
+  private nudge = 0;
+
+  /**
+   * Frame the whole board with `wholeBoardFit` (#8435) instead of the flat
+   * estimate below plus a frame lift. Opt-in: the hex board still uses those.
+   */
+  setExactFit(on: boolean): void {
+    this.exact = on;
+    this.snap();
+  }
+
+  private exactFit(): { distance: number; nudge: number } {
+    return wholeBoardFit(this.board.width, this.board.height, this.view.yaw, this.view.tilt, FOV, this.aspect);
+  }
+
+  private wantedNudge(): number {
+    return this.exact && this.wide ? this.exactFit().nudge : 0;
   }
 
   /** Fraction of the frame height the picture is slid UP (#8388), 0 = centred. */
@@ -379,6 +404,7 @@ export class CameraDirector {
   }
 
   private wholeBoardDistance(): number {
+    if (this.exact) return this.exactFit().distance;
     // Orbiting turns the board's diagonal toward the camera and tilting
     // foreshortens its depth, so both half-extents follow the live view.
     const at = (yaw: number) => {
@@ -460,6 +486,7 @@ export class CameraDirector {
     if (this.cutCount !== before) this.hardCutCount++;
     this.target.copy(this.wanted);
     this.base = this.baseDistance();
+    this.nudge = this.wantedNudge();
     this.distance = composeDistance(this.base, this.view.zoom);
     this.apply();
   }
@@ -494,17 +521,20 @@ export class CameraDirector {
     // nothing is performing.
     // R4b (#7970): the opening flyover and the TV sway layer on the same way;
     // all three are zero at rest.
+    const yaw = this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw;
     const off = cameraOffset(
-      this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw,
+      yaw,
       THREE.MathUtils.clamp(this.view.tilt + this.fly.tilt, TILT_MIN, TILT_MAX),
       this.distance * (1 + this.fly.pull),
     );
-    this.camera.position.set(
-      this.target.x + off.x,
-      this.target.y + off.y,
-      this.target.z + off.z,
+    const y = THREE.MathUtils.degToRad(yaw);
+    this.aim.set(
+      this.target.x + Math.sin(y) * this.nudge,
+      this.target.y,
+      this.target.z + Math.cos(y) * this.nudge,
     );
-    this.camera.lookAt(this.target);
+    this.camera.position.set(this.aim.x + off.x, this.aim.y + off.y, this.aim.z + off.z);
+    this.camera.lookAt(this.aim);
   }
 
   /** Advance the ease. Returns true while the camera is still moving. */
@@ -529,6 +559,8 @@ export class CameraDirector {
     const wantedBase = this.baseDistance();
     this.target.lerp(this.wanted, k);
     this.base += (wantedBase - this.base) * k;
+    const dNudge = this.wantedNudge() - this.nudge;
+    this.nudge += dNudge * k;
     this.distance = composeDistance(this.base, this.view.zoom);
 
     // The win sweep, advanced on the same clock. `!(t < ORBIT_SECONDS)` rather
@@ -558,6 +590,7 @@ export class CameraDirector {
       this.orbitT !== null ||
       this.target.distanceToSquared(this.wanted) > 1e-6 ||
       Math.abs(wantedBase - this.base) > 1e-3 ||
+      Math.abs(dNudge) > 1e-3 ||
       Math.abs(dYaw) > 0.01 ||
       Math.abs(dTilt) > 0.01 ||
       Math.abs(dZoom) > 1e-4;
@@ -591,6 +624,7 @@ export class CameraDirector {
     this.view.zoom = this.wantedView.zoom;
     this.target.copy(this.wanted);
     this.base = this.baseDistance();
+    this.nudge = this.wantedNudge();
     this.distance = composeDistance(this.base, this.view.zoom);
   }
 

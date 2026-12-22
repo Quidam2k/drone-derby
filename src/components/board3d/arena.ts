@@ -156,6 +156,7 @@ const LAMP = {
 /** The hall is lit less than the deck: the board is the brightest thing in it. */
 const HALL_DIM = 0x8a90a0;
 
+const CROWD_DUSK = 0x4a5878;
 const CROWD = [0xe4574f, 0xf0bf4c, 0x4fb596, 0x9a78e8, 0xd9dee8, 0x4d93f0, 0xf08c4a, 0x56c8d8];
 
 /** Collects coloured geometry and bakes it into one mesh. */
@@ -345,7 +346,7 @@ export function createArena(quality: Quality): Arena {
   const wall = keep(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const furnace = keep(furnaceMaterial(time));
   const crowdMat = keep(new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }));
-  const eyeMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xaef2ff).multiplyScalar(1.7) }));
+  const eyeMat = keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xaef2ff).multiplyScalar(0.55) }));
   const floorMat = keep(new THREE.MeshStandardMaterial({ color: HALL_DIM, roughness: 0.62, metalness: 0.15 }));
   const beamMat = keep(
     new THREE.ShaderMaterial({
@@ -646,7 +647,9 @@ export function createArena(quality: Quality): Arena {
       crowd = new THREE.InstancedMesh(body, crowdMat, seats.length);
       eyes = new THREE.InstancedMesh(visor, eyeMat, seats.length);
       const c = new THREE.Color();
-      seats.forEach((_, i) => crowd!.setColorAt(i, c.setHex(colors[i]).multiplyScalar(0.4)));
+      // Dim and greyed: the brightest colours in the hall belong to the robots.
+      const dusk = new THREE.Color(CROWD_DUSK);
+      seats.forEach((_, i) => crowd!.setColorAt(i, c.setHex(colors[i]).lerp(dusk, 0.65).multiplyScalar(0.24)));
       for (const mesh of [crowd, eyes]) {
         mesh.frustumCulled = false;
         meshes.push(mesh);

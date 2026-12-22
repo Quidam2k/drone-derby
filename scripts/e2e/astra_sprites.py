@@ -9,7 +9,8 @@ Usage (needs `npm run dev` running):
     <venv python with playwright> scripts/e2e/astra_sprites.py --base http://localhost:5173/
 
 Outputs:
-    <out>/robot-<i>.png   one per seat
+    <out>/robot-<i>.png   one per seat, from above (the flat board)
+    <out>/portrait-<i>.webp  one per seat, three-quarter view (player cards, TV, winner)
     <hero>                the contact-sheet strip
     <gaits>               (with --gaits) each bot mid-move, four frames apart
 """
@@ -21,11 +22,13 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
+from browser import launch
+
 
 def decode_data_url(data_url: str) -> bytes:
-    """Return the raw bytes of a base64 `data:image/png;base64,...` URL."""
+    """Return the raw bytes of a base64 PNG or WebP data URL."""
     header, _, payload = data_url.partition(",")
-    if not header.startswith("data:image/png;base64"):
+    if header not in ("data:image/png;base64", "data:image/webp;base64"):
         raise ValueError(f"unexpected data URL header: {header[:40]!r}")
     return base64.b64decode(payload)
 
@@ -51,11 +54,7 @@ def main() -> int:
     problems: list[str] = []
 
     with sync_playwright() as p:
-        # Headless only; swiftshader provides software WebGL without a GPU.
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--mute-audio"],
-        )
+        browser = launch(p)
         try:
             page = browser.new_page()
             page.on(
@@ -92,6 +91,8 @@ def main() -> int:
 
     for i, data_url in enumerate(result["sprites"]):
         write_file(os.path.join(args.out, f"robot-{i}.png"), decode_data_url(data_url))
+    for i, data_url in enumerate(result["portraits"]):
+        write_file(os.path.join(args.out, f"portrait-{i}.webp"), decode_data_url(data_url))
     write_file(args.hero, decode_data_url(result["hero"]))
     if gaits:
         write_file(args.gaits, decode_data_url(gaits))

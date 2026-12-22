@@ -36,6 +36,7 @@ import { programmingKey } from '../../online/seats';
 import { allSavedRanks } from '../../online/savedRanks';
 import { ColourRanker } from './ColourRanker';
 import { ROBOT_COLOURS } from '../../online/robotColours';
+import { RobotPortrait } from '../RobotPortrait';
 
 export function OnlineGameScreen({ gameId }: { gameId: string }) {
   return (
@@ -247,7 +248,7 @@ function GameLobby({ g }: { g: GameView }) {
         {g.players.map((p) => (
           <div key={p.seat} className="setup-row" data-testid={`lobby-seat-${p.seat}`}>
             {/* The robot they would get if the game started now (#8411). */}
-            <span className="player-swatch" style={{ background: `var(--player-${p.colour})` }} />
+            <RobotPortrait colour={p.colour} />
             <span className="lobby-player-name">
               {p.name}
               {p.isHost ? ' ⭐' : ''}

@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
 import { Confetti } from '../Confetti';
 import { colourOf } from '../../online/robotColours';
+import { RobotPortrait } from '../RobotPortrait';
 
 interface GameOverScreenProps {
   winner: string | null;
@@ -17,21 +18,36 @@ interface GameOverScreenProps {
 export function GameOverScreen({ winner, finalState, onNewGame, children }: GameOverScreenProps) {
   const target = finalState ? countCheckpoints(finalState.board) : 0;
   const winnerSeat = finalState ? finalState.robots.findIndex((r) => r.player === winner) : -1;
+  // Winner first, then by flags, then by lives left; ties keep seat order.
+  const table = (finalState?.robots ?? [])
+    .map((r, seat) => ({ r, colour: colourOf(r, seat) }))
+    .sort(
+      (a, b) =>
+        Number(b.r.player === winner) - Number(a.r.player === winner) ||
+        b.r.checkpoints - a.r.checkpoints ||
+        b.r.lives - a.r.lives,
+    );
+  const winnerColour = winnerSeat >= 0 ? colourOf(finalState?.robots[winnerSeat], winnerSeat) : 0;
   return (
-    <div className="screen center-screen gameover-screen">
+    <div
+      className="screen center-screen gameover-screen classic-gameover"
+      style={{ '--seat': `var(--player-${winnerColour})` } as CSSProperties}
+    >
       {winner && <Confetti />}
       {winnerSeat >= 0 && (
-        // The winning robot's portrait, from the Blender lineup renders (G4).
         <div className="gameover-winner-portrait gameover-winner-robot" aria-hidden="true">
-          <img src={`/robots/robot-${colourOf(finalState?.robots[winnerSeat], winnerSeat)}.png`} alt="" />
+          <RobotPortrait colour={winnerColour} />
         </div>
       )}
       <h1>{winner ? `🏆 ${winner} wins!` : 'Everyone is scrap. Nobody wins.'}</h1>
       {finalState && (
         <div className="gameover-stats" data-testid="gameover-stats">
-          {finalState.robots.map((r, seat) => (
-            <div key={r.player} className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}`}>
-              <span className="player-swatch" style={{ background: `var(--player-${colourOf(r, seat)})` }} />
+          {table.map(({ r, colour }) => (
+            <div
+              key={r.player}
+              className={`gameover-stat-row${r.eliminated ? ' eliminated' : ''}${r.player === winner ? ' winner' : ''}`}
+            >
+              <RobotPortrait colour={colour} />
               <span className="gameover-stat-name">
                 {r.player}
                 {r.player === winner ? ' 🏆' : r.eliminated ? ' — scrapped' : ''}

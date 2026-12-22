@@ -9,7 +9,7 @@ export function HeroLineup() {
     <div className="hero-lineup" aria-hidden="true">
       <div className="hero-row hero-robots">
         {ROBOTS.map((seat, i) => (
-          <img key={seat} src={`/robots/robot-${seat}.png`} alt="" style={{ animationDelay: `${i * 0.18}s` }} />
+          <img key={seat} src={`/robots/portrait-${seat}.webp`} alt="" style={{ animationDelay: `${i * 0.18}s` }} />
         ))}
       </div>
       <div className="hero-row hero-critters">
