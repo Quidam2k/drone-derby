@@ -510,12 +510,12 @@ export class HexFx {
     this.light([c.x, 0.7, c.z], 3, 0.6, '#ff8a30');
   }
 
-  /** Water thrown up; the ripples under it belong to ./water. */
+  /** Water thrown up by a blow; ./water makes the rings, and the splashes of whoever wades in. */
   private splash(c: Ground, count: number, up: number, delay = 0, y = 0): void {
     for (let i = 0, n = this.n(count); i < n; i++) {
       const a = i * 2.4 + this.r(0, 0.4);
       const s = this.r(0.5, 1.3);
-      const big = this.r(0.1, 0.2);
+      const big = this.r(0.08, 0.16);
       this.speck({ shape: 'drop', pose: 'fly', at: [c.x + Math.cos(a) * 0.22, y + 0.03, c.z + Math.sin(a) * 0.22], v: [Math.cos(a) * s, up * this.r(1, 2), Math.sin(a) * s], life: this.r(0.45, 0.75), delay: delay + this.r(0, 0.08), size: [big, big * 0.8], color: WATER, g: 8, drag: 0.5, floor: y - 0.02, fade: [0, 0.15] });
     }
     this.dust([c.x, y + 0.04, c.z], Math.ceil(count / 3), { out: 0.8, up: 0.7, size: 0.34, life: 0.5, delay, spread: 0.2, color: hue('#eef8ff', 1.4), end: hue('#9cc4e0') });
@@ -762,8 +762,7 @@ export class HexFx {
     const back = { x: -dx, z: -dz };
     if (e.leap) {
       if (!this.wet(e.from)) this.dust([a.x, 0.05, a.z], 8, { out: 0.7, up: 0.45, dir: back, lean: 0.5, size: 0.42, life: 0.6 });
-      if (this.wet(e.to)) this.splash(b, 16, 1.4, 0.2, -0.05);
-      else this.landing(b, 0.2);
+      if (!this.wet(e.to)) this.landing(b, 0.2);
       return;
     }
     const steps = this.high ? [0.08, 0.3, 0.5, 0.68, 0.84] : [0.15, 0.55];
@@ -771,7 +770,7 @@ export class HexFx {
       const side = i % 2 ? 0.08 : -0.08;
       const at: V3 = [a.x + dx * s + side * dz, 0.05, a.z + dz * s - side * dx];
       const delay = reachedAt(s);
-      if (this.wet(s < 0.5 ? e.from : e.to)) return this.splash({ x: at[0], z: at[2] }, 4, 0.7, delay, -0.05);
+      if (this.wet(s < 0.5 ? e.from : e.to)) return; // ./water splashes for itself
       this.dust(at, 2, { out: 0.18, up: 0.45, dir: back, lean: 0.55, size: e.pushed ? 0.4 : 0.32, life: 0.6, delay, spread: 0.04 });
       this.flutter(['quill'], [GRASS, TURF], at, 2, { out: 0.4, up: 1.3, dir: back, lean: 0.5, size: 0.13, g: 5, life: 0.7, delay });
     });
@@ -941,9 +940,6 @@ export class HexFx {
         return this.mend(e.player, still);
       case 'racer-moved':
         return still ? undefined : this.run(e);
-      case 'conveyor-moved':
-        if (!still && this.wet(e.from)) this.splash(hexToWorld(e.to), 7, 0.8, reachedAt(0.7), -0.05);
-        return;
       case 'racer-blocked':
         return this.blocked(e.at, e.dir, still);
       case 'conveyor-bumped':

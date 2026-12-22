@@ -77,7 +77,6 @@ import { loadHexPieces, type HexPieces } from './hexPieces';
 import { createPhaseMarks } from '../../components/board3d/phaseMarks';
 import { hexPhasePieces, liveRegister } from '../../components/board/phaseTimed';
 import {
-  HEX_SIZE,
   boardBounds,
   facingVector,
   facingYaw,
@@ -91,6 +90,7 @@ import { buildWoodland, type Woodland } from './woodland';
 import { createDaylight } from './daylight';
 import { HexFx } from './hexFx';
 import { buildTurf } from './turf';
+import { buildWater, type Water } from './water';
 
 /** Steps the picture down on a slow device; one per page, so it settles once, not every turn. */
 const governor = new FrameGovernor();
@@ -113,11 +113,6 @@ export interface HexScene {
 }
 
 const FOV = 20;
-const TILE_HEIGHT = 0.14;
-/** Streams run a little below their banks. */
-const WATER_Y = -0.055;
-/** Deep enough that a pit reads as a drop, not a dark tile. */
-const PIT_FLOOR_Y = -0.85;
 const BEAM_HEIGHT = 0.42;
 const MAX_DT = 0.05;
 /** Shortest gap between frames while nothing but the ambience moves. */
@@ -139,8 +134,6 @@ const LID_HINGE_Y = 0.042;
 const LID_RADIUS = 0.3;
 /** The spider waits sunk in the tile, front legs just under the ajar lid. */
 const SPIDER_REST_Y = -0.07;
-/** Stream ripples drift this fast, texture repeats per second (one repeat ~ one hex). */
-const STREAM_SPEED = 0.22;
 
 const REDUCED_MOTION =
   typeof window !== 'undefined' && window.matchMedia
@@ -200,6 +193,8 @@ function badgeTexture(label: string, alive: boolean): { texture: THREE.CanvasTex
 
 interface BoardMeshes {
   group: THREE.Group;
+  /** Streams, ponds and whirlpools (./water), if the course has any. */
+  water: Water | null;
   /** Advance the ambient motion by `dt` seconds. */
   tick(dt: number): void;
   /** A belt just carried someone: the ants hurry, then calm down. */
@@ -240,39 +235,6 @@ async function loadBoardArt(renderer: THREE.WebGLRenderer): Promise<BoardArt> {
   return { surfaces };
 }
 
-/**
- * Light streaks on transparent, tiling vertically: the ripple a current drags
- * across its water. Deterministic -- the streaks are a fixed recipe, not noise.
- */
-function streakTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 16; i++) {
-      const x = 6 + ((i * 47) % 116);
-      const y = (i * 71) % size;
-      const len = 16 + ((i * 29) % 26);
-      ctx.globalAlpha = 0.35 + ((i * 13) % 10) / 20;
-      ctx.lineWidth = 1.5 + (i % 3);
-      // Drawn twice, a tile apart, so a streak crossing the seam wraps.
-      for (const dy of [0, -size]) {
-        ctx.beginPath();
-        ctx.moveTo(x, y + dy);
-        ctx.lineTo(x, y + dy + len);
-        ctx.stroke();
-      }
-    }
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** Ants are drawn half as big again as they are modelled, to be seen from the sofa. */
 const ANT_SIZE = 1.5;
 const CARGO = ['#8fbf3f', '#6fa83a', '#f2b8cf', '#a9cf5a', '#f6e27a', '#7fb544', '#ffffff'];
@@ -292,17 +254,13 @@ function cargoGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** A whole-number hash of a hex, for picking each tile's texture turn. */
-const hexTurn = (pos: Hex) => ((((pos.q * 7 + pos.r * 13) % 6) + 6) % 6) * (Math.PI / 3);
-
 /**
- * The board: one instanced prism per cell, sunk dark prisms for pits, a flat
- * mark per special tile, flag poles, walls on edges, and the pieces from
- * hex-pieces.glb -- ant columns marching the belts, ripples drifting down the
- * streams, Magic Missile stones, Trapdoor Spider burrows. A piece the kit
+ * The board: dry ground from ./turf, streams and ponds from ./water, a flat
+ * mark per special tile, and the pieces from hex-pieces.glb -- ant columns
+ * marching the belts, Magic Missile stones, Trapdoor Spider burrows. A piece the kit
  * lacks leaves what was drawn before it existed: the mark, the emitter box.
  */
-function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | null, high: boolean): BoardMeshes {
+function buildHexBoard(board: HexBoardDef, pieces: HexPieces | null, high: boolean): BoardMeshes {
   const group = new THREE.Group();
   const owned: { dispose(): void }[] = [];
   const textures = new Map<string, THREE.CanvasTexture>();
@@ -311,51 +269,15 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
     return x;
   };
 
-  // CylinderGeometry puts a corner on +z; a twelfth-turn puts corners on ±x,
-  // which is flat-top with north up.
-  const prism = keep(
-    new THREE.CylinderGeometry(HEX_SIZE * 0.97, HEX_SIZE * 0.97, TILE_HEIGHT, 6).rotateY(Math.PI / 6),
-  );
   const keys = Object.keys(board.cells);
-  // Only the water is still a tile of its own; ./turf draws the ground.
-  const wet = keys.filter((k) => board.cells[k].kind === 'water' || board.cells[k].kind === 'whirlpool');
   const m = new THREE.Matrix4();
   const color = new THREE.Color();
-
-  // One instanced mesh per surface texture. The rule colour rides in the
-  // instance colour and multiplies the near-white texture, so the art adds
-  // grain and never changes what a tile says.
-  const bySurface = new Map<HexSurface, string[]>();
-  for (const key of wet) {
-    const s = tileSurface(board.cells[key]);
-    const list = bySurface.get(s);
-    if (list) list.push(key);
-    else bySurface.set(s, [key]);
-  }
   const instanced: THREE.InstancedMesh[] = [];
-  for (const [surface, list] of bySurface) {
-    const map = surface === 'none' ? null : (art.surfaces[surface] ?? null);
-    const mat = keep(new THREE.MeshStandardMaterial({ roughness: surface === 'water' ? 0.12 : 0.92, metalness: 0, map }));
-    const mesh = new THREE.InstancedMesh(prism, mat, list.length);
-    mesh.receiveShadow = true;
-    list.forEach((key, i) => {
-      const pos = parseKey(key);
-      const look = tileLook(board.cells[key], pos);
-      const c = hexToWorld(pos);
-      // Each hex turned by a multiple of 60 degrees: the same shape, a
-      // different face of the texture, so neighbours don't repeat.
-      m.makeRotationY(hexTurn(pos)).setPosition(c.x, look.sunk ? PIT_FLOOR_Y : (surface === 'water' ? WATER_Y : 0) - TILE_HEIGHT / 2, c.z);
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, color.set(look.color));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    group.add(mesh);
-    instanced.push(mesh);
-  }
 
   const turf = keep(buildTurf(board, { high }));
   group.add(turf.group);
+  const water = buildWater(board, { high });
+  if (water) group.add(water.group);
 
   const markGeom = keep(new THREE.PlaneGeometry(0.72, 0.72).rotateX(-Math.PI / 2));
   const addMark = (pos: Hex, text: string, tint: string, dir: Facing | undefined, lift = 0.012) => {
@@ -380,8 +302,8 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
     // A burrow stands proud of the tile: its register numbers float above the lid.
     const burrow = tile.kind === 'trapdoor' && pieces?.trapdoor_rim;
     // A portal's swirl and mushroom ring (./woodland) say it better than a glyph.
-    // The trail's own chevrons, the millstone's turn and the banner's number say it better than a glyph.
-    const spoken = tile.kind === 'portal' || tile.kind === 'conveyor' || tile.kind === 'checkpoint' || (tile.kind === 'trapdoor' && burrow);
+    // The trail's own chevrons, the millstone's turn, the water's foam and the banner's number say it better than a glyph.
+    const spoken = tileSurface(tile) === 'water' || tile.kind === 'portal' || tile.kind === 'conveyor' || tile.kind === 'checkpoint' || (tile.kind === 'trapdoor' && burrow);
     if (look.mark && !spoken) addMark(pos, look.mark, look.markColor ?? '#f3f1e6', look.dir, burrow ? 0.18 : 0.012);
   }
 
@@ -493,33 +415,6 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
   };
   placeAnts();
 
-  // --------------------------------------------------------------- streams
-  // One ripple overlay per current hex, each turned to its current, so one
-  // texture scroll moves every stream its own way.
-  const currents: { key: string; dir: Facing }[] = [];
-  for (const key of keys) {
-    const t = board.cells[key];
-    if (t.kind === 'water' && t.current !== undefined) currents.push({ key, dir: t.current });
-  }
-  let streamTex: THREE.CanvasTexture | null = null;
-  if (currents.length) {
-    streamTex = keep(streakTexture());
-    const geom = keep(new THREE.CircleGeometry(HEX_SIZE * 0.94, 6).rotateX(-Math.PI / 2));
-    const mat = keep(
-      new THREE.MeshBasicMaterial({ map: streamTex, transparent: true, opacity: 0.45, depthWrite: false }),
-    );
-    const ripples = new THREE.InstancedMesh(geom, mat, currents.length);
-    currents.forEach(({ key, dir }, i) => {
-      const c = hexToWorld(parseKey(key));
-      m.makeRotationY(facingYaw(dir)).setPosition(c.x, WATER_Y + 0.006, c.z);
-      ripples.setMatrixAt(i, m);
-    });
-    ripples.instanceMatrix.needsUpdate = true;
-    group.add(ripples);
-    instanced.push(ripples);
-  }
-  let rippled = 0;
-
   // ------------------------------------------------------ trapdoor spiders
   interface Burrow {
     lid: THREE.Object3D | null;
@@ -566,15 +461,13 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
 
   return {
     group,
+    water,
     tick(dt) {
       turf.tick(dt);
       sinceHurry += dt;
       marched += dt * ANT_SPEED * hurryFactor(sinceHurry);
       placeAnts();
-      if (streamTex) {
-        rippled = (rippled + dt * STREAM_SPEED) % 1;
-        streamTex.offset.y = -rippled;
-      }
+      water?.tick(dt);
     },
     hurry() {
       sinceHurry = 0;
@@ -584,7 +477,7 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
       if (b) b.t = 0;
     },
     step(dt) {
-      let moving = false;
+      let moving = water?.step(dt) ?? false;
       for (const b of burrows.values()) {
         if (b.t < 0) continue;
         b.t += dt;
@@ -595,6 +488,7 @@ function buildHexBoard(board: HexBoardDef, art: BoardArt, pieces: HexPieces | nu
       return moving;
     },
     dispose() {
+      water?.dispose();
       for (const o of owned) o.dispose();
       for (const t of textures.values()) t.dispose();
       for (const mesh of instanced) mesh.dispose();
@@ -663,7 +557,7 @@ export async function createHexScene(
   let board = first.board;
   let boardJson = JSON.stringify(board);
   let bounds: BoardBounds = boardBounds(board);
-  let meshes = buildHexBoard(board, art, pieces, quality === 'high');
+  let meshes = buildHexBoard(board, pieces, quality === 'high');
   scene.add(meshes.group);
   const woodlandFor = (b: HexBoardDef): Woodland =>
     buildWoodland(b, {
@@ -741,7 +635,7 @@ export async function createHexScene(
     meshes.dispose();
     board = next;
     bounds = boardBounds(board);
-    meshes = buildHexBoard(board, art, pieces, quality === 'high');
+    meshes = buildHexBoard(board, pieces, quality === 'high');
     scene.add(meshes.group);
     scene.remove(woodland.group);
     woodland.dispose();
@@ -897,6 +791,11 @@ export async function createHexScene(
   const fx = new HexFx({ board: () => board, racers: () => current.visual.racers, edge: edgeDirection }, quality === 'high');
   scene.add(fx.group);
 
+  const inWater = (h: Hex) => {
+    const tile = board.cells[hexKey(h)];
+    return !!tile && tileSurface(tile) === 'water';
+  };
+
   /** One new event → its visible consequence. All fixed-length, all cosmetic. */
   function dispatch(e: HexEvent | null | undefined, isStill: boolean): void {
     if (!e) return;
@@ -914,6 +813,13 @@ export async function createHexScene(
       case 'conveyor-moved':
         // Currents carry racers through this event too; only a belt has ants.
         if (board.cells[hexKey(e.from)]?.kind === 'conveyor') meshes.hurry();
+        else if (!isStill) {
+          meshes.water?.splash(hexToWorld(e.from), 0.4);
+          if (inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), 0.55, 0.2);
+        }
+        break;
+      case 'racer-moved':
+        if (!isStill && inWater(e.to)) meshes.water?.splash(hexToWorld(e.to), inWater(e.from) ? 0.6 : 1, 0.16);
         break;
       case 'conveyor-bumped': {
         // #8413: every rider lunges toward the hex it couldn't have and slides
@@ -1075,6 +981,7 @@ export async function createHexScene(
     woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
     const standing = [...rigs.values()].map((r) => r.object).filter((o) => o.visible).map((o) => o.position);
     moving = woodland.unveil(dt, camera.position, standing) || moving;
+    meshes.water?.wade(standing);
     moving = crowd.step(dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
