@@ -113,7 +113,7 @@ const FUZZ = /* glsl */ `
     // A thin pale line round every animal, sun or shade: two side by side stay two,
     // and a dark one never sinks into a dark hedge.
     float rim = smoothstep(0.62, 0.92, 1.0 - clamp(dot(normal, toEye), 0.0, 1.0));
-    reflectedLight.indirectDiffuse += edge * diffuseColor.rgb * 0.5 + rim * vec3(0.34, 0.31, 0.26) * (0.35 + 0.65 * coatFur);
+    reflectedLight.indirectDiffuse += edge * diffuseColor.rgb * 0.5 + rim * vec3(0.5, 0.45, 0.36) * (0.35 + 0.65 * coatFur);
   }`;
 
 const GLOW = /* glsl */ `

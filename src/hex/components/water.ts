@@ -384,6 +384,7 @@ const SURFACE_COLOUR = /* glsl */ `
   wFoam = max(wFoam, 0.42 * smoothstep(0.012, 0.0, abs(wShore - 0.055 - 0.018 * wLap - (wGrain.x - 0.5) * 0.05)) * smoothstep(0.42, 0.6, wGrain.x));
   float wMid = smoothstep(0.02, 0.13, wShore);
   wFoam = max(wFoam, smoothstep(0.55, 0.72, wStreak) * 0.46 * wMid);
+  float wInk = 0.0;
   float wOwn = length(vFlowA.xy);
   if (wOwn > 0.9) {
     vec2 along = vFlowA.xy / wOwn;
@@ -395,10 +396,13 @@ const SURFACE_COLOUR = /* glsl */ `
     float mark = smoothstep(0.058, 0.018, abs(line)) * ends;
     mark = max(mark, 0.55 * smoothstep(0.032, 0.004, abs(line + 0.115)) * ends);
     // It rides from hex to hex; where the current bends it melts and forms again.
-    mark *= 1.0 - smoothstep(0.12, 0.5, length(wFlow - vFlowA.xy));
-    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.42 + 0.5 * wGrain.x + 0.7 * smoothstep(0.34, 0.6, wStreak));
+    float wStraight = 1.0 - smoothstep(0.12, 0.5, length(wFlow - vFlowA.xy));
+    mark *= wStraight;
+    mark *= smoothstep(0.5, 0.36, abs(a)) * (0.75 + 0.35 * wGrain.x + 0.4 * smoothstep(0.34, 0.6, wStreak));
     // Clear water round it, so it stands out from the streaks.
-    wFoam *= 1.0 - 0.65 * smoothstep(0.24, 0.05, abs(line)) * ends;
+    wFoam *= 1.0 - 0.9 * smoothstep(0.26, 0.05, abs(line)) * ends;
+    // And deep water under its edge, so the arrow reads against foam from the sofa.
+    wInk = smoothstep(0.17, 0.05, abs(line)) * ends * smoothstep(0.02, 0.1, wShore) * wStraight;
     wFoam = max(wFoam, mark * smoothstep(0.0, 0.08, wShore));
   }
 
@@ -474,7 +478,7 @@ const SURFACE_COLOUR = /* glsl */ `
   vec3 wClear = exp(-wPath * vec3(8.6, 3.1, 3.4));
   vec3 wDeep = mix(vec3(0.034, 0.150, 0.138), vec3(0.012, 0.066, 0.068), smoothstep(0.16, 0.34, wPath));
   wColour = wColour * wClear + wDeep * (1.0 - wClear);
-  wColour *= 1.0 - 0.88 * wDrain;
+  wColour *= (1.0 - 0.88 * wDrain) * (1.0 - 0.6 * wInk);
 
   // ---- what it mirrors: the sky, or the bank just beyond
   float wFacing = clamp(-dot(wEye, wUp), 0.0, 1.0);

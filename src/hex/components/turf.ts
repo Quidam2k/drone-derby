@@ -160,10 +160,12 @@ function tileMaterial(uTime: { value: number }): THREE.MeshStandardMaterial {
         float tMacro = tFbm(tp * 0.55);
         float tFine = tFbm(tp * 7.0);
         float tGrit = tNoise(tp * 46.0);
-        // Blade grain: long thin noise laid across a wandering direction.
-        float tw = tMacro * 5.0;
-        vec2 tg = mat2(cos(tw), -sin(tw), sin(tw), cos(tw)) * tp;
-        float tBlade = tNoise(tg * vec2(70.0, 14.0));
+        // Blade grain: long thin noise lying two ways, one or the other on top. (Turned
+        // smoothly from way to way it curls into thumbprints close up.)
+        float tBlade = mix(
+          tNoise(mat2(0.94, -0.34, 0.34, 0.94) * tp * vec2(74.0, 15.0)),
+          tNoise(mat2(0.77, 0.64, -0.64, 0.77) * tp * vec2(66.0, 13.0) + 7.3),
+          smoothstep(0.42, 0.58, tNoise(tp * 5.0)));
         float tPack = 0.0, tBump = 0.012;
         vec3 tSun = ${glsl(GRASS.sun)}, tDeep = ${glsl(GRASS.deep)}, tDry = ${glsl(GRASS.dry)};
         vec3 tGrass = mix(tDeep, tSun, smoothstep(0.3, 0.68, tMacro));
