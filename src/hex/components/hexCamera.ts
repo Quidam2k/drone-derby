@@ -5,14 +5,15 @@
 // in only when they are close together, and it never drifts, spins or shakes.
 // So the camera is planned once per REGISTER, not once per event: it frames
 // everywhere every racer will be before the next register starts, then holds
-// still. A new plan that the current frame already covers is ignored.
+// still. Each racer gets a clear margin and, where there is room, the flag it
+// is running for. A new plan the current frame already covers is ignored.
 //
 // The showy moves are kept for the two moments nobody is reading the board:
 // the opening, and the win.
 
-import { FACINGS, hexKey, step } from '../engine';
+import { FACINGS, hexKey, parseKey, step } from '../engine';
 import type { Hex, HexBoardDef, HexEvent } from '../engine';
-import { facingVector, hexToWorld, type BoardBounds, type Ground } from './hexLayout';
+import { facingVector, hexToWorld, type Ground } from './hexLayout';
 
 export interface Frame {
   /** The ground point aimed at, and how far back the camera stands. */
@@ -29,14 +30,14 @@ export interface Lens {
   aspect: number;
 }
 
-/** Share of the half-picture the action may fill; the rest is breathing room. */
-const FILL_X = 0.84;
-const FILL_TOP = 0.8;
-const FILL_BOTTOM = 0.84;
+/** Share of the half-picture the action may fill, its margin included. */
+const FILL = 0.94;
+/** Clear ground kept on every side of every racer, in hexes (msg 80404: "seems to zoom in too much"). */
+export const MARGIN = 1.5;
 /** A racer's height with its ears up, so heads are never cropped. */
 const HEAD = 0.75;
 /** Closest the play camera comes, however tightly they bunch up. */
-const NEAREST = 13.5;
+const NEAREST = 21;
 const RAD = Math.PI / 180;
 
 /** Where a ground point lands on the picture, in half-pictures (-1 to 1). */
@@ -80,10 +81,10 @@ export function frameFor(points: readonly Ground[], lens: Lens, nearest = NEARES
     const e = extent(points, f, lens);
     // Slide until the action is centred, then come as close as it allows.
     const side = ((e.left + e.right) / 2) * f.distance * tan * lens.aspect;
-    const up = ((e.top - FILL_TOP + (e.bottom + FILL_BOTTOM)) / 2) * f.distance * tan / Math.sin(lens.tilt * RAD);
+    const up = ((e.top + e.bottom) / 2) * f.distance * tan / Math.sin(lens.tilt * RAD);
     f.x += side * Math.cos(yaw) - up * Math.sin(yaw);
     f.z += -side * Math.sin(yaw) - up * Math.cos(yaw);
-    const need = Math.max((e.right - e.left) / 2 / FILL_X, (e.top - e.bottom) / (FILL_TOP + FILL_BOTTOM));
+    const need = Math.max(e.right - e.left, e.top - e.bottom) / 2 / FILL;
     f.distance = Math.max(nearest, f.distance * (1 + (need - 1) * 0.7));
   }
   return f;
@@ -93,8 +94,12 @@ export function frameFor(points: readonly Ground[], lens: Lens, nearest = NEARES
 export function holds(points: readonly Ground[], f: Frame, lens: Lens): boolean {
   if (!points.length) return true;
   const e = extent(points, f, lens);
-  return e.left >= -0.93 && e.right <= 0.93 && e.top <= 0.93 && e.bottom >= -0.93;
+  return e.left >= -1 && e.right <= 1 && e.top <= 1 && e.bottom >= -1;
 }
+
+/** A point with its clear margin round it. */
+export const roomy = (points: readonly Ground[], by = MARGIN): Ground[] =>
+  points.flatMap(({ x, z }) => [{ x: x - by, z }, { x: x + by, z }, { x, z: z - by }, { x, z: z + by }]);
 
 /** Everywhere a racer is, or will be before the next register starts, falls included. */
 export function registerPoints(
@@ -123,17 +128,38 @@ export function registerPoints(
   return points;
 }
 
-/** Come in only for a clearly closer picture; a hair's difference is not worth moving for. */
-const WORTH_CLOSING = 0.8;
+/** The flag each racer is running for, nearest the action first. */
+export function nextFlags(board: HexBoardDef, racers: readonly { pos: Hex; checkpoints: number }[]): Ground[] {
+  const at = new Map<number, Ground>();
+  for (const [key, tile] of Object.entries(board.cells)) if (tile.kind === 'checkpoint') at.set(tile.n, hexToWorld(parseKey(key)));
+  for (const f of board.flags ?? []) at.set(f.n, hexToWorld(f.pos));
+  const wanted = [...new Set(racers.map((r) => r.checkpoints + 1))].flatMap((n) => at.get(n) ?? []);
+  const reach = (p: Ground) => Math.min(...racers.map((r) => Math.hypot(hexToWorld(r.pos).x - p.x, hexToWorld(r.pos).z - p.z)));
+  return wanted.sort((a, b) => reach(a) - reach(b));
+}
+
+/** Come in only for a clearly closer picture; a small difference is not worth moving for. */
+const WORTH_CLOSING = 0.75;
+/** Flags are kept in while the picture stays at least this much closer than the whole course. */
+const FLAG_LIMIT = 0.9;
 
 /**
- * The frame to hold for this register. Keeps `now` when it already shows
- * everything and a new one would not be clearly closer; never wider than `whole`.
+ * The frame to hold for this register. Keeps `now` when it already shows every
+ * racer with room to spare and a new one would not be clearly closer; never
+ * wider than `whole`.
  */
-export function planFrame(points: readonly Ground[], now: Frame, whole: Frame, lens: Lens): Frame {
-  const next = frameFor(points, lens);
+export function planFrame(points: readonly Ground[], flags: readonly Ground[], now: Frame, whole: Frame, lens: Lens): Frame {
+  const must = roomy(points);
+  let next = frameFor(must, lens);
   if (!next || next.distance >= whole.distance * 0.96) return whole;
-  if (now.distance < whole.distance * 0.96 && holds(points, now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
+  const kept = [...must];
+  for (const flag of flags) {
+    const wider = frameFor([...kept, ...roomy([flag], 0.6)], lens);
+    if (!wider || wider.distance > whole.distance * FLAG_LIMIT) break;
+    kept.push(...roomy([flag], 0.6));
+    next = wider;
+  }
+  if (holds(must, now, lens) && next.distance > now.distance * WORTH_CLOSING) return now;
   return next;
 }
 
@@ -146,48 +172,41 @@ export function spring(value: number, speed: number, target: number, rate: numbe
 }
 
 // ------------------------------------------------------------- the showy ones
-/** A change of view, laid over the play camera's own: degrees, degrees, and a share of its distance. */
-export interface Flourish {
+/** A whole camera pose: a frame, the height it looks at, and the angle it is seen from. */
+export interface Pose extends Frame {
+  y: number;
   yaw: number;
   tilt: number;
-  /** Multiplies the distance. */
-  reach: number;
-  /** 0 = aim where the play camera aims, 1 = aim at the flourish's own subject. */
-  pull: number;
 }
 
-export const NO_FLOURISH: Flourish = { yaw: 0, tilt: 0, reach: 1, pull: 0 };
+/** From one pose to another. Distances blend by ratio, so a long pull-back feels even. */
+export function blend(a: Pose, b: Pose, k: number): Pose {
+  const mix = (p: number, q: number) => p + (q - p) * k;
+  const turn = ((((b.yaw - a.yaw) % 360) + 540) % 360) - 180;
+  return {
+    x: mix(a.x, b.x),
+    y: mix(a.y, b.y),
+    z: mix(a.z, b.z),
+    distance: a.distance * Math.pow(b.distance / a.distance, k),
+    yaw: a.yaw + turn * k,
+    tilt: mix(a.tilt, b.tilt),
+  };
+}
 
-export const OPENING_SECONDS = 5;
 const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
 const ease = (u: number) => u * u * u * (u * (u * 6 - 15) + 10);
 
-/**
- * The opening: down in the grass beside the start line, racers against the sun,
- * then up and back over the hedges into the play view. Exactly nothing once done.
- */
-export function opening(t: number, tilt: number): Flourish {
-  if (!(t < OPENING_SECONDS)) return NO_FLOURISH;
-  // A held breath down low first, creeping forward, then the climb.
-  const climb = 1 - ease(clamp01((t - 1.1) / (OPENING_SECONDS - 1.1)));
-  const creep = clamp01(t / 1.6);
-  return { yaw: 38 * climb, tilt: (11 - tilt) * climb, reach: 1 - (0.7 + 0.03 * creep) * climb, pull: climb };
+export const OPENING_SECONDS = 4.2;
+/** Down in the grass behind the start line, every racer in view against the sun. */
+export function openingPose(racers: readonly Ground[], lens: Lens): Pose {
+  const low = { yaw: 34, tilt: 12 };
+  const f = frameFor(roomy(racers, 0.6), { ...lens, ...low }, 8) ?? { x: 0, z: 0, distance: 12 };
+  return { ...f, ...low, y: 0.2 };
 }
+/** How much of the opening is left: held low for a breath, then the climb. Exactly 0 once done. */
+export const openingLeft = (t: number) => (t < OPENING_SECONDS ? 1 - ease(clamp01((t - 0.9) / (OPENING_SECONDS - 0.9))) : 0);
 
 export const WIN_SECONDS = 1.7;
-/** The win: one long move down to the winner's eye line, and stay there. */
-export function winning(t: number, tilt: number): Flourish {
-  const k = ease(clamp01(t / WIN_SECONDS));
-  return { yaw: -24 * k, tilt: (24 - tilt) * k, reach: 1 - 0.62 * k, pull: k };
-}
-
-/** The middle of the start line, where the opening looks. */
-export function startLine(board: HexBoardDef, bounds: BoardBounds): Ground {
-  const starts = Object.keys(board.cells).filter((k) => board.cells[k].kind === 'spawn');
-  if (!starts.length) return bounds.centre;
-  const at = starts.map((k) => {
-    const [q, r] = k.split(',').map(Number);
-    return hexToWorld({ q, r });
-  });
-  return { x: at.reduce((s, p) => s + p.x, 0) / at.length, z: at.reduce((s, p) => s + p.z, 0) / at.length };
-}
+/** The win: one long move down to the winner's eye line. */
+export const winPose = (at: Ground): Pose => ({ ...at, y: 0.46, distance: 4.9, yaw: -18, tilt: 14 });
+export const winShare = (t: number) => ease(clamp01(t / WIN_SECONDS));
