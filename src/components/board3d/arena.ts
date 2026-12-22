@@ -146,10 +146,10 @@ const COL = {
 
 /** Lamp colours are above 1 so the bloom pass (./post) picks them out. */
 const LAMP = {
-  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(2.2),
-  warm: new THREE.Color(0xffd9a0).multiplyScalar(3),
-  red: new THREE.Color(0xff4a3a).multiplyScalar(2.2),
-  amber: new THREE.Color(0xffa02e).multiplyScalar(2.4),
+  cyan: new THREE.Color(0x4fd8ff).multiplyScalar(3.4),
+  warm: new THREE.Color(0xffd9a0).multiplyScalar(3.6),
+  red: new THREE.Color(0xff4a3a).multiplyScalar(3.4),
+  amber: new THREE.Color(0xffa02e).multiplyScalar(4.4),
 };
 
 /** The hall is lit less than the deck: the board is the brightest thing in it. */

@@ -12,7 +12,8 @@
 import * as THREE from 'three';
 import { createArena } from './arena';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { detectQuality, QUALITY } from './quality';
+import { detectQuality, QUALITY, qualityPinned } from './quality';
+import { FrameGovernor } from './frameGovernor';
 import type { BoardDef, Direction, EngineEvent, EventLog, PlayerId, Position } from '../../engine';
 import type { RobotVisual, VisualState } from '../replay/visualState';
 import { samePos } from '../../engine'; // #8405
@@ -238,8 +239,8 @@ export interface BoardScene {
    * There is no other way to check the merge budget from outside: robots.ts
    * holds its animated sub-parts OUT of the by-material merge, and "did that
    * stay at ~3-4 draw calls a robot" is a question a screenshot cannot answer.
-   * Phase 48's bloom experiment is time-boxed on frame cost too, and wants the
-   * same number.
+   * Since #8435 it covers the whole frame: shadow map, scene and every
+   * post-processing pass, so it reads higher than numbers quoted before then.
    *
    * 48 adds `stolen`: how many times an effect has been cut short because every
    * slot in its pool was busy. It is a VISIBLE glitch and it is invisible in a
@@ -300,20 +301,19 @@ const REDUCED_MOTION =
  */
 const flownBoards = new Set<string>();
 
+/**
+ * Steps the picture down on a device that can't keep up (#8417). Module-level
+ * for the same reason: a slow phone finds its level once, not every turn.
+ */
+const governor = new FrameGovernor();
+
 function prefersReducedMotion(): boolean {
   return REDUCED_MOTION?.matches ?? false;
 }
 
-// NO POST-PROCESSING HERE, and that was a decision, not an omission. Phase 48
-// wired up EffectComposer + UnrealBloomPass + OutputPass behind this same lazy
-// boundary and measured it: the loop still settled, but idle frame submit went
-// 0.80 -> 1.07 ms (+33%) and — decisively — `renderer.info.render` then
-// describes the OutputPass's full-screen quad, so `stats()` reported 1 call and
-// 1 triangle instead of 114 and 160k. That hook is how the robot merge budget
-// and this scene's cost are checked at all, and a composer blinds it. The art
-// case was weak too: this phase's tuning pass spent itself pulling emissives
-// DOWN because they were already clipping to white under ACES, which is the
-// opposite of what bloom wants. See the cascade decision log.
+// POST-PROCESSING is ./post, on the 'high' tier only and behind its own dynamic
+// import. Phase 48 measured bloom and turned it down; that file's header says
+// what each objection was and how it is answered now.
 
 export async function createBoardScene(
   canvas: HTMLCanvasElement,
@@ -344,7 +344,8 @@ export async function createBoardScene(
   canvas.addEventListener('webglcontextrestored', () => {
     logFlowEvent('webgl-context-restored');
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  // Every pass and the shadow map count toward one frame's cost; see stats().
+  renderer.info.autoReset = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   // Glow-up G1 (#7555): a touch brighter overall; the deck still reads darker
   // than the hazard yellow and the belt arrows.
@@ -374,7 +375,7 @@ export async function createBoardScene(
 
   scene.add(new THREE.HemisphereLight(0xb4c6ff, 0x2a2f3d, 0.4));
   const key = new THREE.DirectionalLight(KEY_REST.color, KEY_REST.intensity);
-  key.castShadow = true;
+  key.castShadow = governor.step.shadows;
   // #7970: TV and desktop get a bigger, softer shadow; phones are unchanged.
   const quality = detectQuality();
   const tier = QUALITY[quality];
@@ -408,7 +409,12 @@ export async function createBoardScene(
 
   // Both fetches are in flight together: the kit is one file, and the board
   // can't be built until it has resolved either way.
-  const [chassis, kit] = await Promise.all([loadChassis(), loadTileKit()]);
+  const [chassis, kit, postModule] = await Promise.all([
+    loadChassis(),
+    loadTileKit(),
+    // No finishing pass is a plainer picture, never a missing board.
+    quality === 'high' && governor.step.post ? import('./post').catch(() => null) : null,
+  ]);
 
   let board = first.board;
   let meshes: BoardMeshes = buildBoard(board, kit);
@@ -423,6 +429,8 @@ export async function createBoardScene(
   // #8388: on the TV the whole board has to sit inside the frame, so balance
   // the perspective gap above it against the clipped front rim.
   if (document.documentElement.classList.contains('tv-mode')) director.setFrameLift(TV_FRAME_LIFT);
+  let post = postModule?.createPost(renderer, scene, director.camera) ?? null;
+  const pinned = qualityPinned();
   const rigs = new Map<PlayerId, RobotRig>();
   /** Preview ghosts, pooled by index; all rebuilt when the seat changes. */
   let ghostSlots: GhostSlot[] = [];
@@ -933,8 +941,21 @@ export async function createBoardScene(
     hooks.onAnchors(anchors);
   }
 
+  /** One notch cheaper, after a window of slow frames. */
+  function stepDown(): void {
+    const { post: keepPost, shadows } = governor.step;
+    if (!keepPost) {
+      post?.dispose();
+      post = null;
+    }
+    key.castShadow = shadows;
+    logFlowEvent('render-step-down', { level: governor.level, quality });
+    resize();
+  }
+
   function frame(now: number): void {
     if (disposed) return;
+    if (last && !pinned && governor.sample(now - last)) stepDown();
     const dt = last ? Math.min((now - last) / 1000, MAX_DT) : 1 / 60;
     last = now;
     elapsed += dt;
@@ -958,7 +979,9 @@ export async function createBoardScene(
     }
     moving = arena.step(dt) || moving;
 
-    renderer.render(scene, director.camera);
+    renderer.info.reset();
+    if (post) post.render();
+    else renderer.render(scene, director.camera);
     reportAnchors();
 
     if (moving || belts() || tvIdle()) raf = requestAnimationFrame(frame);
@@ -981,7 +1004,10 @@ export async function createBoardScene(
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, governor.step.maxPixelRatio);
+    renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
+    post?.setSize(w, h, ratio);
     director.setAspect(w / h);
     requestFrame();
   }
@@ -1328,6 +1354,7 @@ export async function createBoardScene(
       beamGeom.dispose();
       beamMat.dispose();
       envRT.dispose();
+      post?.dispose();
       renderer.dispose();
       // dispose() frees GL objects but leaves the CONTEXT alive, and browsers
       // cap how many may exist at once (~16 in Chrome). Board3D remounts on

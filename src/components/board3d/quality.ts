@@ -55,3 +55,8 @@ export function detectQuality(): Quality {
     cores: navigator.hardwareConcurrency || 0,
   });
 }
+
+/** `?quality=` was set by hand: keep it, whatever the frame rate says. */
+export function qualityPinned(): boolean {
+  return new URLSearchParams(window.location.search).has('quality');
+}
