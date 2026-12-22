@@ -8,8 +8,11 @@ import { holds, planFrame, roomy, type Frame, type Ground, type Lens } from './p
 
 /** The margin is a square and a half beyond a robot's own tile; `nearest` suits the derby's 27 degree lens. */
 export const DERBY_FRAMING = { nearest: 11.5, fill: 0.98, margin: 2 };
+/** Top of a flag on its pole. */
+const FLAG_TALL = 1.15;
 
 const ground = (p: Position): Ground => ({ x: p.x + 0.5, z: p.y + 0.5 });
+const flagGround = (p: Position): Ground => ({ ...ground(p), h: FLAG_TALL });
 
 /** Everywhere a robot is, or will be before the next register starts. */
 export function registerPath(robots: readonly RobotVisual[], events: readonly EngineEvent[], cursor: number): Ground[] {
@@ -32,7 +35,7 @@ export function nextFlags(board: BoardDef, robots: readonly RobotVisual[]): Grou
   const flags = checkpointPositions(board);
   const on = robots.filter((r) => r.visible);
   const reach = (p: Position) => Math.min(...on.map((r) => Math.hypot(r.pos.x - p.x, r.pos.y - p.y)));
-  return [...new Set(on.flatMap((r) => flags[r.checkpoints] ?? []))].sort((a, b) => reach(a) - reach(b)).map(ground);
+  return [...new Set(on.flatMap((r) => flags[r.checkpoints] ?? []))].sort((a, b) => reach(a) - reach(b)).map(flagGround);
 }
 
 /** The frame to hold right now. Within a register it only ever opens up, and only if someone would leave it. */
@@ -48,5 +51,8 @@ export function playFrameFor(
   const path = registerPath(robots, events, cursor);
   const fresh = cursor === 0 || events[cursor - 1]?.type === 'register-started';
   if (!fresh && (now.distance === whole.distance || holds(roomy(path, DERBY_FRAMING.margin), now, lens))) return now;
-  return planFrame(path, nextFlags(board, robots), now, whole, lens, DERBY_FRAMING);
+  return planFrame(path, nextFlags(board, robots), now, whole, lens, {
+    ...DERBY_FRAMING,
+    things: checkpointPositions(board).map(flagGround),
+  });
 }

@@ -55,6 +55,7 @@ describe("the derby's play camera (#8435)", () => {
       }
       // On a wide screen it has to be worth having: closer than the whole board much of the time.
       if (aspect > 1) expect(closer / plans).toBeGreaterThan(0.3);
+      else expect(closer).toBe(0);
     },
     60000,
   );
@@ -63,7 +64,7 @@ describe("the derby's play camera (#8435)", () => {
     const board = BUILTIN_BOARDS[Object.keys(BUILTIN_BOARDS)[0]].factory();
     const { robots } = initialVisual(createGame(board, ['A', 'B'], 1));
     const [first] = checkpointPositions(board);
-    expect(nextFlags(board, robots)).toEqual([{ x: first.x + 0.5, z: first.y + 0.5 }]);
+    expect(nextFlags(board, robots)).toEqual([{ x: first.x + 0.5, z: first.y + 0.5, h: 1.15 }]);
     expect(nextFlags(board, robots.map((r) => ({ ...r, checkpoints: 99 })))).toEqual([]);
   });
 });

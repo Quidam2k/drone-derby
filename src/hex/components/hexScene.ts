@@ -34,6 +34,7 @@ import {
 } from '../../services/viewSettings';
 import {
   blend,
+  flagPoints,
   frameFor,
   nextFlags,
   openingLeft,
@@ -813,8 +814,10 @@ export async function createHexScene(
       return;
     }
     const on = current.visual.racers.filter((r) => r.visible);
+    // Flags and numbered pads are shown whole or not at all, wherever there is room to choose.
+    const things = [...flagPoints(board).values(), ...hexPhasePieces(board).map((p) => hexToWorld(p.at))];
     const path = registerPoints(board, on.map((r) => r.pos), current.events, current.cursor ?? 0);
-    Object.assign(wanted, planFrame(path, nextFlags(board, on), wanted, whole, lens()));
+    Object.assign(wanted, planFrame(path, nextFlags(board, on), wanted, whole, lens(), { things }));
   }
 
   /** Ease the camera. Returns true while moving. */
