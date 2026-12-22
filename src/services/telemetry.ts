@@ -117,6 +117,21 @@ export function logFlowEvent(event: string, data?: unknown): void {
   logTelemetry('flow', event, data);
 }
 
+const unknownEventsSeen = new Set<string>();
+
+/**
+ * A replay met an event type this build doesn't know: the server is newer than
+ * this tab. The fold ignores it; this leaves one breadcrumb per type per page
+ * (the fold re-runs on every step).
+ */
+export function noteUnknownEvent(game: 'classic' | 'hex', event: unknown): void {
+  const type = String((event as { type?: unknown } | null)?.type);
+  const key = `${game}:${type}`;
+  if (unknownEventsSeen.has(key)) return;
+  unknownEventsSeen.add(key);
+  logFlowEvent('unknown-replay-event', { game, type });
+}
+
 /** The local ring buffer (for console spelunking after an offline session). */
 export function dumpTelemetry(): unknown[] {
   try {

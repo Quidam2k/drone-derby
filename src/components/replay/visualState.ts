@@ -7,6 +7,7 @@
 import type { Direction, GameState, PlayerId, Position } from '../../engine';
 import type { EngineEvent, EventLog } from '../../engine';
 import { RESPAWN_DAMAGE } from '../../engine';
+import { noteUnknownEvent } from '../../services/telemetry';
 
 export interface RobotVisual {
   player: PlayerId;
@@ -132,6 +133,7 @@ export function applyEvent(v: VisualState, e: EngineEvent): VisualState {
       return v;
     default:
       // An event this build doesn't know (a newer server): leave the board be.
+      noteUnknownEvent('classic', e);
       return v;
   }
 }

@@ -17,6 +17,7 @@ import { ClassicBoardLegend } from '../help/ClassicBoardLegend';
 import { initialVisual } from '../replay/visualState';
 import { applyPendingFacings } from './pendingFacing';
 import { ReplayPlayer } from '../replay/ReplayPlayer';
+import { SoundButton } from '../replay/SoundButton';
 import { GameOverScreen } from '../programming/GameOverScreen';
 import { TvPlayAgain } from '../online/PlayAgain';
 import { CenterNote } from '../online/common';
@@ -114,6 +115,7 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
 
         {g.board && <BoardThumb board={g.board} tilePx={14} maxPx={240} />}
         <p className="setup-hint">The host starts the game from their phone.</p>
+        <SoundButton />
       </div>
     );
   }
@@ -144,6 +146,7 @@ export function TvScreen({ code, embedded = false }: { code: string; embedded?: 
       <header className="programming-header tv-header">
         <h2>Turn {g.currentTurn}</h2>
         <TurnTimer deadline={g.turnDeadline} className="tv-timer" />
+        <SoundButton />
         <span className="tv-code-small">
           Join: <strong>{g.inviteCode}</strong>
         </span>

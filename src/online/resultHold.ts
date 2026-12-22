@@ -39,6 +39,15 @@ export function minProgramMs(turnTimerMs: number | null): number {
     : Math.min(RESULT_HOLD_MIN_PROGRAM_MS, turnTimerMs / 2);
 }
 
+/**
+ * Executed turns this viewer has not watched. `seenThrough` is a player's
+ * lastSeenTurn, or the TV's for a host without a seat; null = no TV has ever
+ * reported, so there is no replay to wait for.
+ */
+export function unseenTurns(currentTurn: number, seenThrough: number | null): number {
+  return seenThrough === null ? 0 : Math.max(0, currentTurn - 1 - seenThrough);
+}
+
 /** True while the phone should show "that turn is playing on the TV" instead of its result. */
 export function holdResult(i: ResultHoldInput): boolean {
   if (!i.controller || i.status === 'lobby') return false;

@@ -75,6 +75,7 @@ export function ClassicBoardLegend({ board, open }: { board: BoardDef; open?: bo
       open={open}
       pieces={pieces}
       cards={CARDS}
+      edge="a drop, not a wall. Go over it and your robot is destroyed."
       icon={(key) => <span className={`rules-tile ${TILE_CLASS[key] ?? ''}`}>{SPRITE[key]()}</span>}
     />
   );

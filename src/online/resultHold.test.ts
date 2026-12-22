@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdResult, minProgramMs, RESULT_HOLD_MIN_PROGRAM_MS, type ResultHoldInput } from './resultHold';
+import { holdResult, minProgramMs, RESULT_HOLD_MIN_PROGRAM_MS, type ResultHoldInput, unseenTurns } from './resultHold';
 
 const base: ResultHoldInput = {
   controller: true,
@@ -73,5 +73,19 @@ describe('holdResult: every turn (#8414)', () => {
   });
   it('the turn clock never cuts short the winner hold', () => {
     expect(holdResult({ ...base, turnDeadline: base.now })).toBe(true);
+  });
+});
+
+describe('unseenTurns: what the lobby list may reveal', () => {
+  it('a host without a seat has seen only what the TV has played', () => {
+    // Turn 7 just ended the game; the TV is still playing it.
+    expect(unseenTurns(8, 6)).toBe(1);
+    expect(unseenTurns(8, 7)).toBe(0);
+  });
+  it('no TV has ever reported: nothing to wait for', () => {
+    expect(unseenTurns(8, null)).toBe(0);
+  });
+  it('never goes negative', () => {
+    expect(unseenTurns(1, 5)).toBe(0);
   });
 });

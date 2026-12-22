@@ -1105,6 +1105,12 @@ select:focus {
   justify-content: center;
   padding: 0.25rem;
 }
+.sound-on-btn {
+  min-height: 44px;
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
 .speed-buttons {
   display: inline-flex;
   gap: 0.25rem;
@@ -2679,6 +2685,12 @@ html.tv-mode {
 .board-legend-icon .rules-tile {
   width: 32px;
   height: 32px;
+}
+.legend-edge {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #3a4157 0 46%, #e8b830 46% 54%, #05060a 54%);
 }
 .legend-wall {
   width: 70%;

@@ -155,6 +155,7 @@ function initAudioContext(): AudioContext | null {
     masterGain.connect(audioContext.destination);
     // Apply current mute state to master gain.
     masterGain.gain.value = isMutedState ? 0 : 1;
+    audioContext.onstatechange = notifyAudio;
     return audioContext;
   } catch {
     return null;
@@ -242,8 +243,40 @@ export function setMuted(muted: boolean): void {
     if (masterGain) {
       masterGain.gain.value = muted ? 0 : 1;
     }
+    notifyAudio();
   } catch {
     // State updates are fail-silent.
+  }
+}
+
+const audioListeners = new Set<() => void>();
+
+function notifyAudio(): void {
+  for (const fn of audioListeners) fn();
+}
+
+/** Hear about mute changes and the browser allowing (or suspending) sound. */
+export function subscribeAudio(fn: () => void): () => void {
+  audioListeners.add(fn);
+  return () => void audioListeners.delete(fn);
+}
+
+/** Sounds can actually be heard: not muted, and the browser has let us start. */
+export function soundOn(): boolean {
+  return !isMutedState && audioContext?.state === 'running';
+}
+
+/**
+ * From a click or key press: unmute, unlock and load. installAudio's own
+ * unlock listens for a pointer, which a TV remote never sends.
+ */
+export function turnSoundOn(): void {
+  setMuted(false);
+  try {
+    void initAudioContext()?.resume().then(notifyAudio, () => {});
+    void loadAll().then(() => play('click'));
+  } catch {
+    // Resume errors are silently absorbed.
   }
 }
 

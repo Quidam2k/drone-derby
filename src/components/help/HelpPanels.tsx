@@ -89,8 +89,11 @@ export function BoardLegend({
   cards,
   order = 'higher goes first',
   open,
+  edge,
 }: {
   pieces: PieceKey[];
+  /** What the rim of this board does to you, when it needs saying. */
+  edge?: string;
   /** How priority orders cards in a register (hex adds racer initiative). */
   order?: string;
   /** The piece drawn the way this board draws it. */
@@ -116,6 +119,16 @@ export function BoardLegend({
             </li>
           );
         })}
+        {edge && (
+          <li data-piece="edge">
+            <span className="board-legend-icon" aria-hidden="true">
+              <span className="legend-edge" />
+            </span>
+            <span>
+              <strong>Board edge</strong> — {edge}
+            </span>
+          </li>
+        )}
       </ul>
       <p className="board-legend-cards">
         <strong>Cards:</strong>{' '}

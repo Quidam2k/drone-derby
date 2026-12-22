@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // No backend in tests — the service must degrade to the local buffer alone.
 vi.mock('./convex', () => ({ convexUrl: undefined, convex: null }));
 
-import { APP_VERSION, dumpTelemetry, logFlowEvent, logTelemetry } from './telemetry';
+import { APP_VERSION, dumpTelemetry, logFlowEvent, logTelemetry, noteUnknownEvent } from './telemetry';
 
 /** Minimal in-memory Storage for node runs. */
 function fakeStorage(): Storage {
@@ -133,5 +133,18 @@ describe('flow dedupe keys on data', () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
     expect(() => logFlowEvent('circular-data', circular)).not.toThrow();
+  });
+});
+
+describe('noteUnknownEvent (#8419)', () => {
+  it('leaves one breadcrumb per event type and game, however often the fold re-runs', () => {
+    for (let i = 0; i < 5; i++) noteUnknownEvent('classic', { type: 'from-the-future' });
+    noteUnknownEvent('hex', { type: 'from-the-future' });
+    noteUnknownEvent('classic', null);
+    expect(dumpTelemetry()).toMatchObject([
+      { message: 'unknown-replay-event', data: { game: 'classic', type: 'from-the-future' } },
+      { message: 'unknown-replay-event', data: { game: 'hex', type: 'from-the-future' } },
+      { message: 'unknown-replay-event', data: { game: 'classic', type: 'undefined' } },
+    ]);
   });
 });

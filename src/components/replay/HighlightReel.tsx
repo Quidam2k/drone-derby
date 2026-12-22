@@ -21,7 +21,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { isMuted, playForEvent, setMuted } from '../../services/audio';
+import { playForEvent } from '../../services/audio';
+import { SoundButton } from './SoundButton';
 import { BoardView } from '../board/BoardView';
 import { PlayerStrip } from '../board/PlayerStrip';
 import { caption } from './eventPresentation';
@@ -48,7 +49,6 @@ export function HighlightReel({ prevState, events, beats, onClose }: HighlightRe
   // on screen with its whole lead-up already folded in underneath.
   const [cursor, setCursor] = useState(() => beats[0].start + 1);
   const [playing, setPlaying] = useState(true);
-  const [muted, setMutedLocal] = useState(() => isMuted());
 
   const beat = beats[beatIndex];
   const visual = useMemo(() => visualAt(initial, events, cursor), [initial, events, cursor]);
@@ -132,17 +132,7 @@ export function HighlightReel({ prevState, events, beats, onClose }: HighlightRe
         <button onClick={restart} title="watch again" data-testid="reel-again">
           ↺
         </button>
-        <button
-          className="mute-btn"
-          onClick={() => {
-            const next = !muted;
-            setMuted(next);
-            setMutedLocal(next);
-          }}
-          title={muted ? 'unmute' : 'mute'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
+        <SoundButton />
         <button className="primary" onClick={onClose} title="back to the replay" data-testid="reel-close">
           ✕
         </button>

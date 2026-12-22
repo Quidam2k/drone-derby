@@ -41,6 +41,7 @@ import { freeDefaultName } from '../src/online/playerNames';
 import { sanitizeState, viewerRole } from '../src/online/viewer';
 import { rematchGame, rematchSeats } from '../src/online/rematch';
 import { lateJoinRefusal, rejoinRefusal } from '../src/online/seats';
+import { unseenTurns } from '../src/online/resultHold';
 
 const MIN_PLAYERS = 2;
 const BOARD_NAME = 'Proving Grounds';
@@ -1251,7 +1252,9 @@ export const myGames = query({
         myName: me?.name ?? null,
         winner: game.winner ?? null,
         waitingOn,
-        unseenTurns: me ? Math.max(0, game.currentTurn - 1 - me.lastSeenTurn) : 0,
+        // A host without a seat watches on the TV, so what the TV has played is
+        // what they have seen: the list must not name the winner before it does.
+        unseenTurns: unseenTurns(game.currentTurn, me ? me.lastSeenTurn : (game.tvPlayedThrough ?? null)),
       });
     }
     return out.sort((a, b) => b.createdAt - a.createdAt);

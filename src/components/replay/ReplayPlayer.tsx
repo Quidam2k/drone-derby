@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useUpdateHold } from '../../services/useUpdateHold'; // #8234
 import type { EventLog, GameState } from '../../engine';
 import { countCheckpoints } from '../../engine';
-import { playForEvent, isMuted, setMuted } from '../../services/audio';
+import { playForEvent } from '../../services/audio';
+import { SoundButton } from './SoundButton';
 import { getView, REPLAY_SPEEDS, setView } from '../../services/viewSettings';
 import { BoardView } from '../board/BoardView';
 import { PlayerStrip } from '../board/PlayerStrip';
@@ -48,7 +49,6 @@ export function ReplayPlayer({
   const [playing, setPlaying] = useState(true);
   useUpdateHold(playing); // #8234: never reload mid-replay
   const [speed, setSpeed] = useState<number>(() => getView().replaySpeed);
-  const [muted, setMutedLocal] = useState(() => isMuted());
   const [reelOpen, setReelOpen] = useState(false);
 
   // The reel's beats are picked HERE because the answer decides whether the
@@ -198,17 +198,7 @@ export function ReplayPlayer({
             </button>
           ))}
         </span>
-        <button
-          className="mute-btn"
-          onClick={() => {
-            const newMuted = !muted;
-            setMuted(newMuted);
-            setMutedLocal(newMuted);
-          }}
-          title={muted ? 'unmute' : 'mute'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
+        <SoundButton />
         {/* One edit, three screens: hot-seat, online catch-up and
             HistoryBrowser all mount this player and all already hold the whole
             EventLog, so they inherit the reel without knowing it exists. */}

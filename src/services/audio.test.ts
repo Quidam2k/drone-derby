@@ -144,6 +144,20 @@ describe('audio service', () => {
     expect(Object.keys(EVENT_SOUND)).toHaveLength(allEventTypes.length);
   });
 
+  it('soundOn needs both unmuted and a running AudioContext', async () => {
+    const audio = await import('./audio');
+    const heard = vi.fn();
+    const stop = audio.subscribeAudio(heard);
+    expect(() => audio.turnSoundOn()).not.toThrow();
+    expect(audio.isMuted()).toBe(false);
+    expect(audio.soundOn()).toBe(false); // node has no AudioContext
+    expect(heard).toHaveBeenCalled();
+    stop();
+    heard.mockClear();
+    audio.setMuted(true);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
   it('SOUND_NAMES matches the clips shipped in public/sounds/', async () => {
     const { SOUND_NAMES } = await import('./audio');
     const { readdirSync } = await import('node:fs');
