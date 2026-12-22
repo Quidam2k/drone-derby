@@ -6,6 +6,7 @@ import {
   DITCH_Y,
   HEDGE_HEIGHT,
   TREE_CLEAR,
+  bannerHides,
   gladeFor,
   groundHeight,
   hedgeFor,
@@ -60,4 +61,23 @@ describe.each(HEX_BOARDS.map((b) => [b.name, b] as const))('woodland on %s', (_n
 it('drops from the rim into a ditch, then climbs back to woodland', () => {
   expect(groundHeight(0, 0, 0)).toBeCloseTo(DITCH_Y);
   expect(groundHeight(3, 0, 0)).toBeGreaterThan(-0.4);
+});
+
+describe('a banner thins out only for a racer it hides', () => {
+  const flag = hexToWorld({ q: 4, r: 4 });
+  const pole = { x: flag.x - 0.27, z: flag.z - 0.33 };
+  // The default view: due south of the course, 42 degrees up.
+  const eye = { x: flag.x, y: 12 * Math.sin((42 * Math.PI) / 180), z: flag.z + 12 * Math.cos((42 * Math.PI) / 180) };
+
+  it('hides the hex behind the flag, not the flag hex or the one in front', () => {
+    expect(bannerHides(eye, pole, 0, hexToWorld({ q: 4, r: 3 }))).toBe(true);
+    expect(bannerHides(eye, pole, 0, flag)).toBe(false);
+    expect(bannerHides(eye, pole, 0, hexToWorld({ q: 4, r: 5 }))).toBe(false);
+    expect(bannerHides(eye, pole, 0, hexToWorld({ q: 4, r: 0 }))).toBe(false);
+  });
+
+  it('follows the camera round', () => {
+    const north = { ...eye, z: flag.z - (eye.z - flag.z) };
+    expect(bannerHides(north, pole, Math.PI, hexToWorld({ q: 4, r: 3 }))).toBe(false);
+  });
 });

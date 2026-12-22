@@ -12,6 +12,7 @@ import argparse
 import os
 import sys
 
+from browser import launch
 from playwright.sync_api import sync_playwright
 
 # A 3D board's cell -> a viewport point, by scanning the scene's own cellAt.
@@ -55,6 +56,9 @@ def start(page, base: str, game: str, render: str) -> None:
     page.get_by_test_id("handoff-ready").click()
     page.get_by_test_id("hand").wait_for(timeout=30000)
     page.wait_for_timeout(3500 if render == "3d" else 800)
+    if game == "hex" and render == "3d":
+        # The opening flyover (#8436) moves every hex under the pointer; wait it out.
+        page.wait_for_function("window.__hexBoard3d && window.__hexBoard3d.settled()", timeout=60000)
 
 
 def pusher_point(page, game: str, render: str):
@@ -156,7 +160,7 @@ def main() -> int:
     failures: list = []
     errors: list = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        browser = launch(pw)
         for game in (("classic", "hex") if args.armed else ()):
             armed_shots(browser, args.base, args.out, game, failures)
         for game in (() if args.armed else ("classic", "hex")):

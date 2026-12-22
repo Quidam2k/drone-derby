@@ -12,20 +12,23 @@ const RACER_SCALE = 1.45;
 /** The named racers' models. One that fails to load is absent, and the caller falls back. */
 export async function loadRacerModels(ids: readonly RacerId[]): Promise<Map<RacerId, THREE.Group>> {
   const loader = new GLTFLoader();
-  const models = new Map<RacerId, THREE.Group>();
-  await Promise.all(
+  const loaded = await Promise.all(
     ids.map((id) =>
       loader
         .loadAsync(racerModelUrl(id))
         .then((gltf) => {
           const body = mergeByMaterial(gltf.scene);
           body.scale.setScalar(RACER_SCALE);
-          models.set(id, body);
+          return [id, body] as const;
         })
-        .catch((err) => console.warn(`[hex3d] racer ${id} failed to load`, err)),
+        .catch((err) => {
+          console.warn(`[hex3d] racer ${id} failed to load`, err);
+          return null;
+        }),
     ),
   );
-  return models;
+  // In the order asked for, not the order the downloads happened to finish.
+  return new Map(loaded.filter((x) => x !== null));
 }
 
 /** Tint a racer's scarf (Blender material `scarf`) to its seat colour. */

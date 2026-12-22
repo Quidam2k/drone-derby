@@ -20,9 +20,9 @@ export function HexPodium({ game }: { game: GameState }) {
     if (!canvas || order.length === 0) return;
     let gone = false;
     let podium: { dispose(): void } | null = null;
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     import('./podiumScene')
-      .then(({ createPodium }) => (gone ? null : createPodium(canvas, order, still)))
+      .then(({ createPodium }) => (gone ? null : createPodium(canvas, order, motion)))
       .then((p) => {
         if (gone) p?.dispose();
         else if (p) {

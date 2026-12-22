@@ -26,6 +26,7 @@ import re
 import sys
 import time
 
+from browser import launch
 from playwright.sync_api import sync_playwright, expect
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -108,7 +109,7 @@ def main() -> int:
     api = convex_url()
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=["--mute-audio"])
+        browser = launch(pw)
         errors: list[str] = []
 
         def new_page(label):

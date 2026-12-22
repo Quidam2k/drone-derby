@@ -5,6 +5,8 @@
   --size: 3.4rem;
   flex: none;
   display: inline-grid;
+  /* A fixed track: an auto one grows with the oversized art and pushes it off centre. */
+  grid-template: 100% / 100%;
   place-items: center;
   width: var(--size);
   height: var(--size);
@@ -18,10 +20,11 @@
   width: 138%;
   height: 138%;
   object-fit: contain;
-  transform: translateY(4%);
+  transform: translate(-3%, -5%);
   pointer-events: none;
 }
 .racer-portrait-sm { --size: 1.9rem; border-width: 2px; }
+.racer-portrait-sm img { width: 152%; height: 152%; }
 .racer-portrait-lg { --size: 7.5rem; border-width: 4px; }
 
 /* Pick cards: the portrait on the left, name / perk / flaw beside it. */

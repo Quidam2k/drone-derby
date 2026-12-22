@@ -45,7 +45,8 @@ const PETALS = 70;
 export async function createPodium(
   canvas: HTMLCanvasElement,
   racers: PodiumRacer[],
-  still: boolean,
+  /** The reduced-motion query, if the browser has one: followed live. */
+  motion: MediaQueryList | undefined,
 ): Promise<{ dispose(): void }> {
   const shown = racers.slice(0, PLACES.length);
   const models = await loadRacerModels(shown.map((r) => r.species));
@@ -146,13 +147,15 @@ export async function createPodium(
   const euler = new THREE.Euler();
   const one = new THREE.Vector3(0.8, 0.8, 0.8);
 
+  const still = () => motion?.matches ?? false;
+
   function draw(t: number): void {
     bodies.forEach(({ body, y }, i) => {
       // The winner bounds; the others clap along with small hops.
       const beat = i === 0 ? 0.62 : 0.8 + i * 0.07;
-      const hop = still ? 0 : Math.abs(Math.sin((t / beat) * Math.PI)) * (i === 0 ? 0.34 : 0.07);
+      const hop = still() ? 0 : Math.abs(Math.sin((t / beat) * Math.PI)) * (i === 0 ? 0.34 : 0.07);
       body.position.y = y + hop;
-      if (i === 0 && !still) body.rotation.y = Math.PI - 0.35 + Math.sin(t * 0.9) * 0.5;
+      if (i === 0 && !still()) body.rotation.y = Math.PI - 0.35 + Math.sin(t * 0.9) * 0.5;
     });
     for (let i = 0; i < PETALS; i++) {
       const fall = (hash01(i, 11) * 3.4 + t * (0.32 + hash01(i, 12) * 0.25)) % 3.4;
@@ -185,19 +188,24 @@ export async function createPodium(
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   resize();
-  if (!still) {
-    const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      clock += last ? Math.min(0.05, (now - last) / 1000) : 0;
-      last = now;
-      draw(clock);
-    };
-    raf = requestAnimationFrame(frame);
+  function frame(now: number): void {
+    clock += last ? Math.min(0.05, (now - last) / 1000) : 0;
+    last = now;
+    draw(clock);
+    // A still podium draws this once and stops.
+    raf = still() ? 0 : requestAnimationFrame(frame);
   }
+  function wake(): void {
+    last = 0;
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+  motion?.addEventListener?.('change', wake);
+  wake();
 
   return {
     dispose() {
       cancelAnimationFrame(raf);
+      motion?.removeEventListener?.('change', wake);
       observer.disconnect();
       for (const o of owned) o.dispose();
       for (const model of models.values()) {

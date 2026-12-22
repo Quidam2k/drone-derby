@@ -28,6 +28,7 @@ import re
 import sys
 import time
 
+from browser import launch
 from playwright.sync_api import sync_playwright
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -393,7 +394,7 @@ def main() -> int:
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, args=["--mute-audio"])
+        browser = launch(pw)
         run(browser, args.base, args.out)
         if args.online:
             run_online(browser, args.base, args.out, convex_url())

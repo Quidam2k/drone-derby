@@ -9,10 +9,12 @@
 import * as THREE from 'three';
 import { hexKey, parseKey } from '../engine';
 import type { Hex, HexBoardDef } from '../engine';
-import { boardBounds, edgeMidpoint, facingVector, facingYaw, hexToWorld } from './hexLayout';
+import { boardBounds, edgeMidpoint, facingVector, facingYaw, hexToWorld, type Ground } from './hexLayout';
 import {
+  BANNER,
   DITCH_Y,
   GLADE_REACH,
+  bannerHides,
   gladeFor,
   groundHeight,
   hash01,
@@ -64,6 +66,8 @@ export interface Woodland {
   step(dt: number): boolean;
   /** Turn the banners to a camera sitting at this yaw (radians). Cheap; every frame. */
   face(yaw: number): void;
+  /** Thin out any banner hanging between the eye and a racer; true while one is changing. */
+  unveil(dt: number, eye: THREE.Vector3, racers: readonly Ground[]): boolean;
   dispose(): void;
 }
 
@@ -206,9 +210,10 @@ const PETALS_FLAG = 26;
 const PETALS_WIN = 90;
 const PETAL_SECONDS = 2.4;
 const BANNER_LEAP = 0.9;
-const BANNER_W = 0.84;
-const BANNER_H = 0.55;
-const POLE_H = 1.3;
+const { w: BANNER_W, h: BANNER_H, pole: POLE_H } = BANNER;
+/** How far a banner thins out while a racer is behind it, and how fast. */
+const BANNER_VEIL = 0.22;
+const VEIL_PER_SECOND = 5;
 
 export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodland {
   const bounds = boardBounds(board);
@@ -311,7 +316,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
   for (const f of board.flags ?? []) flags.push({ pos: f.pos, n: f.n });
   const lastFlag = Math.max(0, ...flags.map((f) => f.n));
 
-  const banners: { flag: THREE.Group; cloth: THREE.Mesh; key: string; t: number }[] = [];
+  const banners: { flag: THREE.Group; cloth: THREE.Mesh; mat: THREE.MeshStandardMaterial; key: string; t: number }[] = [];
   if (flags.length) {
     const poleGeom = keep(
       merged([
@@ -332,6 +337,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
         new THREE.MeshStandardMaterial({
           map: keep(bannerTexture(f.n, f.n === lastFlag)),
           alphaTest: 0.5,
+          transparent: true,
           side: THREE.DoubleSide,
           roughness: 0.8,
           emissive: '#ffffff',
@@ -345,7 +351,7 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
       cloth.castShadow = true;
       flag.add(pole, cloth);
       group.add(flag);
-      banners.push({ flag, cloth, key: hexKey(f.pos), t: -1 });
+      banners.push({ flag, cloth, mat: clothMat, key: hexKey(f.pos), t: -1 });
     }
     // A ring of flowers marks the flag's own hex from any angle.
     const ring: Spot[] = [];
@@ -618,6 +624,20 @@ export function buildWoodland(board: HexBoardDef, opts: WoodlandOptions): Woodla
     },
     face(yaw) {
       for (const b of banners) b.flag.rotation.y = yaw;
+    },
+    unveil(dt, eye, racers) {
+      let changing = false;
+      for (const b of banners) {
+        const hides = racers.some((r) => bannerHides(eye, b.flag.position, b.flag.rotation.y, r));
+        const want = hides ? BANNER_VEIL : 1;
+        if (b.mat.opacity === want) continue;
+        const reach = VEIL_PER_SECOND * dt;
+        b.mat.opacity += THREE.MathUtils.clamp(want - b.mat.opacity, -reach, reach);
+        // The cut-out edge is tested after opacity is applied, so it scales too.
+        b.mat.alphaTest = 0.5 * b.mat.opacity;
+        changing = true;
+      }
+      return changing;
     },
     dispose() {
       for (const o of owned) o.dispose();

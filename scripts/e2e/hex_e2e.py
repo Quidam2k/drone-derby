@@ -22,12 +22,14 @@ import os
 import sys
 import time
 
+from browser import launch
 from playwright.sync_api import sync_playwright
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # the win line carries a trophy
 
 VIEW = {"width": 1280, "height": 900}
 SAVE_KEY = "hh-hotseat"
+STACK_SHIFT = 0.22  # src/components/replay/stacking.ts
 
 
 def log(msg: str) -> None:
@@ -65,6 +67,9 @@ def check_board(page, renderer: str, label: str) -> None:
         for seat, r in live:
             p = probe.get(r["player"])
             wx, wz = world(r["pos"])
+            # Racers may share a hex (virtual ones, #8405): each later one is nudged aside.
+            shift = STACK_SHIFT * sum(1 for i, o in live if i < seat and o["pos"] == r["pos"])
+            wx, wz = wx + shift, wz - shift
             if not p or not p["visible"] or abs(p["x"] - wx) > 0.02 or abs(p["z"] - wz) > 0.02 or abs(p["height"]) > 0.02:
                 fail(f"{label}: seat {seat} rig at {p}, game says world ({wx:.2f}, {wz:.2f})")
     log(f"{label}: {len(live)} racers where the game says")
@@ -259,11 +264,7 @@ def main() -> int:
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     with sync_playwright() as pw:
-        # Headless, muted, software GL so the 3D board renders with no GPU.
-        browser = pw.chromium.launch(
-            headless=True,
-            args=["--mute-audio", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
-        )
+        browser = launch(pw)
         for renderer in [r for r in args.renderers.split(",") if r]:
             run(browser, args.base, renderer, args.players, args.turns, args.out, args.course, args.blank_names)
         browser.close()

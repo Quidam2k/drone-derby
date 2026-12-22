@@ -2,13 +2,14 @@
 
     <venv python with playwright> scripts/e2e/hedgerow_shots.py --base URL --tag before --shot board --course millpond [--size 1920x1080]
 
-One shot per process so several can run side by side. HEADLESS ONLY.
+One shot per process. HEADLESS ONLY.
 Shots land in screengrab/hedgerow/<tag>-<shot>-<course>-w<width>.png.
 """
 import argparse
 import os
 import sys
 
+from browser import launch
 from playwright.sync_api import sync_playwright
 
 
@@ -102,7 +103,60 @@ def moments(page, base, course):
         page.get_by_test_id("hex-board-3d").screenshot(path=f"screengrab/hedgerow/{TAG}-{name}-{course}.png")
 
 
-SHOTS = {"setup": setup, "board": board, "replay": replay, "gameover": gameover, "picked": picked, "moments": moments}
+def close(page, base, course):
+    """The whole-board view pushed right in: one-way stiles, pusher logs, small decoration."""
+    board(page, base, course)
+    page.wait_for_function("window.__hexBoard3d.settled()", timeout=60000)
+    page.evaluate("""async () => {
+      const { setView } = await import('/src/services/viewSettings.ts');
+      setView({ zoom: 0.4, follow: 'free' });
+    }""")
+    page.wait_for_timeout(1500)
+    page.wait_for_function("window.__hexBoard3d.settled()", timeout=60000)
+
+
+def flat(page, base, course):
+    page.goto(f"{base}?render=dom#/hex")
+    page.get_by_test_id(f"hex-course-{course}").click()
+    page.get_by_test_id("surprise-me").click()
+    page.get_by_test_id("start-game").click()
+    page.get_by_test_id("handoff-ready").click()
+    page.get_by_test_id("hand").wait_for(timeout=60000)
+    page.wait_for_timeout(500)
+
+
+def editor(page, base, course):
+    page.goto(f"{base}#/hex/editor")
+    page.get_by_test_id("board-name").wait_for(timeout=60000)
+    page.wait_for_timeout(1000)
+
+
+def veil(page, base, course):
+    """A racer on the hex behind each of the first two flags: its banner must thin out.
+
+    Also times an update carrying a fresh copy of the same board, which is what
+    Convex sends whenever anybody submits: it must not rebuild the scene.
+    """
+    board(page, base, course)
+    page.wait_for_function("window.__hexBoard3d.settled()", timeout=60000)
+    print("same-board update ms:", page.evaluate("""async (name) => {
+      const { HEX_BOARDS, parseKey, step } = await import('/src/hex/engine/index.ts');
+      const board = HEX_BOARDS.find((b) => b.name.toLowerCase().replace(/ /g, '-') === name);
+      const flags = Object.keys(board.cells).filter((k) => board.cells[k].kind === 'checkpoint').map(parseKey);
+      if (board.flags) flags.push(...board.flags.map((f) => f.pos));
+      const players = window.__hexBoard3d.probe().map((p) => p.player);
+      const racers = players.map((player, i) => ({ player, species: i ? 'mouse' : 'fox', pos: step(flags[i], 0), facing: 3,
+        damage: 0, lives: 3, checkpoints: 0, visible: true, eliminated: false }));
+      const send = () => window.__hexBoard3d.update({ board: structuredClone(board), visual: { racers, register: null, winner: null }, currentEvent: null });
+      send();
+      const t = performance.now();
+      send();
+      return performance.now() - t;
+    }""", course))
+    page.wait_for_timeout(3000)
+
+
+SHOTS = {"veil": veil, "close": close, "flat": flat, "editor": editor, "setup": setup, "board": board, "replay": replay, "gameover": gameover, "picked": picked, "moments": moments}
 
 
 def main() -> int:
@@ -114,6 +168,7 @@ def main() -> int:
     ap.add_argument("--size", default="1280x900")
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--quality", default="high")
+    ap.add_argument("--still", action="store_true", help="prefers-reduced-motion")
     a = ap.parse_args()
     global QUALITY, TAG
     TAG = a.tag
@@ -122,8 +177,8 @@ def main() -> int:
     os.makedirs("screengrab/hedgerow", exist_ok=True)
     errors = []
     with sync_playwright() as pw:
-        b = pw.chromium.launch(headless=True, args=["--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        page = b.new_context(viewport={"width": w, "height": h}).new_page()
+        b = launch(pw)
+        page = b.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce" if a.still else "no-preference").new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
         SHOTS[a.shot](page, a.base, a.course)
         path = f"screengrab/hedgerow/{a.tag}-{a.shot}-{a.course}-w{w}.png"

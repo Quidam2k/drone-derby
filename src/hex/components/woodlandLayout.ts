@@ -171,7 +171,7 @@ export function groundHeight(d: number, x: number, z: number): number {
 
 /** How far outside the rim the woodland reaches. */
 export const GLADE_REACH = 9;
-/** Trees keep this far back, so their crowns never cover the course at a normal tilt. */
+/** Trees keep this far back, and stay small near it, so the course shows down to a 30 degree tilt. */
 export const TREE_CLEAR = 2.2;
 
 export interface Glade {
@@ -215,7 +215,7 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
     }
   };
   // Sparse at the clearing's edge, a proper wood further out.
-  scatter(1.8, 31, (d) => (d < TREE_CLEAR ? 0 : Math.min(0.85, 0.4 + (d - TREE_CLEAR) * 0.12)), (r, d) => (0.62 + r * 0.45) * Math.min(1.35, 0.75 + d * 0.09), glade.trees);
+  scatter(1.8, 31, (d) => (d < TREE_CLEAR ? 0 : Math.min(0.85, 0.4 + (d - TREE_CLEAR) * 0.12)), (r, d) => (0.62 + r * 0.45) * Math.min(1.35, 0.25 + d * 0.16), glade.trees);
   scatter(1.1, 32, (d) => (d < 1.5 ? 0 : 0.28), (r) => 0.22 + r * 0.26, glade.bushes);
   scatter(0.5, 33, (d) => (d > 0.16 && d < 0.95 ? 0.75 : 0), (r) => 0.17 + r * 0.14, glade.brambles);
   scatter(1.3, 34, (d) => (d < 1 ? 0 : 0.2), (r) => 0.12 + r * 0.24, glade.rocks);
@@ -223,3 +223,33 @@ export function gladeFor(centres: readonly Ground[], b: BoardBounds, density: nu
   scatter(0.62, 36, (d) => (d < 1.2 || d > 7 ? 0 : 0.4), (r) => 1.2 + r * 1.2, glade.tufts);
   return glade;
 }
+
+// ------------------------------------------------------------------ banners
+/** The flag's cloth: its size, and the pole it hangs from. */
+export const BANNER = { w: 0.84, h: 0.55, pole: 1.3 };
+
+interface Point3 extends Ground {
+  y: number;
+}
+
+/** Does a banner turned to `yaw`, on a pole at `pole`, hang between the eye and a racer? */
+export function bannerHides(eye: Point3, pole: Ground, yaw: number, racer: Ground): boolean {
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  // Into the cloth's own frame: x along it, z toward the camera.
+  const local = (p: Ground) => {
+    const dx = p.x - pole.x;
+    const dz = p.z - pole.z;
+    return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+  };
+  const e = local(eye);
+  const r = local(racer);
+  if (r.z >= 0 || e.z <= 0) return false;
+  const s = e.z / (e.z - r.z);
+  const x = e.x + (r.x - e.x) * s;
+  const y = eye.y + (RACER_MIDDLE - eye.y) * s;
+  const top = BANNER.pole - 0.03;
+  return x > -RACER_HALF && x < BANNER.w + RACER_HALF && y > top - BANNER.h - RACER_MIDDLE && y < top + RACER_MIDDLE;
+}
+const RACER_MIDDLE = 0.32;
+const RACER_HALF = 0.2;

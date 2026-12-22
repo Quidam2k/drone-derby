@@ -653,6 +653,7 @@ export async function createHexScene(
   }
 
   let board = first.board;
+  let boardJson = JSON.stringify(board);
   let bounds: BoardBounds = boardBounds(board);
   let meshes = buildHexBoard(board, art, pieces);
   scene.add(meshes.group);
@@ -1200,6 +1201,9 @@ export async function createHexScene(
     moving = effects.step(dt, camera.quaternion) || moving;
     moving = meshes.step(dt) || moving;
     moving = woodland.step(dt) || moving;
+    woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
+    const standing = [...rigs.values()].map((r) => r.object).filter((o) => o.visible).map((o) => o.position);
+    moving = woodland.unveil(dt, camera.position, standing) || moving;
     moving = crowd.step(dt) || moving;
     moving = marks.step(dt) || moving;
     const alive = ambient();
@@ -1207,7 +1211,6 @@ export async function createHexScene(
       meshes.tick(dt);
       woodland.tick(dt);
     }
-    woodland.face(Math.atan2(camera.position.x - subject.x, camera.position.z - subject.z));
     // Shadows on any frame something real moved, and once more on the first
     // still frame (or after requestFrame) so they land on the final poses.
     renderer.shadowMap.needsUpdate = moving || !shadowsFresh;
@@ -1274,7 +1277,13 @@ export async function createHexScene(
 
   function update(next: HexSceneInput): void {
     current = next;
-    if (next.board !== board) rebuildBoard(next.board);
+    if (next.board !== board) {
+      // Convex hands over a fresh copy of the same board on every update.
+      const json = JSON.stringify(next.board);
+      if (json !== boardJson) rebuildBoard(next.board);
+      board = next.board;
+      boardJson = json;
+    }
     const isStill = still();
 
     next.visual.racers.forEach((r, seat) => {
