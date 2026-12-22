@@ -57,24 +57,30 @@ function flat(points: [number, number][], y: number, color: THREE.Color): THREE.
   return g;
 }
 
-/** Two draws: the arrow, and a fainter one for the part something is standing in front of. */
-export function facingArrow(color: THREE.ColorRepresentation, size: ArrowSize = ARROW): THREE.Group {
+/**
+ * Two draws: the arrow, and a fainter one for the part something is standing in
+ * front of. `behind` makes that one paler, to stand out on the racer's own back.
+ */
+export function facingArrow(color: THREE.ColorRepresentation, size: ArrowSize = ARROW, behind = PALER): THREE.Group {
   const edge = flat(arrowOutline(size, size.edge), size.y, new THREE.Color(EDGE_COLOR));
-  const fill = flat(arrowOutline(size), size.y + 0.002, new THREE.Color(color).lerp(new THREE.Color(0xffffff), PALER));
-  const geometry = mergeGeometries([edge, fill])!;
-  edge.dispose();
-  fill.dispose();
+  const arrow = (paler: number) => {
+    const fill = flat(arrowOutline(size), size.y + 0.002, new THREE.Color(color).lerp(new THREE.Color(0xffffff), paler));
+    const whole = mergeGeometries([edge, fill])!;
+    fill.dispose();
+    return whole;
+  };
   const group = new THREE.Group();
   group.name = 'facing-arrow';
   for (const hidden of [false, true]) {
     const mesh = new THREE.Mesh(
-      geometry,
+      arrow(hidden ? behind : PALER),
       new THREE.MeshBasicMaterial({
         vertexColors: true,
         // See-through things write no depth, so it casts no contact shade.
         transparent: true,
         depthWrite: false,
         opacity: 1,
+        toneMapped: false, // or yellow turns tan
         depthFunc: hidden ? THREE.GreaterDepth : THREE.LessEqualDepth,
       }),
     );
@@ -91,5 +97,6 @@ export function facingArrow(color: THREE.ColorRepresentation, size: ArrowSize = 
     }
     group.add(mesh);
   }
+  edge.dispose();
   return group;
 }

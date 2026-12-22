@@ -96,6 +96,16 @@ export function pitFall(t: number): FallPose {
 }
 
 /**
+ * Down a full-depth shaft (./surfaces' pits), for a robot that has already
+ * tipped over the edge (./heft): it leaves at speed, turning, and the lava at
+ * the bottom swallows it whole, so it never fades.
+ */
+export function shaftFall(t: number): FallPose {
+  const u = clamp01(t);
+  return { out: 0, y: -1.1 * u - 2.1 * u * u, spin: u * 1.7, tilt: -0.5 * u, opacity: 1 };
+}
+
+/**
  * Off the rim: flung outward and slightly up, then gravity. The early rise is
  * what distinguishes this from a pit at a glance — one drops, one is thrown.
  *

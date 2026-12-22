@@ -424,7 +424,7 @@ export function createArena(quality: Quality): Arena {
       fragmentShader: `
         varying float vT; varying vec3 vC; varying vec3 vN; varying vec3 vV;
         void main() {
-          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+          float edge = pow(abs(dot(normalize(vN), normalize(vV))), 3.0);
           gl_FragColor = vec4(vC * edge * vT * vT * 0.2, 1.0);
         }`,
     }),

@@ -23,13 +23,16 @@ function* turns(state: GameState, seed: number, count: number) {
 }
 
 describe("the derby's play camera (#8435)", () => {
-  it('makes room for a robot coming back only as it lands, not from the top of the register', () => {
+  it('makes room for a robot coming back just before it lands, not from the top of the register', () => {
     const events = [
       { type: 'register-started', register: 5 },
+      { type: 'player-eliminated', player: 'B' },
+      { type: 'life-lost', player: 'A', remaining: 2 },
       { type: 'robot-respawned', player: 'A', pos: { x: 11, y: 15 }, facing: 'N' },
     ] as unknown as EngineEvent[];
     expect(registerPath([], events, 0)).toEqual([]);
-    expect(registerPath([], events, 1)).toEqual([{ x: 11.5, z: 15.5 }]);
+    expect(registerPath([], events, 1)).toEqual([]);
+    expect(registerPath([], events, 3)).toEqual([{ x: 11.5, z: 15.5 }]);
   });
 
   // The board's window on a 16:9 TV at 1080p, 720p and 540p, and a tall phone.

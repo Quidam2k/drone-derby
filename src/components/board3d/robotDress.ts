@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { facingArrow } from './facingArrow';
 import { SEAT_COLORS } from './robots';
+import { NOISE } from './surfaces';
 
 /** Fills the tile: the widest bot (Tack) and the longest (Zephyr) just reach its edges. */
 export const ROBOT_SCALE = 1.36;
@@ -18,6 +19,8 @@ export const SPARKS_AT = 6;
 /** Damage that destroys a robot; soot is at its darkest just before. */
 const WRECKED_AT = 10;
 
+/** The finish of bodywork, which is also how the shader knows it. */
+const PAINT = { roughness: 0.26, metalness: 0.35 };
 /** How rough a coat gets under full soot. */
 const SOOTY = 0.9;
 
@@ -50,7 +53,7 @@ function haloMaterial(color: number): THREE.ShaderMaterial {
         float r = length(vP);
         float pool = pow(max(0.0, 1.0 - r), 1.5) * 0.3;
         float ring = smoothstep(0.035, 0.0, abs(r - 0.6)) * 0.8;
-        float shade = 0.75 * (1.0 - smoothstep(0.12, 0.56, r));
+        float shade = 0.85 * (1.0 - smoothstep(0.2, 0.58, r));
         gl_FragColor = vec4(uColor * (pool * (1.0 - shade) + ring), shade);
       }`,
   });
@@ -90,7 +93,7 @@ function paintwork(material: THREE.MeshStandardMaterial, seat: THREE.Color): { c
   if (color.getHex() !== seat.getHex()) return { color, roughness: material.roughness, metalness: material.metalness };
   // The green is dark already, and the deck is darker: it goes the other way.
   const { l } = seat.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
-  return { color: color.offsetHSL(0, 0.06, l < 0.42 ? 0.1 : -0.1), roughness: 0.26, metalness: 0.35 };
+  return { color: color.offsetHSL(0, 0.06, l < 0.42 ? 0.1 : -0.1), ...PAINT };
 }
 
 const seatColor = (look: number) => new THREE.Color(SEAT_COLORS[look % SEAT_COLORS.length]);
@@ -134,19 +137,44 @@ export function oneCoat(chassis: THREE.Group, look: number): THREE.Group {
   return out;
 }
 
+/**
+ * What use does to a coat: seams between panels, chips down to the steel, a
+ * gloss that isn't even, and rubber (anything black that isn't metal) with no
+ * gloss at all. Measured in the part's own space, so it moves with the part.
+ */
+const WEAR = `
+  float ddRough = vFinish.x;
+  float ddChip = 0.0;
+  if (abs(vFinish.x - ${PAINT.roughness}) < 0.01 && abs(vFinish.y - ${PAINT.metalness}) < 0.01) {
+    vec3 ddQ = vPart * vec3(4.6, 5.3, 4.6) + vec3(0.5, 0.31, 0.27);
+    vec3 ddW = fwidth(ddQ);
+    vec3 ddLine = (1.0 - smoothstep(vec3(0.0), max(ddW * 1.3, vec3(0.03)), abs(fract(ddQ) - 0.5))) * smoothstep(vec3(0.002), vec3(0.01), ddW);
+    // From far off a seam is thinner than a pixel and would only be noise.
+    float ddSeam = max(ddLine.x, max(ddLine.y, ddLine.z)) * (1.0 - smoothstep(0.12, 0.3, max(ddW.x, max(ddW.y, ddW.z))));
+    vec2 ddAt = vPart.xz * 7.0 + vPart.y * vec2(9.3, 6.1);
+    float ddWorn = ddNoise(ddAt) * 0.6 + ddNoise(ddAt * 3.3 + 4.0) * 0.4;
+    ddChip = smoothstep(0.73, 0.78, ddWorn);
+    diffuseColor.rgb *= (0.86 + 0.24 * ddWorn) * (1.0 - 0.6 * ddSeam);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.28), ddChip);
+    ddRough = clamp(0.14 + 0.36 * ddWorn + 0.3 * ddSeam, 0.1, 1.0);
+  } else if (vFinish.y < 0.3 && dot(diffuseColor.rgb, vec3(0.333)) < 0.05) ddRough = 0.88;`;
+
 /** A thin edge of the robot's own colour, so a dark one still stands off a dark floor. */
 function rimLight(material: THREE.MeshStandardMaterial, color: THREE.Color): void {
-  const uRim = { value: color.clone().lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.8) };
+  // Blue and purple are dark however bright they are painted: they get more of it.
+  const dark = 1 - Math.min(1, (color.r * 0.21 + color.g * 0.72 + color.b * 0.07) / 0.4);
+  const uRim = { value: color.clone().lerp(new THREE.Color(0xffffff), 0.35).multiplyScalar(0.8 + 0.7 * dark) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uRim = uRim;
     if (material.vertexColors) {
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;');
+        .replace('#include <common>', '#include <common>\nattribute vec2 aFinish;\nvarying vec2 vFinish;\nvarying vec3 vPart;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish = aFinish;\nvPart = position;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vFinish;')
-        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(vFinish.x, ${SOOTY}, roughness / ${SOOTY});`)
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;');
+        .replace('#include <common>', `#include <common>\nvarying vec2 vFinish;\nvarying vec3 vPart;\n${NOISE}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${WEAR}`)
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(mix(ddRough, 0.4, ddChip), ${SOOTY}, roughness / ${SOOTY});`)
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vFinish.y, 0.9, ddChip);');
     }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
@@ -156,7 +184,7 @@ function rimLight(material: THREE.MeshStandardMaterial, color: THREE.Color): voi
         totalEmissiveRadiance += uRim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.6);`,
       );
   };
-  material.customProgramCacheKey = () => (material.vertexColors ? 'dd-rim-coat' : 'dd-rim');
+  material.customProgramCacheKey = () => (material.vertexColors ? 'dd-rim-coat-2' : 'dd-rim');
 }
 
 export interface RobotDress {
@@ -180,7 +208,7 @@ export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
   halo.position.y = 0.066;
   halo.renderOrder = 1;
   // Not part of the glow: a sleeping or virtual robot still faces somewhere.
-  const arrow = facingArrow(SEAT_COLORS[look % SEAT_COLORS.length]);
+  const arrow = facingArrow(SEAT_COLORS[look % SEAT_COLORS.length], undefined, 0.45);
   arrow.scale.setScalar(1 / ROBOT_SCALE); // its size is in tiles
   robot.add(halo, arrow);
   robot.scale.setScalar(ROBOT_SCALE);

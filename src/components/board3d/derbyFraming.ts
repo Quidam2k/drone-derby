@@ -5,6 +5,7 @@ import type { BoardDef, EngineEvent, Position } from '../../engine';
 import { checkpointPositions } from '../../engine';
 import { laserMuzzle } from './boardMesh';
 import { laserReach } from './laserLines';
+import { eventDuration } from '../replay/eventPresentation';
 import type { RobotVisual } from '../replay/visualState';
 import { clearFloor, holds, planFrame, type Frame, type Ground, type Lens } from './playCamera';
 
@@ -13,6 +14,9 @@ export const DERBY_FRAMING = { nearest: 11.5, fill: 0.98, margin: 1.7, stretch: 
 /** Top of a flag on its pole. */
 const FLAG_TALL = 1.15;
 
+/** How long before a robot lands on the start row the picture starts to open, in ms: about as long as the move takes. */
+const PULL_BACK = 1000;
+
 const ground = (p: Position): Ground => ({ x: p.x + 0.5, z: p.y + 0.5 });
 const flagGround = (p: Position): Ground => ({ ...ground(p), h: FLAG_TALL });
 
@@ -20,12 +24,16 @@ const flagGround = (p: Position): Ground => ({ ...ground(p), h: FLAG_TALL });
 export function registerPath(robots: readonly RobotVisual[], events: readonly EngineEvent[], cursor: number): Ground[] {
   const cells = robots.filter((r) => r.visible).map((r) => r.pos);
   // From cursor - 1: the event on screen now is still being acted out.
+  let ahead = 0;
   for (let i = Math.max(0, cursor - 1); i < events.length; i++) {
     const e = events[i];
+    const until = ahead;
+    ahead += eventDuration(e);
     // Register 1 is framed from the very top of the turn, so the turn opens with one move, not two.
     if (e.type === 'register-started' && i >= cursor && e.register > 1) break;
-    // A robot back on the start row would hold the picture wide for a whole register: wait for it.
-    if (e.type === 'robot-respawned' && i > cursor) continue;
+    // A robot back on the start row would hold the picture wide for a whole
+    // register: wait until it is about to land.
+    if (e.type === 'robot-respawned' && until > PULL_BACK) continue;
     if ('from' in e && typeof e.from === 'object') cells.push(e.from, e.to as Position);
     else if (e.type === 'conveyor-bumped') cells.push(...e.riders.flatMap((r) => [r.from, r.to]));
     else if ('at' in e) cells.push(e.at);

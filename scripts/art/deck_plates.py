@@ -116,11 +116,11 @@ def plate(kind):
         scuff = np.maximum(scuff, step(0.0035, 0.0012, abs(across)) * step(length, length * 0.4, abs(along)) * rng.uniform(0.25, 0.9))
     scuff *= step(-0.6, 0.6, noise(5, 2))
     bare = np.clip(np.maximum(wear * 0.8, scuff), 0, 1) * panel
-    grime = np.clip(step(-0.02, -0.16, proud) + 0.5 * step(0.4, 1.6, noise(34, 3)), 0, 1)
+    grime = np.clip(step(-0.02, -0.16, proud) + 0.16 * step(0.4, 1.6, noise(34, 3)), 0, 1)
     rust = step(0.9, 1.9, noise(16, 4) + 2.2 * np.clip(-proud, 0, 0.3)) * (1 - bare)
 
     base = PAINT[rng.integers(len(PAINT))] * rng.uniform(0.88, 1.12)
-    col = base * (1 + 0.1 * noise(20, 5))[..., None]
+    col = base * (1 + 0.045 * noise(20, 5))[..., None]
     col = col * (1 - 0.6 * grime[..., None])
     col += (RUST - col) * (0.13 * rust)[..., None]
     metal = BARE * (1 + 0.12 * noise(3, 3, (0.4, 6)))[..., None]
@@ -131,7 +131,7 @@ def plate(kind):
     if rng.random() < 0.3:
         oil = 0.8 * step(0.7, 1.7, noise(30, 2)) * panel
         ro += (0.2 - ro) * oil
-        col *= 1 - 0.3 * oil[..., None]
+        col *= 1 - 0.14 * oil[..., None]
     h = h + 0.012 * rough - 0.03 * scuff
     gy, gx = np.gradient(h, edge_order=1)
     return col, gx * 9, gy * 9, ro

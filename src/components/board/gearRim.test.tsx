@@ -28,17 +28,23 @@ describe('gear rim arrows (2D)', () => {
   });
 });
 
-describe('gear chevron yaw (3D)', () => {
-  it('points a chevron along the turn: clockwise at t=PI/4 heads (-sin t, cos t), counter-clockwise the opposite', async () => {
-    const { gearChevronYaw } = await import('../board3d/boardMesh');
-    // A chevron points -Z at yaw 0, so its heading at yaw y is (-sin y, -cos y) in x,z.
-    const heading = (y: number) => [-Math.sin(y), -Math.cos(y)];
-    const t = Math.PI / 4;
-    const cw = heading(gearChevronYaw(true, t));
-    expect(cw[0]).toBeCloseTo(-Math.sin(t));
-    expect(cw[1]).toBeCloseTo(Math.cos(t));
-    const ccw = heading(gearChevronYaw(false, t));
-    expect(ccw[0]).toBeCloseTo(Math.sin(t));
-    expect(ccw[1]).toBeCloseTo(-Math.cos(t));
+describe('gear arrows (3D)', () => {
+  it('turn the way the gear turns, mirrored for the other way, and stay on the tile', async () => {
+    const { gearArrowGeometry } = await import('../board3d/boardMesh');
+    for (const cw of [true, false]) {
+      const p = gearArrowGeometry(cw).getAttribute('position');
+      let tip = 0;
+      const angles: number[] = [];
+      for (let i = 0; i < p.count; i++) {
+        expect(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i)))).toBeLessThanOrEqual(0.52);
+        // Clockwise from above runs from +x to +z. Look at the arrow whose head is in the south.
+        const t = Math.atan2(p.getZ(i), (cw ? 1 : -1) * p.getX(i));
+        if (t > -1.1 && t < 1.1) angles.push(t);
+        if (Math.hypot(p.getX(i), p.getZ(i)) > 0.55 && t > 0 && t < 1.6) tip = t;
+      }
+      // The widest part, the head's shoulders, is at the leading end.
+      expect(tip).toBeGreaterThan(0.4);
+      expect(Math.min(...angles)).toBeLessThan(-0.8);
+    }
   });
 });

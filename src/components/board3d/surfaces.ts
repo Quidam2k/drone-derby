@@ -14,7 +14,7 @@ export interface Clock {
   value: number;
 }
 
-const NOISE = `
+export const NOISE = `
   float ddHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float ddNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -26,7 +26,7 @@ const NOISE = `
 /** The furnace under the board: slow and dim. A pit is `close`: finer and hotter. */
 export function furnaceMaterial(time: Clock, close = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: time, uScale: { value: close ? 2.4 : 1 }, uHeat: { value: close ? 1.3 : 1 } },
+    uniforms: { uTime: time, uScale: { value: close ? 2.4 : 1 }, uHeat: { value: close ? 1.7 : 1.5 } },
     vertexShader: `
       varying vec2 vP;
       void main() {
@@ -139,6 +139,22 @@ export function wornMaterial(base: THREE.Material): THREE.Material {
   });
 }
 
+/**
+ * Paint laid on steel, for the arrows on belts and gears: scuffed to bare metal
+ * in places. Worn in its own space, because the belts' arrows travel.
+ */
+export function stencilMaterial(base: THREE.Material): THREE.Material {
+  return spliced(base, 'dd-stencil', { uTime: { value: 0 } }, '', '', {
+    color_fragment: `
+      float ddGrime = ddNoise(ddLocal.xz * 9.0) * 0.6 + ddNoise(ddLocal.xz * 23.0 + 5.0) * 0.4;
+      float ddChip = smoothstep(0.76, 0.84, ddNoise(ddLocal.xz * 27.0 + 17.0) * 0.65 + ddNoise(ddLocal.xz * 67.0) * 0.35);
+      diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + 0.45 * ddGrime), vec3(0.12, 0.12, 0.12), 0.7 * ddChip);`,
+    roughnessmap_fragment: 'roughnessFactor = mix(0.55, 0.3, ddChip);',
+    metalnessmap_fragment: 'metalnessFactor = mix(0.15, 0.9, ddChip);',
+    emissivemap_fragment: 'totalEmissiveRadiance *= (0.75 + 0.35 * ddGrime) * (1.0 - 0.8 * ddChip);',
+  });
+}
+
 export interface DeckPlates {
   color: THREE.Texture;
   relief: THREE.Texture;
@@ -190,7 +206,7 @@ export function platedDeckMaterial(plates: DeckPlates): THREE.Material {
         vec3 ddPlate = textureGrad(uPlate, ddUv, ddDx, ddDy).rgb;
         vec3 ddRelief = textureGrad(uRelief, ddUv, ddDx, ddDy).rgb;
         float ddWear = ddNoise(ddWorld * 0.42 + 7.0) * 0.65 + ddNoise(ddWorld * 1.6) * 0.35;
-        diffuseColor.rgb *= ddPlate * vec3(0.95, 1.0, 1.1) * (1.0 + 1.2 * ddWear);
+        diffuseColor.rgb *= ddPlate * vec3(0.95, 1.0, 1.1) * (1.36 + 0.45 * ddWear);
         float ddBare = smoothstep(0.09, 0.26, dot(ddPlate, vec3(0.333)));`,
       roughnessmap_fragment: 'roughnessFactor = clamp(ddRelief.b + 0.16 * (ddWear - 0.5), 0.08, 1.0);',
       metalnessmap_fragment: 'metalnessFactor = mix(0.12, 0.95, ddBare);',
