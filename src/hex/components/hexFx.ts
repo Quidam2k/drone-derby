@@ -66,10 +66,10 @@ const GRASS = hue('#9cc64a', 1.1);
 const SMOKE = hue('#a39a92');
 const WATER = hue('#cfeaff', 1.5);
 const GOLD = hue('#ffc434', 1.9);
-const POLLEN = hue('#ffcf4a', 2.2);
+const POLLEN = hue('#ffc93c', 1.55);
 const LEAVES = [hue('#5f9a34', 1.2), hue('#86b83c', 1.2), hue('#3f7a34', 1.2), hue('#c9a632', 1.2)];
 const BRAMBLE = [hue('#5c8a3a', 1.3), hue('#8fb048', 1.3), hue('#b5703a', 1.3)];
-const BLOSSOM = [hue('#fff4e2', 1.7), hue('#ff8fb8', 1.6), hue('#fff4e2', 1.7), hue('#e0559a', 1.5)];
+const BLOSSOM = [hue('#fff4e2', 1.6), hue('#ff6fa6', 1.5), hue('#ff9cc0', 1.5), hue('#d63a86', 1.4)];
 const EMBER = hue('#ff7a26', 3);
 const RED = hue('#ff3b2a', 2.6);
 const PUFFS: readonly ShapeName[] = ['puffA', 'puffB', 'puffC'];
@@ -812,7 +812,7 @@ export class HexFx {
           p.w = 0.07 * (0.35 + 0.65 * Math.abs(turn)) * smooth(0, 0.08, s) * (1 - smooth(0.85, 1, s));
           p.a = 1 - smooth(life * 0.75, life, t);
           // One side in the sun, the other in its own shade.
-          p.lit = turn > 0 ? 1.15 : 0.55;
+          p.lit = turn > 0 ? 1.15 : 0.42;
         },
       });
     }
@@ -823,7 +823,7 @@ export class HexFx {
     for (let i = 0, n = this.n(count); i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       const wide = i % 2 ? 1 : 0.62;
-      const big = this.r(0.2, 0.29);
+      const big = this.r(0.23, 0.33);
       this.speck({ shape: i % 4 === 3 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + Math.cos(a) * 0.42, 0.08, c.z + Math.sin(a) * 0.42], v: [Math.cos(a) * power * 0.42 * wide, power * this.r(0.88, 1.08) * (i % 2 ? 0.86 : 1.1), Math.sin(a) * power * 0.42 * wide], life: life * this.r(0.8, 1.05), delay: delay + (i % 2) * 0.05, size: [big * 0.6, big], color: BLOSSOM[i % BLOSSOM.length], g: 3.3, drag: 1.7, sway: 0.14, turn: this.r(0, 6), spin: this.r(2.5, 5) * (i % 2 ? 1 : -1), floor: 0.025 + i * 0.0007, fade: [0.01, 0.2] });
     }
   }
@@ -834,7 +834,7 @@ export class HexFx {
       const a = (i / n) * Math.PI * 2 + this.r(-0.2, 0.2);
       const s = reach * this.r(2.2, 5);
       const big = this.r(0.14, 0.24);
-      this.speck({ shape: 'petal', pose: i % 3 ? 'tumble' : 'fly', at: [c.x + Math.cos(a) * 0.4, 0.09, c.z + Math.sin(a) * 0.4], v: [Math.cos(a) * s, this.r(0.4, 1.5), Math.sin(a) * s], life: this.r(0.8, 1.7), delay: delay + this.r(0, 0.06), size: [big * 0.8, big], color, g: 2, drag: 3.2, spin: this.r(4, 9), turn: this.r(0, 6), sway: 0.06, floor: 0.03 + i * 0.0006, fade: [0, 0.3] });
+      this.speck({ shape: 'petal', pose: i % 3 ? 'tumble' : 'fly', at: [c.x + Math.cos(a) * 0.4, 0.09, c.z + Math.sin(a) * 0.4], v: [Math.cos(a) * s, this.r(0.4, 1.5), Math.sin(a) * s], life: this.r(0.8, 1.7), delay: delay + this.r(0, 0.06), size: [big * 0.8, big], color: i % 3 ? color : BLOSSOM[3], g: 2, drag: 3.2, spin: this.r(4, 9), turn: this.r(0, 6), sway: 0.06, floor: 0.03 + i * 0.0006, fade: [0, 0.3] });
     }
   }
 
@@ -848,7 +848,7 @@ export class HexFx {
       return this.speck({ shape: 'blossom', at: [c.x, 1, c.z], life: STILL_SECONDS, size: [0.6, 0.6], color: BLOSSOM[0], frozen: 0.25 });
     }
     this.speck({ shape: 'spark', at: [c.x, 0.4, c.z], life: 0.36, size: [0.4, 1.3], color: hue('#ffe9a0', 1.35), spin: 1.2, fade: [0, 0.7] });
-    this.blossoms(c, 34, 0, 4.4, 2.9);
+    this.blossoms(c, 46, 0, 4.4, 2.9);
     this.streamers(c, this.high ? 7 : 4, [color, color, hue('#fff4e2', 1.4)], 0.02, 5.4, 2.1);
     this.petalRing(c, color);
     this.pollen(c, 46, 0.15, 2.4);
@@ -865,9 +865,9 @@ export class HexFx {
     const { rain } = this;
     if (!rain) return;
     const { c, color } = rain;
-    for (let i = 0, n = this.n(44); i < n; i++) {
-      const big = this.r(0.07, 0.13);
-      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-3, 3), this.r(1.7, 3), c.z + this.r(-3.6, 1)], v: [0.2, -0.25, 0.05], life: this.r(2.6, 3.8), delay: i / n, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.2, drag: 1.7, sway: 0.3, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
+    for (let i = 0, n = this.n(80); i < n; i++) {
+      const big = this.r(0.08, 0.15);
+      this.speck({ shape: i % 5 ? 'petal' : 'blossom', pose: 'tumble', at: [c.x + this.r(-3, 3), this.r(1.1, 2.4), c.z + this.r(-3.4, 0.8)], v: [0.2, -0.25, 0.05], life: this.r(2.6, 3.8), delay: i / n, size: [big, big], color: i % 6 === 5 ? color : BLOSSOM[i % 4], g: 1.2, drag: 1.7, sway: 0.3, turn: this.r(0, 6), spin: this.r(2, 4), floor: 0.02 + i * 0.0003, fade: [0.08, 0.15] });
     }
     this.motes([c.x, 0.2, c.z - 0.6], 8, { out: 0.9, up: 0.6, life: 2.6, spread: 1.6, stagger: 1, size: 0.13 });
     rain.next = this.now + 1;
@@ -892,11 +892,11 @@ export class HexFx {
     // The winner, in light.
     this.speck({ shape: 'spark', at: [c.x, 0.45, c.z], life: 0.5, size: [0.6, 2.4], color: hue('#ffe9a0', 1.7), spin: 0.8, fade: [0, 0.7] });
     for (const [size, life, delay] of [[3.4, 2.4, 0], [2.4, FINALE_SECONDS - 0.6, 0.6]])
-      this.speck({ shape: 'glow', at: [c.x, 0.6, c.z - 0.4], life, delay, size: [size * 0.6, size], color: hue('#ffb848', 0.22), cover: 0, fade: [0.12, 0.6] });
+      this.speck({ shape: 'glow', at: [c.x, 0.6, c.z - 0.4], life, delay, size: [size * 0.6, size], color: hue('#ffb848', 0.13), cover: 0, fade: [0.12, 0.6] });
     this.petalRing(c, color, 0, 1.3);
     this.blossoms(c, 44, 0, 5.4, 3.6);
     this.streamers(c, this.high ? 8 : 4, colors, 0.03, 6.4, 2.8);
-    this.pollen(c, 50, 0.1, 3.4);
+    this.pollen(c, 40, 0.2, 3.4);
     // The camera comes down to look the winner in the eye, so the thick of it is around and behind:
     // two fountains at the winner's shoulders, and petals raining from overhead until the end.
     for (const [x, t] of [[-1.15, 1.1], [1.15, 1.45], [0, 2.6]]) {
