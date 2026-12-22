@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { HEX_BOARDS } from '../engine';
 import { simulateRace } from '../engine/__tests__/courseSim';
 import {
-  NO_FLOURISH,
   OPENING_SECONDS,
+  flagPoints,
   frameFor,
   holds,
-  opening,
+  nextFlags,
+  openingLeft,
+  openingPose,
   planFrame,
   registerPoints,
+  roomy,
   spring,
   type Frame,
   type Lens,
@@ -29,32 +32,47 @@ describe('the play camera (#8436)', () => {
     expect(holds(points, frameFor(points, lens)!, lens)).toBe(true);
   });
 
-  it('comes closer for a tight bunch than for a spread one, but not past its limit', () => {
+  it('comes closer for a tight bunch than for a spread one, but not past its floor', () => {
     const lens = LENSES[0];
     const near = frameFor([{ x: 1, z: 1 }], lens)!.distance;
-    const far = frameFor([{ x: 0, z: 0 }, { x: 9, z: 9 }], lens)!.distance;
-    expect(near).toBeCloseTo(13.5);
-    expect(far).toBeGreaterThan(near * 1.5);
+    const far = frameFor([{ x: 0, z: 0 }, { x: 16, z: 12 }], lens)!.distance;
+    expect(near).toBeCloseTo(21);
+    expect(far).toBeGreaterThan(near * 1.3);
   });
 
-  it('holds every racer in frame through whole races, and moves at most once a register', () => {
-    const lens = LENSES[0];
-    for (const board of HEX_BOARDS) {
-      const whole = frameFor(Object.keys(board.cells).map((k) => hexToWorld(parseKey(k))), lens)!;
-      for (const { prevState, events } of simulateRace(board, 6, 0).turns.slice(0, 5)) {
-        const initial = initialVisual(prevState);
-        let now: Frame = whole;
-        let moves = 0;
-        for (let cursor = 0; cursor <= events.length; cursor++) {
-          const on = visualAt(initial, events, cursor).racers.filter((r) => r.visible).map((r) => r.pos);
-          const next = planFrame(registerPoints(board, on, events, cursor), now, whole, lens);
-          if (next.x !== now.x || next.z !== now.z || next.distance !== now.distance) moves++;
-          now = next;
-          expect(holds(on.map(hexToWorld), now, lens)).toBe(true);
+  // The board's window on a 16:9 TV at 1080p, 720p and 540p, and a 4:3-ish one.
+  it.each([1516 / 916, 1000 / 600, 740 / 440, 1.25])(
+    'keeps a clear margin round every racer, all race long, at aspect %f',
+    (aspect) => {
+      const lens: Lens = { yaw: 0, tilt: 42, fov: 20, aspect };
+      for (const board of HEX_BOARDS) {
+        const whole = frameFor(roomy(Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)))), lens)!;
+        for (let players = 2; players <= 6; players++) {
+          for (const { prevState, events } of simulateRace(board, players, players, 4).turns) {
+            const initial = initialVisual(prevState);
+            let now: Frame = whole;
+            let moves = 0;
+            for (let cursor = 0; cursor <= events.length; cursor++) {
+              const on = visualAt(initial, events, cursor).racers.filter((r) => r.visible);
+              const path = registerPoints(board, on.map((r) => r.pos), events, cursor);
+              const next = planFrame(path, nextFlags(board, on), now, whole, lens, { things: [...flagPoints(board).values()] });
+              if (next.x !== now.x || next.z !== now.z || next.distance !== now.distance) moves++;
+              now = next;
+              expect(holds(roomy(on.map((r) => hexToWorld(r.pos))), now, lens)).toBe(true);
+            }
+            expect(moves).toBeLessThanOrEqual(6);
+          }
         }
-        expect(moves).toBeLessThanOrEqual(6);
       }
-    }
+    },
+    60000,
+  );
+
+  it('never tightens on a phone held upright', () => {
+    const lens = LENSES[1];
+    const board = HEX_BOARDS[0];
+    const whole = frameFor(roomy(Object.keys(board.cells).map((k) => hexToWorld(parseKey(k)))), lens)!;
+    expect(planFrame([{ x: 1, z: 1 }], [], whole, whole, lens)).toEqual(whole);
   });
 
   it('eases without overshooting, and stops', () => {
@@ -66,10 +84,15 @@ describe('the play camera (#8436)', () => {
     expect(s.value).toBeCloseTo(1, 5);
   });
 
-  it('leaves nothing behind when the opening ends', () => {
-    expect(opening(OPENING_SECONDS, 42)).toBe(NO_FLOURISH);
-    const last = opening(OPENING_SECONDS - 1e-3, 42);
-    expect(last.yaw).toBeCloseTo(0, 5);
-    expect(last.reach).toBeCloseTo(1, 5);
+  it('shows every racer in the first frame of the opening, and leaves nothing behind', () => {
+    const lens = LENSES[0];
+    for (const board of HEX_BOARDS) {
+      const racers = simulateRace(board, 6, 0, 1).turns[0].prevState.racers.map((r) => hexToWorld(r.pos));
+      const pose = openingPose(racers, lens);
+      expect(holds(racers, pose, { ...lens, yaw: pose.yaw, tilt: pose.tilt })).toBe(true);
+    }
+    expect(openingLeft(0)).toBe(1);
+    expect(openingLeft(OPENING_SECONDS)).toBe(0);
+    expect(openingLeft(OPENING_SECONDS - 1e-3)).toBeCloseTo(0, 5);
   });
 });

@@ -48,6 +48,7 @@ import * as THREE from 'three';
 import type { BoardDef, Position } from '../../engine';
 import { easeTau, MIN_RADIUS, type Shot } from './directorMath';
 import { ORBIT_SECONDS, flyoverOffset, FLYOVER_SECONDS, fovWiden, orbitYaw, SWAY_DEG, tvSway } from './flourishMath';
+import { spring, type Frame, type Lens } from './playCamera';
 import {
   boardHalfExtents,
   cameraOffset,
@@ -100,6 +101,11 @@ const OVERHANG = 1.5;
  * feel cinematic. One time constant cannot be both.
  */
 const VIEW_TAU = 0.12;
+/** How briskly the play camera glides to a new frame, per second. About 1.3 s to arrive. */
+const PLAY_RATE = 3.4;
+/** The win looks the champion in the eye: degrees the camera drops, and how fast. */
+export const HERO_TILT = -17;
+const HERO_RATE = 2.6;
 
 export function cellCentre(p: Position, out = new THREE.Vector3()): THREE.Vector3 {
   return out.set(p.x + 0.5, 0, p.y + 0.5);
@@ -178,6 +184,13 @@ export class CameraDirector {
    * works: someone who asks for reduced motion has not asked to lose the orbit.
    */
   private still = false;
+  /** The play camera's frame (./playCamera), or null while a Shot is in charge. */
+  private play: Frame | null = null;
+  private readonly glide = { x: 0, z: 0, distance: 0 };
+  /** Degrees the win tilts the view down, eased; laid over the player's tilt like the sweep. */
+  private hero = 0;
+  private heroSpeed = 0;
+  private heroWanted = 0;
   /** Eased viewpoint, and where the player has asked it to go. */
   private readonly view: View = { ...DEFAULT_VIEW };
   private readonly wantedView: View = { ...DEFAULT_VIEW };
@@ -213,6 +226,8 @@ export class CameraDirector {
     // Not focus(null): the shot may ALREADY be null, and focus() is idempotent
     // — it would skip the re-centring the new board's dimensions need.
     this.shot = null;
+    this.release();
+    this.setHero(false);
     this.shotAt = now();
     this.wide = true;
     this.radius = MIN_RADIUS;
@@ -238,7 +253,7 @@ export class CameraDirector {
   }
 
   private wantedNudge(): number {
-    return this.exact && this.wide ? this.exactFit().nudge : 0;
+    return !this.play && this.exact && this.wide ? this.exactFit().nudge : 0;
   }
 
   /** Fraction of the frame height the picture is slid UP (#8388), 0 = centred. */
@@ -384,6 +399,51 @@ export class CameraDirector {
     this.swayYaw = 0;
   }
 
+  /** The view the play camera solves for: where the player's is heading, win tilt included. */
+  lens(): Lens {
+    return { yaw: this.wantedView.yaw, tilt: this.wantedView.tilt + this.heroWanted, fov: FOV, aspect: this.aspect };
+  }
+
+  /** The whole board, as a play-camera frame. */
+  wholeFrame(): Frame {
+    const { yaw, tilt } = this.lens();
+    const { distance, nudge } = wholeBoardFit(this.board.width, this.board.height, yaw, tilt, FOV, this.aspect);
+    const y = THREE.MathUtils.degToRad(yaw);
+    return { x: this.board.width / 2 + Math.sin(y) * nudge, z: this.board.height / 2 + Math.cos(y) * nudge, distance };
+  }
+
+  /** What the play camera is holding, or null. */
+  playFrame(): Frame | null {
+    return this.play;
+  }
+
+  /** Glide to a frame and hold it. Handing back the frame it is already on costs nothing. */
+  hold(frame: Frame): void {
+    if (this.still || frame === this.play) return;
+    if (!this.play) {
+      // Carry on from exactly where the lens points now.
+      this.target.set(this.aim.x, 0, this.aim.z);
+      this.nudge = 0;
+    }
+    if (!this.play || Math.abs(frame.x - this.play.x) + Math.abs(frame.z - this.play.z) + Math.abs(frame.distance - this.play.distance) > 1e-3) {
+      this.cutCount++;
+    }
+    this.play = frame;
+    this.shot = null;
+    this.wide = false;
+    this.wanted.set(frame.x, 0, frame.z);
+  }
+
+  private release(): void {
+    this.play = null;
+    this.glide.x = this.glide.z = this.glide.distance = 0;
+  }
+
+  /** Drop to the winner's eye line, or come back up. */
+  setHero(on: boolean): void {
+    this.heroWanted = on && !this.still ? HERO_TILT : 0;
+  }
+
   /** The framed cell, in board coordinates. */
   subject(): { x: number; y: number } {
     return { x: this.wanted.x - 0.5, y: this.wanted.z - 0.5 };
@@ -420,6 +480,7 @@ export class CameraDirector {
 
   /** What the director wants, before the player's zoom. */
   private baseDistance(): number {
+    if (this.play) return this.play.distance;
     const whole = this.wholeBoardDistance();
     // Never "zoom in" past the whole-board framing — on a small board that
     // would push the camera backwards and read as a lurch.
@@ -436,7 +497,8 @@ export class CameraDirector {
    */
   focus(shot: Shot | null): void {
     if (this.still) shot = null;
-    if (sameShot(this.shot, shot)) return;
+    if (!this.play && sameShot(this.shot, shot)) return;
+    this.release();
     this.shot = shot ? { ...shot } : null;
     this.shotAt = now();
     this.cutCount++;
@@ -510,6 +572,7 @@ export class CameraDirector {
     // not flung into empty space.
     this.wanted.x = THREE.MathUtils.clamp(this.wanted.x + d.x, -1, this.board.width + 1);
     this.wanted.z = THREE.MathUtils.clamp(this.wanted.z + d.z, -1, this.board.height + 1);
+    if (this.play) this.play = { ...this.play, x: this.wanted.x, z: this.wanted.z };
   }
 
   private apply(): void {
@@ -524,7 +587,7 @@ export class CameraDirector {
     const yaw = this.view.yaw + this.flourishYaw + this.fly.yaw + this.swayYaw;
     const off = cameraOffset(
       yaw,
-      THREE.MathUtils.clamp(this.view.tilt + this.fly.tilt, TILT_MIN, TILT_MAX),
+      THREE.MathUtils.clamp(this.view.tilt + this.fly.tilt + this.hero, TILT_MIN, TILT_MAX),
       this.distance * (1 + this.fly.pull),
     );
     const y = THREE.MathUtils.degToRad(yaw);
@@ -557,8 +620,21 @@ export class CameraDirector {
 
     // Subject and pull-back: the director's, eased slow.
     const wantedBase = this.baseDistance();
-    this.target.lerp(this.wanted, k);
-    this.base += (wantedBase - this.base) * k;
+    if (this.play) {
+      const ease = (k: 'x' | 'z' | 'distance', at: number, to: number) => {
+        const s = spring(at, this.glide[k], to, PLAY_RATE, dt);
+        this.glide[k] = s.speed;
+        return s.value;
+      };
+      this.target.set(ease('x', this.target.x, this.wanted.x), 0, ease('z', this.target.z, this.wanted.z));
+      this.base = ease('distance', this.base, wantedBase);
+    } else {
+      this.target.lerp(this.wanted, k);
+      this.base += (wantedBase - this.base) * k;
+    }
+    const drop = spring(this.hero, this.heroSpeed, this.heroWanted, HERO_RATE, dt);
+    this.hero = drop.value;
+    this.heroSpeed = drop.speed;
     const dNudge = this.wantedNudge() - this.nudge;
     this.nudge += dNudge * k;
     this.distance = composeDistance(this.base, this.view.zoom);
@@ -588,6 +664,7 @@ export class CameraDirector {
     const moving =
       this.flyT !== null ||
       this.orbitT !== null ||
+      Math.abs(this.heroWanted - this.hero) > 0.01 ||
       this.target.distanceToSquared(this.wanted) > 1e-6 ||
       Math.abs(wantedBase - this.base) > 1e-3 ||
       Math.abs(dNudge) > 1e-3 ||
@@ -602,7 +679,7 @@ export class CameraDirector {
       // Only ever WIDER than rest, and only while re-aiming: `travel` shrinks
       // as the ease closes, so the widen decays on its own and is already back
       // to FOV by the time the shot lands.
-      this.setFov(FOV + (this.still ? 0 : fovWiden(travel)));
+      this.setFov(FOV + (this.still || this.play ? 0 : fovWiden(travel)));
     }
     this.apply();
     return moving;
@@ -618,6 +695,8 @@ export class CameraDirector {
   private snapValues(): void {
     this.clearFlourish();
     this.setFov(FOV);
+    this.hero = this.heroWanted;
+    this.heroSpeed = this.glide.x = this.glide.z = this.glide.distance = 0;
     // View first: the pull-back is solved from the yaw and tilt.
     this.view.yaw = this.wantedView.yaw;
     this.view.tilt = this.wantedView.tilt;

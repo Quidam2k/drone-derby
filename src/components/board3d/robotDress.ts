@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { SEAT_COLORS } from './robots';
 
 /** Fills the tile: the widest bot (Tack) and the longest (Zephyr) just reach its edges. */
-export const ROBOT_SCALE = 1.18;
+export const ROBOT_SCALE = 1.36;
 /** Damage at which a robot trails smoke, and at which it also spits sparks. */
 export const SMOKES_AT = 3;
 export const SPARKS_AT = 6;
@@ -40,8 +40,8 @@ function haloMaterial(color: number): THREE.ShaderMaterial {
       varying vec2 vP;
       void main() {
         float r = length(vP);
-        float pool = pow(max(0.0, 1.0 - r), 1.5) * 0.75;
-        float ring = smoothstep(0.07, 0.0, abs(r - 0.62)) * 0.9;
+        float pool = pow(max(0.0, 1.0 - r), 1.5) * 0.3;
+        float ring = smoothstep(0.035, 0.0, abs(r - 0.6)) * 0.8;
         gl_FragColor = vec4(uColor * (pool + ring), 1.0);
       }`,
   });
@@ -80,7 +80,7 @@ export function dressRobot(robot: THREE.Object3D, look: number): RobotDress {
       if (soot === worn) return;
       worn = soot;
       for (const c of coats) {
-        c.material.color.copy(c.clean).multiplyScalar(1 - 0.55 * soot);
+        c.material.color.copy(c.clean).multiplyScalar(1 - 0.28 * soot);
         c.material.roughness = c.roughness + (0.9 - c.roughness) * soot;
       }
     },

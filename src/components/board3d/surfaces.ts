@@ -122,6 +122,71 @@ export function deckMaterial(base: THREE.Material): THREE.Material {
   });
 }
 
+export interface DeckPlates {
+  color: THREE.Texture;
+  relief: THREE.Texture;
+}
+
+/** The baked steel plates (scripts/art/deck_plates.py), or null for the painted deck above. */
+export async function loadDeckPlates(): Promise<DeckPlates | null> {
+  const loader = new THREE.TextureLoader();
+  const load = async (name: string) => {
+    const t = await loader.loadAsync(`/textures/derby/${name}.webp`);
+    t.flipY = false;
+    t.anisotropy = 8;
+    return t;
+  };
+  try {
+    const [color, relief] = await Promise.all([load('deck-color'), load('deck-relief')]);
+    color.colorSpace = THREE.SRGBColorSpace;
+    return { color, relief };
+  } catch {
+    return null;
+  }
+}
+
+/** A flat plate for `platedDeckMaterial`: its rivets and bevels are in the texture. */
+export const plateGeometry = () => new THREE.BoxGeometry(0.99, 0.05, 0.99);
+
+/**
+ * Real worn steel. Each square picks one of the atlas's 64 plates and a quarter
+ * turn from its own coordinates; slopes, bare metal and grease come with it.
+ */
+export function platedDeckMaterial(plates: DeckPlates): THREE.Material {
+  const base = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0.3 });
+  const material = spliced(
+    base,
+    'dd-plates',
+    { uTime: { value: 0 }, uPlate: { value: plates.color }, uRelief: { value: plates.relief } },
+    '',
+    'uniform sampler2D uPlate;\nuniform sampler2D uRelief;',
+    {
+      color_fragment: `
+        vec2 ddCell = floor(ddWorld);
+        float ddPick = ddHash(ddCell + 0.5);
+        float ddTurn = floor(fract(ddPick * 191.7) * 4.0) * 1.5707963;
+        mat2 ddSpin = mat2(cos(ddTurn), sin(ddTurn), -sin(ddTurn), cos(ddTurn));
+        vec2 ddFlat = ddLocal.xz;
+        float ddIndex = floor(ddPick * 64.0);
+        vec2 ddUv = (vec2(mod(ddIndex, 8.0), floor(ddIndex / 8.0)) + clamp(ddSpin * ddFlat + 0.5, 0.004, 0.996)) / 8.0;
+        vec2 ddDx = ddSpin * dFdx(ddFlat) / 8.0, ddDy = ddSpin * dFdy(ddFlat) / 8.0;
+        vec3 ddPlate = textureGrad(uPlate, ddUv, ddDx, ddDy).rgb;
+        vec3 ddRelief = textureGrad(uRelief, ddUv, ddDx, ddDy).rgb;
+        float ddWear = ddNoise(ddWorld * 0.42 + 7.0) * 0.65 + ddNoise(ddWorld * 1.6) * 0.35;
+        diffuseColor.rgb *= ddPlate * (0.6 + 0.8 * ddWear);
+        float ddBare = smoothstep(0.09, 0.26, dot(ddPlate, vec3(0.333)));`,
+      roughnessmap_fragment: 'roughnessFactor = clamp(ddRelief.b + 0.16 * (ddWear - 0.5), 0.08, 1.0);',
+      metalnessmap_fragment: 'metalnessFactor = mix(0.12, 0.95, ddBare);',
+      normal_fragment_maps: `
+        vec2 ddSlope = (ddRelief.rg * 2.0 - 1.0) * ddSpin;
+        float ddTop = step(0.02, ddLocal.y);
+        normal = normalize(mix(normal, (viewMatrix * vec4(normalize(vec3(-ddSlope.x, 1.0, -ddSlope.y)), 0.0)).xyz, ddTop));`,
+    },
+  );
+  base.dispose();
+  return material;
+}
+
 /**
  * Black ribbed rubber in a belt's bed. `ddAttr` is the cell's signed speed in
  * tiles a second; on a curve the ribs run round the corner it turns about, and

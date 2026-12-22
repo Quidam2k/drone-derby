@@ -30,6 +30,8 @@ MOMENTS = {
     "rest": ("hedge-garden", None, 0, 2000, 1000),
     "open": ("hedge-garden", "opening", 0, 4500, 700),
     "turn": ("hedge-garden", "e.type === 'racer-moved' && e.pushed", 1800, 2600, 200),
+    # A whole turn from its first event, every register, at real speed.
+    "full": ("hedge-garden", "e.type === 'register-started' && e.register === 1", 400, 60000, 3000),
     "belt": ("ant-trails", "e.type === 'conveyor-moved'", 1500, 2400, 200),
     # No built-in course has a belt that runs off the edge, so the fall is a racer walking off.
     "fall": ("ant-trails", "e.type === 'racer-fell' && e.cause === 'edge'", 1500, 2600, 380),
@@ -97,6 +99,8 @@ SETUP = """async ({ course, test, players, tv, before }) => {
       window.__clock.step(ms);
       return grab ? canvas.toDataURL('image/jpeg', 0.93) : null;
     },
+    /** Nothing left to play, and a moment's grace after it. */
+    done: () => !!wants && now > start[start.length - 1] + 1800,
     info: () => ({ race: found.g, turn: prevState.turn, event: events[at]?.type, stats: scene.stats(), at: scene.probe().filter((p) => p.visible).length }),
   };
   return window.__lab.info();
@@ -123,6 +127,8 @@ def film(page, name, a) -> None:
         jpg = base64.b64decode(data.split(",")[1]) if data else None
         if ffmpeg:
             ffmpeg.stdin.write(jpg)
+        if name == "full" and i % 30 == 0 and page.evaluate("window.__lab.done()"):
+            break
         if i == still:
             with open(f"{path}.jpg", "wb") as f:
                 f.write(jpg)
@@ -138,7 +144,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://localhost:5241/")
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--moments", default=",".join(MOMENTS))
+    ap.add_argument("--moments", default=",".join(m for m in MOMENTS if m != "full"))
     ap.add_argument("--course", default="", help="film every moment on this course instead")
     ap.add_argument("--players", type=int, default=6)
     ap.add_argument("--size", default="1516x916", help="the board's window on a 1080p TV")
