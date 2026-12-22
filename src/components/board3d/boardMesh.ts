@@ -976,8 +976,13 @@ export function buildBoard(
   add(curveDeckMesh);
   const pits = pitGeometry(board);
   if (pits) {
-    add(new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))));
-    add(new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))));
+    for (const mesh of [
+      new THREE.Mesh(geom(pits.walls), mat(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))),
+      new THREE.Mesh(geom(pits.floor), mat(furnaceMaterial(clock, true))),
+    ]) {
+      mesh.userData.noAO = true;
+      add(mesh);
+    }
     const kerbs = new THREE.Mesh(
       geom(pits.kerbs),
       mat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 })),
