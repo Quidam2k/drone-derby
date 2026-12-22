@@ -149,33 +149,44 @@ export function makeCritter(template: THREE.Object3D, o: DressOptions): { object
 }
 
 let lanternTexture: THREE.Texture | null | undefined;
-/** Lantern light on the ground: warm at the lamp, soft all round, gone by the next hex. */
+/** Lantern light on the ground: a warm pool, soft on every side, gone by the next hex. */
 function lanternLight(): THREE.Texture | null {
   if (lanternTexture !== undefined) return lanternTexture;
-  const c = document.createElement('canvas');
+  const c = typeof document === 'undefined' ? null : document.createElement('canvas');
+  const g = c?.getContext('2d');
+  if (!c || !g) return (lanternTexture = null);
   const w = (c.width = 96);
   const h = (c.height = 144);
-  const g = c.getContext('2d');
-  if (!g) return (lanternTexture = null);
   const img = g.createImageData(w, h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const along = 1 - (y + 0.5) / h; // 0 at the lamp, 1 at the far end
-      const half = 0.13 + 0.36 * along ** 0.8;
-      const side = Math.abs((x + 0.5) / w - 0.5) / half;
-      const across = Math.max(0, 1 - side * side) ** 1.6;
-      const fade = Math.min(1, along / 0.06) * (1 - along) ** 1.35;
+      // A spreading bell, nought at the picture's edges, so there is never a line to see.
+      const side = ((x + 0.5) / w - 0.5) / (0.10 + 0.17 * along);
+      const across = Math.exp(-side * side) * Math.max(0, 1 - Math.abs((x + 0.5) / w - 0.5) * 2) ** 0.5;
+      const lamp = THREE.MathUtils.smoothstep(along, 0, 0.3) * (1 - along) ** 1.5 * 2;
       const i = (y * w + x) * 4;
-      img.data[i] = 255;
-      img.data[i + 1] = 176 + 46 * across * (1 - along);
-      img.data[i + 2] = 84 + 60 * across * (1 - along);
-      img.data[i + 3] = 255 * across * fade;
+      img.data.set([255, 178 + 34 * across, 88 + 44 * across, 255 * Math.min(1, across * lamp)], i);
     }
   }
   g.putImageData(img, 0, 0);
   lanternTexture = new THREE.CanvasTexture(c);
   lanternTexture.colorSpace = THREE.SRGBColorSpace;
   return lanternTexture;
+}
+
+/**
+ * Turn RobotRig's headlamp wedge into lantern light, on anything that carries one. `strength`
+ * is lower without the finishing pass, which would otherwise burn the middle out.
+ */
+export function lightLantern(rig: RobotRig, strength: number): THREE.Mesh | null {
+  const beam = rig.object.children.find((c) => c.renderOrder === 2) as THREE.Mesh | undefined;
+  if (!beam) return null;
+  const material = beam.material as THREE.MeshBasicMaterial;
+  material.map = lanternLight();
+  material.color.setScalar(strength);
+  beam.userData.noAO = true;
+  return beam;
 }
 
 /** A racer on the board. RobotRig carries it from hex to hex; the critter inside does the living. */
@@ -186,14 +197,8 @@ export class RacerRig extends RobotRig {
     super(template, o.seat, ghost);
     const [body] = this.object.children;
     this.critter = new Critter(body, { ...o, fur: o.fur && !ghost, lite: o.lite || ghost });
-    // RobotRig's beam is a robot's headlamp; this one is a lantern.
-    const beam = this.object.children.find((c) => c.renderOrder === 2) as THREE.Mesh | undefined;
-    const light = beam && lanternLight();
-    if (beam && light) (beam.material as THREE.MeshBasicMaterial).map = light;
-    if (beam) {
-      beam.userData.noAO = true;
-      this.life.follow(beam);
-    }
+    const beam = lightLantern(this, o.fur ? 0.85 : 0.5);
+    if (beam) this.life.follow(beam);
   }
 
   get life(): CritterLife {

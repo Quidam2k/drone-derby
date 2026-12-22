@@ -493,6 +493,14 @@ class Mesh:
 FUR_MAX = 0.1  # the fur length stored as 1.0; racerFur.ts multiplies it back
 
 
+def anim_group(name, bones, pivot):
+    """One of RobotRig's two leg groups; returns its extras. It holds no legs (critterLife.ts moves
+    those one by one): the rig reads its gait to keep the lantern light clear of a striding paw."""
+    extras = {}
+    bones[name] = ('root', pivot, extras)
+    return extras
+
+
 def write_glb(path, bones, prims, extras, export_extras):
     """One skinned mesh, one primitive per material, on a skeleton with no rest rotations.
 

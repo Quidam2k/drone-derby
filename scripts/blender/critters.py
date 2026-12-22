@@ -42,7 +42,7 @@ from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import arg, flag  # noqa: E402
 import sculpt as sc  # noqa: E402
-from sculpt import Mesh, Sculpt, frac, hash1, lin, mix, rot, step, unit, vec  # noqa: E402
+from sculpt import Mesh, Sculpt, anim_group, frac, hash1, lin, mix, rot, step, unit, vec  # noqa: E402
 from species import GAITS, SPECIES  # noqa: E402
 
 GLB_DIR = arg('--glb-dir', 'public/models')
@@ -74,15 +74,6 @@ class Critter:
 
     def bone(self, name, parent, at, **extras):
         self.bones[name] = (parent, tuple(float(x) for x in at), extras)
-
-    def anim_group(self, name, pivot, gait):
-        """One of RobotRig's two leg groups. It holds no legs: critterLife.ts moves those one by
-        one. The rig reads its numbers to keep the lantern light clear of a striding paw."""
-        extras = {}
-        extras['gait_stride'] = gait['stride']
-        extras['gait_lift'] = gait['lift']
-        extras['gait_hop'] = 0.0  # the leap is critterLife's (`hop` on the racer itself)
-        self.bone(name, 'root', pivot, **extras)
 
     # ........................................................ trunk and legs
 
@@ -300,12 +291,12 @@ class Critter:
         self.ball(m, tip, nr, self.pal['nose'], 'head', sub=0 if self.lite else 1, kind=Mesh.GLOSS)
         if self.lite:
             return
-        # The mouth: a dark line from the nose, curling up either side.
+        # The mouth: down from the nose and up at the corners. They are enjoying this.
         mr = sp['muzzle'][2]
         for _, sx in SIDES:
             t = np.linspace(0, 1, 7)
-            Q = np.column_stack([sx * mr * 1.05 * np.sin(t * 1.5), tip[1] + 0.03 - 0.035 * t ** 1.4 * (1 + mr * 8),
-                                 tip[2] - nr[2] - mr * (0.62 * np.sin(np.clip(t * 2.2, 0, math.pi * 0.62))) + 0.004])
+            Q = np.column_stack([sx * mr * 1.25 * np.sin(t * 1.5), tip[1] + 0.03 - 0.035 * t ** 1.4 * (1 + mr * 8),
+                                 tip[2] - nr[2] * 0.9 - mr * 0.62 * np.sin(math.pi * np.minimum(1, 0.22 + 0.80 * t))])
             org = np.tile(b, (7, 1)) + np.column_stack([np.zeros(7), -0.04 * t, np.zeros(7)])
             P = self.s.cast(org, Q - org, 0.12)
             V, N, F = sc.tube(P[::2], np.linspace(0.0036, 0.0016, 4), 3)
@@ -635,8 +626,10 @@ def export_glb(name, path):
     c, coat, lite, cloth = build(name)
     g = GAITS[c.sp['gait']]
     hip = (0, 0, c.mid[2] * c.sp['scale'])
-    c.anim_group('tripod_a', hip, g)
-    c.anim_group('tripod_b', hip, g)
+    for leg_group in (anim_group('tripod_a', c.bones, hip), anim_group('tripod_b', c.bones, hip)):
+        leg_group['gait_stride'] = g['stride']
+        leg_group['gait_lift'] = g['lift']
+        leg_group['gait_hop'] = 0.0  # the leap is critterLife's: `hop`, on the racer itself
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     sc.write_glb(path, c.bones, [('coat', coat), ('lite', lite), ('scarf', cloth)], dict(g['life'], gait=c.sp['gait']), export_extras=True)
     print('HH_WROTE %s %d KB' % (path, os.path.getsize(path) // 1024))
@@ -849,7 +842,7 @@ def portrait(name, path):
     parts = [(m, *posed(m, c, pose)) for m in (coat, cloth)]
     lo, hi = stage(parts, PORTRAIT_SCARF, 60000)
     centre, radius = (lo + hi) / 2, float(np.linalg.norm(hi - lo)) / 2
-    shoot(centre, radius, 34, 14, path, RES, SAMPLES)
+    shoot(centre, radius, 34, 14, path, RES, SAMPLES, tight=0.70)
 
 
 # Head turned to the camera and tipped, a paw up: caught mid-thought, not mid-air.

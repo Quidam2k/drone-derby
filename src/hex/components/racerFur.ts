@@ -48,7 +48,8 @@ const VERTEX = /* glsl */ `
     // Combed back and down along the skin, tips drooping and stirring in the wind.
     vec3 comb = vec3(0.22 * sin(uTime * 1.7 + position.z * 9.0 + position.y * 5.0), -0.5, 1.0);
     comb -= normal * dot(comb, normal);
-    transformed += normal * furLen * (aShell - 0.26 * aShell * aShell)
+    // The shells grow from the low-poly twin, whose flats dip under the real skin: start a hair above.
+    transformed += normal * (0.0035 + furLen * (aShell - 0.26 * aShell * aShell))
                  + comb * furLen * 0.62 * pow(aShell, 1.7) / max(uPuff, 0.5);
   #endif`;
 
@@ -70,7 +71,8 @@ const COLOUR = /* glsl */ `
   float coatFur = smoothstep(0.02, 0.12, vCoat.x);
   #ifdef COAT_SHELL
     if (vCoat.x < 0.03) discard;
-    vec3 strand = vRest * 84.0;
+    // Two pixels a strand from the sofa's camera; finer when it comes in for the winner.
+    vec3 strand = vRest * (vViewPosition.z > 12.0 ? 84.0 : 190.0);
     vec3 cell = floor(strand);
     vec3 jig = coatHash(cell + 71.0);
     float away = length(fract(strand) - 0.5 - (jig - 0.5) * 0.55);
@@ -80,10 +82,10 @@ const COLOUR = /* glsl */ `
     diffuseColor.a *= 1.0 - smoothstep(thick - soft, thick + soft, away);
     if (diffuseColor.a < 0.03) discard;
     // Dark at the root, bright at the tip, no two strands alike.
-    diffuseColor.rgb *= mix(0.62, 1.32, vShell) * (0.86 + 0.28 * jig.x);
+    diffuseColor.rgb *= mix(0.66, 1.32, vShell) * (0.82 + 0.36 * jig.x);
   #else
     // Without shells the skin carries the strokes itself.
-    vec3 stroke = coatHash(floor(vRest * vec3(95.0, 70.0, 26.0)));
+    vec3 stroke = coatHash(floor(vRest * (vViewPosition.z > 12.0 ? vec3(95.0, 70.0, 26.0) : vec3(260.0, 200.0, 70.0))));
     diffuseColor.rgb *= mix(1.0, mix(0.86 + 0.24 * stroke.x, 0.72, uFurred), coatFur);
   #endif`;
 
@@ -108,8 +110,10 @@ const FUZZ = /* glsl */ `
         diffuseColor.rgb * wrap * 0.55
         + (diffuseColor.rgb * 0.8 + 0.07) * edge * (0.35 + 1.1 * through) * clamp(lit + 0.7, 0.0, 1.0));
     #endif
-    // A breath of sky on every edge, so a dark animal never sinks into a dark hedge.
-    reflectedLight.indirectDiffuse += coatFur * edge * (diffuseColor.rgb * 0.5 + vec3(0.05, 0.06, 0.08));
+    // A thin pale line round every animal, sun or shade: two side by side stay two,
+    // and a dark one never sinks into a dark hedge.
+    float rim = smoothstep(0.62, 0.92, 1.0 - clamp(dot(normal, toEye), 0.0, 1.0));
+    reflectedLight.indirectDiffuse += edge * diffuseColor.rgb * 0.5 + rim * vec3(0.34, 0.31, 0.26) * (0.35 + 0.65 * coatFur);
   }`;
 
 const GLOW = /* glsl */ `

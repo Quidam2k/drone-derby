@@ -85,7 +85,7 @@ import {
   nearestHex,
   type BoardBounds,
 } from './hexLayout';
-import { loadRacerModels, RacerRig } from './racerModels';
+import { lightLantern, loadRacerModels, RacerRig } from './racerModels';
 import { buildSpectators } from './spectators';
 import { buildWoodland, type Woodland } from './woodland';
 import { createDaylight } from './daylight';
@@ -673,7 +673,9 @@ export async function createHexScene(
     const species = current.visual.racers[seat]?.species;
     const model = species ? racerModels.get(species) : undefined;
     if (model) return new RacerRig(model, { seat, fur: quality === 'high' && governor.step.post, camera }, ghost);
-    return new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
+    const robot = new RobotRig(chassis[seat % chassis.length] ?? null, seat, ghost);
+    lightLantern(robot, 0.5);
+    return robot;
   }
 
   let board = first.board;
