@@ -74,7 +74,7 @@ def main() -> int:
     ap.add_argument("--players", type=int, default=4)
     ap.add_argument("--turns", type=int, default=2)
     ap.add_argument("--game", choices=["classic", "hex"], default="classic")
-    ap.add_argument("--board", default="", help="built-in board key, e.g. hot-zone (default: lobby default)")
+    ap.add_argument("--board", default="", help="built-in board key, e.g. hot-zone, or a hex course, e.g. millpond (default: lobby default)")
     ap.add_argument("--out", default="screengrab/couch")
     ap.add_argument("--tvs", default="1080p,4k", help="comma list of TV sizes to open")
     ap.add_argument("--replay-timeout", type=int, default=480, help="seconds; headless WebGL is slow")
@@ -106,6 +106,8 @@ def main() -> int:
         guest(host)
         if hex_game:
             host.get_by_test_id("game-kind-hex").click()
+            if args.board:
+                host.get_by_test_id(f"hex-course-{args.board}").click()
         elif args.board:
             host.get_by_test_id(f"board-option-builtin:{args.board}").click()
         if seatless:
