@@ -852,7 +852,7 @@ export class HexFx {
     this.streamers(c, this.high ? 7 : 4, [color, color, hue('#fff4e2', 1.4)], 0.02, 5.4, 2.1);
     this.petalRing(c, color);
     this.pollen(c, 46, 0.15, 2.4);
-    this.light([c.x, 0.9, c.z], 3, 0.9);
+    this.light([c.x, 0.6, c.z + 0.5], 1.6, 0.9);
   }
 
   /** Gold dust that goes up with the shout and hangs there. */
@@ -918,7 +918,7 @@ export class HexFx {
       const big = this.r(0.2, 0.34);
       this.speck({ shape: 'glow', at: [h.x + this.r(-0.4, 0.4), 0.05, h.z + this.r(-0.4, 0.4)], v: [0, this.r(0.35, 0.85), 0], life: this.r(2.2, 3.4), delay: this.r(0.2, 1.7), size: [big, big * 0.7], color: hue('#ffe07a', 2.8), cover: 0.2, drag: 0.2, sway: 0.3, fade: [0.2, 0.4] });
     }
-    this.light([c.x, 1.2, c.z], 5, FINALE_SECONDS, '#ffbe62');
+    this.light([c.x, 0.7, c.z + 0.7], 1.8, FINALE_SECONDS, '#ffbe62');
   }
 
   // --------------------------------------------------------------- the switch
